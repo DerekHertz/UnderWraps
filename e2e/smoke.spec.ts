@@ -3,7 +3,7 @@ import { APP_NAME } from "../src/config/app";
 
 test("home page renders APP_NAME", async ({ page }, testInfo) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: APP_NAME })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: APP_NAME, exact: true })).toBeVisible();
 
   // No horizontal scroll at any project viewport (design brief #1).
   const overflow = await page.evaluate(
