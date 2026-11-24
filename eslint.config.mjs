@@ -7,6 +7,29 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   prettier,
+  {
+    // Claims are hidden from the list owner (#9). Outside the db and claims
+    // modules, read them only through claimsVisibleTo(db, viewer, owner).
+    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    ignores: ["src/db/**", "src/claims/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              // Any specifier that resolves to src/db/schema.ts: "@/db/schema",
+              // relative "../db/schema", with or without an extension (".js").
+              regex: String.raw`(^|/)db/schema(\.[cm]?[jt]sx?)?$`,
+              importNames: ["claims"],
+              message:
+                "Read claims via claimsVisibleTo (src/db/claims.ts) so the list owner never sees them.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   globalIgnores([
     ".next/**",
     "out/**",

@@ -1,0 +1,295 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type { ClaimId, FamilyId, InviteId, InviteToken, ItemId, ListId, MemberId } from "./ids";
+import { newInviteToken } from "./ids";
+
+// Invariants live in the database so no code path can break them. Integrity
+// that needs a second table (same family, adult-only roles, "not your own
+// item") uses composite foreign keys onto a denormalized (id, family_id, ...)
+// tuple; the only rule a FK cannot express, "a kid has at least one manager",
+// is a deferred constraint trigger in drizzle/0001_kid_has_manager.sql.
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+// ---------------------------------------------------------------------------
+// Auth.js (@auth/drizzle-adapter) tables. Property names and column types
+// match the adapter's DefaultPostgresSchema so #4 can pass them straight to
+// DrizzleAdapter(db, { usersTable, accountsTable, sessionsTable }). Only Google
+// OAuth + database sessions are planned, so verificationToken (email) and
+// authenticator (WebAuthn) tables are deliberately omitted.
+// ---------------------------------------------------------------------------
+
+export const users = pgTable("users", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  name: text("name"),
+  email: text("email").unique(),
+  emailVerified: timestamp("email_verified", { mode: "date" }),
+  image: text("image"),
+});
+
+export const accounts = pgTable(
+  "accounts",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").$type<"oauth" | "oidc" | "email" | "webauthn">().notNull(),
+    provider: text("provider").notNull(),
+    providerAccountId: text("provider_account_id").notNull(),
+    refresh_token: text("refresh_token"),
+    access_token: text("access_token"),
+    expires_at: integer("expires_at"),
+    token_type: text("token_type"),
+    scope: text("scope"),
+    id_token: text("id_token"),
+    session_state: text("session_state"),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.providerAccountId] })],
+);
+
+export const sessions = pgTable("sessions", {
+  sessionToken: text("session_token").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  expires: timestamp("expires", { mode: "date" }).notNull(),
+});
+
+// ---------------------------------------------------------------------------
+// Domain
+// ---------------------------------------------------------------------------
+
+export const families = pgTable(
+  "families",
+  {
+    id: uuid("id").$type<FamilyId>().primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [check("families_name_length", sql`char_length(btrim(${t.name})) between 1 and 80`)],
+);
+
+/**
+ * adult: signs in with Google (has a userId). kid: no login, managed by one
+ * or more adults through `kidManagers`. The kind decides which columns and
+ * roles are legal, so there is no separate "is managed" flag to drift.
+ */
+export const memberKind = pgEnum("member_kind", ["adult", "kid"]);
+export type MemberKind = (typeof memberKind.enumValues)[number];
+
+export const members = pgTable(
+  "members",
+  {
+    id: uuid("id").$type<MemberId>().primaryKey().defaultRandom(),
+    familyId: uuid("family_id")
+      .$type<FamilyId>()
+      .notNull()
+      .references(() => families.id, { onDelete: "cascade" }),
+    kind: memberKind("kind").notNull(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    displayName: text("display_name").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // An adult is exactly a signed-in user; a kid never is.
+    check("members_kind_matches_user", sql`(${t.kind} = 'adult') = (${t.userId} is not null)`),
+    check(
+      "members_display_name_length",
+      sql`char_length(btrim(${t.displayName})) between 1 and 80`,
+    ),
+    unique("members_family_user_unique").on(t.familyId, t.userId),
+    // Targets for composite FKs: "this member, in this family, of this kind".
+    unique("members_id_family_unique").on(t.id, t.familyId),
+    unique("members_id_family_kind_unique").on(t.id, t.familyId, t.kind),
+  ],
+);
+
+/**
+ * Which adults manage which kid (one or more per kid). Both FKs carry the
+ * family and a fixed kind, so a manager is always an adult in the kid's family
+ * and an adult can never be "managed". Deleting either side removes the link;
+ * deleting a kid's last manager is rejected by the kid_has_manager trigger.
+ */
+export const kidManagers = pgTable(
+  "kid_managers",
+  {
+    familyId: uuid("family_id").$type<FamilyId>().notNull(),
+    kidMemberId: uuid("kid_member_id").$type<MemberId>().notNull(),
+    managerMemberId: uuid("manager_member_id").$type<MemberId>().notNull(),
+    kidKind: memberKind("kid_kind")
+      .$type<"kid">()
+      .notNull()
+      .generatedAlwaysAs(sql`'kid'::member_kind`),
+    managerKind: memberKind("manager_kind")
+      .$type<"adult">()
+      .notNull()
+      .generatedAlwaysAs(sql`'adult'::member_kind`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kidMemberId, t.managerMemberId] }),
+    foreignKey({
+      name: "kid_managers_kid_fk",
+      columns: [t.kidMemberId, t.familyId, t.kidKind],
+      foreignColumns: [members.id, members.familyId, members.kind],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "kid_managers_manager_fk",
+      columns: [t.managerMemberId, t.familyId, t.managerKind],
+      foreignColumns: [members.id, members.familyId, members.kind],
+    }).onDelete("cascade"),
+    index("kid_managers_manager_idx").on(t.managerMemberId),
+  ],
+);
+
+/** One wishlist per member (adult or kid). */
+export const lists = pgTable(
+  "lists",
+  {
+    id: uuid("id").$type<ListId>().primaryKey().defaultRandom(),
+    memberId: uuid("member_id").$type<MemberId>().notNull(),
+    familyId: uuid("family_id").$type<FamilyId>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("lists_member_unique").on(t.memberId),
+    unique("lists_id_member_family_unique").on(t.id, t.memberId, t.familyId),
+    foreignKey({
+      name: "lists_member_fk",
+      columns: [t.memberId, t.familyId],
+      foreignColumns: [members.id, members.familyId],
+    }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * `ownerMemberId` and `familyId` are copies of the list's, pinned by the
+ * composite FK, so a claim can check "not your own item" and "same family"
+ * without a join.
+ */
+export const items = pgTable(
+  "items",
+  {
+    id: uuid("id").$type<ItemId>().primaryKey().defaultRandom(),
+    listId: uuid("list_id").$type<ListId>().notNull(),
+    ownerMemberId: uuid("owner_member_id").$type<MemberId>().notNull(),
+    familyId: uuid("family_id").$type<FamilyId>().notNull(),
+    title: text("title").notNull(),
+    url: text("url").notNull(),
+    priceCents: integer("price_cents"),
+    note: text("note"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    foreignKey({
+      name: "items_list_fk",
+      columns: [t.listId, t.ownerMemberId, t.familyId],
+      foreignColumns: [lists.id, lists.memberId, lists.familyId],
+    }).onDelete("cascade"),
+    unique("items_id_owner_family_unique").on(t.id, t.ownerMemberId, t.familyId),
+    index("items_list_idx").on(t.listId),
+    // Backstops for #7's itemInput validation, not a replacement for it.
+    check("items_title_length", sql`char_length(btrim(${t.title})) between 1 and 120`),
+    check("items_url_http", sql`${t.url} ~* '^https?://' and char_length(${t.url}) <= 2048`),
+    check("items_price_nonnegative", sql`${t.priceCents} >= 0`),
+    check("items_note_length", sql`char_length(${t.note}) <= 500`),
+  ],
+);
+
+/**
+ * At most one claim per item (`claims_item_unique`), which is what makes
+ * double-claims impossible even under concurrency. The claimer is an adult
+ * in the item's family and never the item's owner. A parent may claim on
+ * their kid's list: the owner there is the kid, not the parent.
+ *
+ * Never select from this table directly outside src/db and src/claims; read
+ * claims through `claimsVisibleTo` (src/db/claims.ts), which takes the viewer
+ * and hides claims on the viewer's own list. ESLint enforces the import ban.
+ */
+export const claims = pgTable(
+  "claims",
+  {
+    id: uuid("id").$type<ClaimId>().primaryKey().defaultRandom(),
+    itemId: uuid("item_id").$type<ItemId>().notNull(),
+    ownerMemberId: uuid("owner_member_id").$type<MemberId>().notNull(),
+    familyId: uuid("family_id").$type<FamilyId>().notNull(),
+    claimerMemberId: uuid("claimer_member_id").$type<MemberId>().notNull(),
+    claimerKind: memberKind("claimer_kind")
+      .$type<"adult">()
+      .notNull()
+      .generatedAlwaysAs(sql`'adult'::member_kind`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("claims_item_unique").on(t.itemId),
+    foreignKey({
+      name: "claims_item_fk",
+      columns: [t.itemId, t.ownerMemberId, t.familyId],
+      foreignColumns: [items.id, items.ownerMemberId, items.familyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "claims_claimer_fk",
+      columns: [t.claimerMemberId, t.familyId, t.claimerKind],
+      foreignColumns: [members.id, members.familyId, members.kind],
+    }).onDelete("cascade"),
+    check("claims_not_own_item", sql`${t.claimerMemberId} <> ${t.ownerMemberId}`),
+    index("claims_owner_idx").on(t.ownerMemberId),
+    index("claims_claimer_idx").on(t.claimerMemberId),
+  ],
+);
+
+/**
+ * Family invite links (`/join/[token]`). "Reset link" revokes the active
+ * invite and creates a new one; at most one unrevoked invite per family. The
+ * creator is an adult in the family; deleting them deletes their invites, so
+ * a departed member's link stops working.
+ */
+export const invites = pgTable(
+  "invites",
+  {
+    id: uuid("id").$type<InviteId>().primaryKey().defaultRandom(),
+    familyId: uuid("family_id")
+      .$type<FamilyId>()
+      .notNull()
+      .references(() => families.id, { onDelete: "cascade" }),
+    token: text("token").$type<InviteToken>().notNull().$defaultFn(newInviteToken),
+    createdByMemberId: uuid("created_by_member_id").$type<MemberId>().notNull(),
+    creatorKind: memberKind("creator_kind")
+      .$type<"adult">()
+      .notNull()
+      .generatedAlwaysAs(sql`'adult'::member_kind`),
+    createdAt: createdAt(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("invites_token_unique").on(t.token),
+    check("invites_token_format", sql`${t.token} ~ '^[A-Za-z0-9_-]{43}$'`),
+    foreignKey({
+      name: "invites_creator_fk",
+      columns: [t.createdByMemberId, t.familyId, t.creatorKind],
+      foreignColumns: [members.id, members.familyId, members.kind],
+    }).onDelete("cascade"),
+    uniqueIndex("invites_one_active_per_family")
+      .on(t.familyId)
+      .where(sql`${t.revokedAt} is null`),
+  ],
+);
