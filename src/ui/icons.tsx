@@ -1,0 +1,60 @@
+import type { ReactNode, SVGProps } from "react";
+import { cx } from "./cx";
+
+/** Stroke icons (currentColor). Decorative: a text label always sits next to them. */
+const PATHS = {
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  gift: (
+    <>
+      <rect x="3.5" y="9" width="17" height="11.5" rx="1.5" />
+      <path d="M2.5 6h19v3h-19zM12 6v14.5M12 6c-1.5-3.5-6-3.5-5.5-.5.3 1.4 3 .5 5.5.5zm0 0c1.5-3.5 6-3.5 5.5-.5-.3 1.4-3 .5-5.5.5z" />
+    </>
+  ),
+  link: <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />,
+  copy: (
+    <>
+      <rect x="8" y="8" width="12" height="12" rx="2" />
+      <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  back: <path d="M15 5l-7 7 7 7" />,
+  forward: <path d="M9 5l7 7-7 7" />,
+  edit: (
+    <>
+      <path d="M4 20h4L19 9l-4-4L4 16z" />
+      <path d="M13.5 6.5l4 4" />
+    </>
+  ),
+  trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  retry: <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />,
+} satisfies Record<string, ReactNode>;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({
+  name,
+  size = 20,
+  className,
+  ...rest
+}: { name: IconName; size?: number } & Omit<SVGProps<SVGSVGElement>, "children">) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      className={cx("flex-none", className)}
+      {...rest}
+    >
+      {PATHS[name]}
+    </svg>
+  );
+}

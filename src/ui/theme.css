@@ -1,0 +1,128 @@
+/*
+ * Design tokens (final), from #1 "Design tokens (final)".
+ * Source of truth: mockups/final-a-furoshiki/style.css (:root) on design/mockups-r3.
+ *
+ * Tailwind's default palette, radii, shadows and easings are cleared so components can only use
+ * these. Components never use ad-hoc hex: if a colour is missing, add a token here first.
+ * src/ui/tokens.test.ts reads this file to check AA contrast and the motion durations.
+ */
+@theme static {
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --drop-shadow-*: initial;
+  --ease-*: initial;
+
+  /* Colour: base */
+  --color-bg: #f6f2ea; /* oat: page */
+  --color-card: #fffdf8; /* cards, gift tags, sheet, inputs */
+  --color-ink: #1f2440; /* body and heading text */
+  --color-ink-2: #4c5170; /* secondary text */
+  --color-line: #e6ded0; /* dividers */
+  --color-line-2: #d3c9b8; /* input and chip borders */
+  --color-white: #ffffff; /* text on cobalt */
+  --color-cobalt: #2d4cb3; /* primary buttons, prices, links, focus ring */
+  --color-cobalt-deep: #213a8c; /* primary hover, the shelf under primary buttons */
+  --color-cobalt-pale: #e3e8f8; /* invite panel, paste button, round icon buttons */
+  --color-on-cobalt-2: #dfe5fb; /* secondary text on cobalt (event banner date) */
+
+  /* Colour: cloth (decor only, never text) */
+  --color-butter: #f4cb4f;
+  --color-tomato: #e2583e;
+  --color-pink: #f4a9ba;
+  --color-mint: #a6d8c5;
+
+  /* Colour: states */
+  --color-me-bg: #ddefd9; /* claimed by you */
+  --color-me-ink: #24562a;
+  --color-other-bg: #ece6f6; /* claimed by someone else */
+  --color-other-ink: #4e3d7a;
+  --color-new-bg: #fde7b0; /* "2 new" badge */
+  --color-new-ink: #5d4300;
+  --color-disabled-bg: #e7e2d8;
+  --color-disabled-ink: #5f5a50;
+  --color-knot-string: #8a7a64;
+  --color-scrim: rgb(31 36 64 / 0.45);
+
+  /* Colour: light and shade on cloth (from the bundle and knot shadows in #1) */
+  --color-shade: rgb(40 28 16); /* warm shadow inside folds and under the knot */
+  --color-pool: rgb(70 56 36); /* blurred pool under each bundle */
+
+  /* Colour: Christmas accent layer (.xmas only) */
+  --color-fir: #2f5a3d;
+  --color-fir-light: #4f7a52;
+  --color-twig: #6a5038;
+  --color-berry-ring: #b9ae98;
+  --color-wire: #3a3f5c;
+  --color-bulb-cap: #6b6f86;
+  --color-bulb-butter: #f7d672;
+  --color-bulb-pink: #f7b9c7;
+  --color-bulb-mint: #b6e3d2;
+  --color-bulb-peri: #b5c4f6;
+  --color-glow-butter: #f4cb4f;
+  --color-glow-pink: #f4a9ba;
+  --color-glow-mint: #8fd6bb;
+  --color-glow-peri: #8fa6f0;
+
+  /* Type. The font variables come from next/font in src/app/layout.tsx. */
+  --font-display: var(--font-young-serif), Georgia, serif;
+  --font-body: var(--font-atkinson), system-ui, sans-serif;
+
+  /* Scale: 13 · 15 · 17 · 20 · 26 · 34 · 46, plus the brief's fixed sizes (body 16, tile price 19,
+     detail price 25, detail title 27). 13 is only for chips and meta. */
+  --text-meta: 13px;
+  --text-meta--line-height: 1.2;
+  --text-aside: 14px; /* secondary lines in rows and banners (from the mockups) */
+  --text-aside--line-height: 1.45;
+  --text-label: 15px;
+  --text-label--line-height: 1.25;
+  --text-body: 16px;
+  --text-body--line-height: 1.55;
+  --text-lead: 17px;
+  --text-lead--line-height: 1.55;
+  --text-tile-price: 19px;
+  --text-tile-price--line-height: 1.15;
+  --text-section: 20px;
+  --text-section--line-height: 1.2;
+  --text-wordmark: 23px;
+  --text-wordmark--line-height: 1;
+  --text-detail-price: 25px;
+  --text-detail-price--line-height: 1;
+  --text-title: 26px;
+  --text-title--line-height: 1.15;
+  --text-detail-title: 27px;
+  --text-detail-title--line-height: 1.15;
+  --text-h2: 34px;
+  --text-h2--line-height: 1.1;
+  --text-h1: clamp(34px, 5.4vw, 46px);
+  --text-h1--line-height: 1.08;
+  --text-h1--letter-spacing: -0.012em;
+
+  /* Radii */
+  --radius-sm: 8px; /* paste button, small chips */
+  --radius-md: 12px; /* inputs, tiles, wish card */
+  --radius-lg: 16px; /* cards, picks, invite */
+  --radius-xl: 22px; /* sheet, dialog, editor, join card */
+  --radius-pill: 999px; /* buttons, filter chips, claim chips */
+
+  /* Shadows */
+  --shadow-card: 0 1px 0 #e6ded0, 0 10px 22px -18px rgb(31 36 64 / 0.5);
+  --shadow-pop: 0 30px 60px -20px rgb(31 36 64 / 0.55);
+  --shadow-button-primary: 0 3px 0 #213a8c;
+  --shadow-float: 0 2px 6px rgb(31 36 64 / 0.18); /* round buttons floating on cloth (sheet close) */
+  --drop-shadow-tag: 0 2px 0 rgb(31 36 64 / 0.14);
+  --drop-shadow-knot: 0 3px 2px rgb(40 28 16 / 0.28);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.3, 0.7, 0.2, 1); /* default: hover lift, sheet in, knot and tag */
+  --ease-fold: cubic-bezier(0.5, 0.05, 0.25, 1); /* cloth corners falling open */
+  --ease-pop: cubic-bezier(0.3, 1.5, 0.5, 1); /* small overshoots (toggles) */
+  --default-transition-timing-function: cubic-bezier(0.3, 0.7, 0.2, 1);
+  --duration-unwrap: 600ms; /* full untie, then the sheet opens */
+  --duration-sheet: 280ms; /* sheet slides up / dialog fades and rises 16px */
+  --duration-hover: 250ms; /* tile lifts 4px on hover */
+  --duration-reduced: 120ms; /* reduced-motion crossfade for the sheet */
+
+  /* Layout: the pile and home switch to the laptop layout at 900px; the sheet becomes a dialog at 640px (sm). */
+  --breakpoint-laptop: 900px;
+}

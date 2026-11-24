@@ -1,14 +1,25 @@
 @import "tailwindcss";
+@import "../ui/theme.css";
+@import "../ui/furoshiki.css" layer(components);
+@import "../ui/sheet.css" layer(components);
+@import "../ui/season.css" layer(components);
 
-/* Placeholder theme. Real design tokens arrive in #10 (see design brief #1). */
-@theme {
-  --color-background: #fff8f0;
-  --color-foreground: #3a2e2a;
-  --color-primary: #e07a5f;
-}
-
-body {
-  background: var(--color-background);
-  color: var(--color-foreground);
-  font-family: ui-sans-serif, system-ui, sans-serif;
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    background: var(--color-bg);
+  }
+  body {
+    color: var(--color-ink);
+    font: 400 var(--text-body) / 1.55 var(--font-body);
+    overflow-x: hidden;
+  }
+  h1 {
+    font: 400 var(--text-h1) / var(--text-h1--line-height) var(--font-display);
+    letter-spacing: var(--text-h1--letter-spacing);
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-cobalt);
+    outline-offset: 3px;
+  }
 }
