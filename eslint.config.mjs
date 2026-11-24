@@ -10,7 +10,7 @@ const eslintConfig = defineConfig([
   {
     // Claims are hidden from the list owner (#9). Outside the db and claims
     // modules, read them only through claimsVisibleTo(db, viewer, owner).
-    files: ["**/*.{ts,tsx,mts}"],
+    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
     ignores: ["src/db/**", "src/claims/**"],
     rules: {
       "no-restricted-imports": [

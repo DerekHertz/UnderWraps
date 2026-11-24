@@ -1,11 +1,13 @@
-import { loadEnvConfig } from "@next/env";
 import { defineConfig } from "drizzle-kit";
 
-// Load .env* files the way `next dev` does (shell values win over files), so
-// the CLI targets the same database as the app. Without this, DATABASE_URL or
-// PGLITE_DATA_DIR set only in .env.local is ignored and the CLI silently falls
-// back to ./.pglite.
-loadEnvConfig(process.cwd(), true);
+// The environment comes from scripts/drizzle-kit.mjs (Next's loadEnvConfig, as
+// `next dev` uses). Run bare, drizzle-kit loads .env before .env.local and can
+// migrate a different database than the app uses, so refuse.
+if (process.env.DRIZZLE_KIT_ENV !== "next") {
+  throw new Error(
+    "Run drizzle-kit through `pnpm db:generate` / `pnpm db:migrate` (node scripts/drizzle-kit.mjs <command>), which loads .env* like the app does.",
+  );
+}
 
 // `pnpm db:migrate` targets Neon when DATABASE_URL is set, otherwise a local
 // on-disk PGlite database (PGLITE_DATA_DIR, default ./.pglite).

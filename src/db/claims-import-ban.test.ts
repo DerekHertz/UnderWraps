@@ -5,11 +5,17 @@ import { beforeAll, describe, expect, it } from "vitest";
 const eslint = new ESLint();
 const probe = "src/app/probe.ts";
 
+// Every JS/TS module extension an importer can have. The ban must reach all of
+// them, not just the TypeScript ones.
+const IMPORTER_EXTENSIONS = ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"];
+
 // Loading the Next/TypeScript config takes seconds; do it once, up front.
 beforeAll(() => eslint.calculateConfigForFile(probe), 60_000);
 
-async function restrictedImportErrors(code: string) {
-  const [result] = await eslint.lintText(code, { filePath: probe });
+async function restrictedImportErrors(code: string, filePath = probe) {
+  const [result] = await eslint.lintText(code, { filePath });
+  const fatal = result.messages.filter((m) => m.fatal);
+  expect(fatal, `${filePath} failed to parse`).toEqual([]);
   return result.messages.filter((m) => m.ruleId === "no-restricted-imports").length;
 }
 
@@ -30,5 +36,16 @@ describe("ESLint ban on importing the claims table outside src/db", () => {
     `import { claimsVisibleTo } from "@/db/claims";`,
   ])("allows %s", async (code) => {
     expect(await restrictedImportErrors(code)).toBe(0);
+  });
+
+  it.each(IMPORTER_EXTENSIONS)("applies to .%s importers", async (ext) => {
+    const filePath = `src/app/probe.${ext}`;
+    expect(await eslint.isPathIgnored(filePath)).toBe(false);
+    expect(await restrictedImportErrors(`export { claims } from "@/db/schema.js";`, filePath)).toBe(
+      1,
+    );
+    expect(await restrictedImportErrors(`export { items } from "@/db/schema.js";`, filePath)).toBe(
+      0,
+    );
   });
 });

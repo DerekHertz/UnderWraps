@@ -15,8 +15,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:generate": "node scripts/drizzle-kit.mjs generate",
+    "db:migrate": "node scripts/drizzle-kit.mjs migrate"
   },
   "packageManager": "pnpm@12.23.0",
   "engines": {
