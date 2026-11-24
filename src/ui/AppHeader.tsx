@@ -21,7 +21,11 @@ export function AppHeader({
   return (
     <>
       <header className="relative z-5 flex h-[60px] items-center gap-3 px-4 laptop:h-[72px] laptop:px-12">
-        <Link href={homeHref} className="font-display text-wordmark text-cobalt no-underline">
+        {/* min-h-11 and the padding make a 44px touch target without moving the lettering. */}
+        <Link
+          href={homeHref}
+          className="-mx-1 inline-flex min-h-11 items-center px-1 font-display text-wordmark text-cobalt no-underline"
+        >
           {APP_NAME}
         </Link>
         <nav aria-label="Main" className="ml-auto flex gap-1">

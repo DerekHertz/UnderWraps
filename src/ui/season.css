@@ -6,6 +6,12 @@ html:not([data-season="xmas"]) .xmas {
   display: none !important;
 }
 
+/* Copy that belongs to one season, like the occasion on the event banner: only the current one shows. */
+html[data-season="xmas"] [data-season-only="off"],
+html:not([data-season="xmas"]) [data-season-only="xmas"] {
+  display: none !important;
+}
+
 /* A white glow at the top of the page. */
 html[data-season="xmas"] body {
   background-image: radial-gradient(110% 360px at 50% -40px, var(--color-white), transparent 75%);

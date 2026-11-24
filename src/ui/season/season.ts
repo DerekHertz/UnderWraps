@@ -5,6 +5,16 @@
 export const SEASONS = ["xmas", "off"] as const;
 export type Season = (typeof SEASONS)[number];
 
+/** What the event banner announces: "Christmas 2026", "Friday, Dec 25 · 31 days". */
+export type Occasion = { name: string; when: string };
+
+/**
+ * The occasion each season announces. Festive touches on is Christmas; off is the plain, year-round
+ * base, which announces the next occasion that isn't Christmas (a birthday). The banner shows the
+ * current season's, so it always agrees with the festive switch.
+ */
+export type SeasonalOccasions = Record<Season, Occasion>;
+
 export function isSeason(value: unknown): value is Season {
   return SEASONS.some((s) => s === value);
 }

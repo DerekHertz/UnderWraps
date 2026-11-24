@@ -164,6 +164,34 @@ describe("WrappedTile", () => {
     expect(detail.textContent).not.toMatch(/claim|getting|I'll get this/i);
   });
 
+  it("a second gift tapped mid-untie replaces the first: one detail open, focus returns to it", async () => {
+    const hario: GiftDisplay = { id: "d2", title: "Hario V60 pour-over kit", priceCents: 34_00 };
+    render(
+      <>
+        <WrappedTile item={socks} ownerName="Aunt Dee" viewer={OPEN} />
+        <WrappedTile item={hario} ownerName="Aunt Dee" viewer={OPEN} />
+      </>,
+    );
+    const second = () => screen.getByRole("button", { name: /Hario V60/ });
+
+    await user().click(tile());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await user().click(second());
+
+    expect(tile().dataset.state).toBe("wrapped");
+    expect(second().dataset.state).toBe("untying");
+    await detailAfterUntie(hario.title);
+    // Outlive the first tile's untie too: it must not open a second, stacked dialog.
+    await new Promise((resolve) => setTimeout(resolve, UNWRAP_MS));
+    expect(document.querySelectorAll("dialog[open]")).toHaveLength(1);
+    expect(tile().dataset.state).toBe("wrapped");
+
+    await user().keyboard("{Escape}");
+
+    expect(document.querySelectorAll("dialog[open]")).toHaveLength(0);
+    expect(document.activeElement).toBe(second());
+  });
+
   it("the owner variant can't be handed a claim control (type-level)", () => {
     // @ts-expect-error: an owner's tile takes no claimSlot, so claim UI can't leak into it.
     const element = <WrappedTile item={socks} ownerName="Jordan" viewer={OWNER} claimSlot="x" />;

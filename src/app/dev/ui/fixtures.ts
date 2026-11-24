@@ -3,14 +3,15 @@
  * You're signed in as Jordan, looking at Aunt Dee's list.
  */
 import { claimedBy, CLAIMED_BY_ME, OPEN, type MemberViewer } from "@/ui/claim";
+import type { SeasonalOccasions } from "@/ui/season/season";
 import type { GiftDisplay } from "@/ui/WrappedTile";
 
 export const VIEWER = { name: "Jordan", initial: "J" };
 export const OWNER_NAME = "Aunt Dee";
 
-export const EVENTS = {
+export const OCCASIONS: SeasonalOccasions = {
   xmas: { name: "Christmas 2026", when: "Friday, Dec 25 · 31 days" },
-  plain: { name: "Maya turns 9", when: "Wednesday, Feb 3 · 71 days" },
+  off: { name: "Maya turns 9", when: "Wednesday, Feb 3 · 71 days" },
 };
 
 export type DemoWish = { item: GiftDisplay; viewer: MemberViewer };

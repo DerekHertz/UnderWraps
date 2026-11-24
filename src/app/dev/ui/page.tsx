@@ -10,14 +10,14 @@ import { CLOTHS, clothFor, formatPrice } from "@/ui/gift";
 import { GiftPile } from "@/ui/GiftPile";
 import { Icon } from "@/ui/icons";
 import { MiniBundle } from "@/ui/MiniBundle";
-import { EventBanner } from "@/ui/season/EventBanner";
+import { EventBanner, SeasonalEventBanner } from "@/ui/season/EventBanner";
 import { FestiveToggle } from "@/ui/season/FestiveToggle";
 import { SeasonScript } from "@/ui/season/SeasonScript";
 import { SkeletonTile } from "@/ui/Skeleton";
 import { ClaimTag, NewBadge } from "@/ui/Tag";
 import { WrappedTile } from "@/ui/WrappedTile";
 import { DemoClaimSlot } from "./DemoClaimSlot";
-import { DEE_WISHES, EVENTS, MY_WISHES, OWNER_NAME, VIEWER } from "./fixtures";
+import { DEE_WISHES, MY_WISHES, OCCASIONS, OWNER_NAME, VIEWER } from "./fixtures";
 
 export const metadata: Metadata = { title: "Design system · dev" };
 
@@ -46,7 +46,7 @@ export default function DevUiPage() {
             Tokens, primitives and the furoshiki tile, with fake data. Tap a gift to untie it.
           </p>
           <div className="mt-3.5 flex items-center justify-between gap-x-2.5 gap-y-1.5 sm:justify-start laptop:col-start-2 laptop:row-span-2 laptop:row-start-1 laptop:mt-0">
-            <EventBanner {...EVENTS.xmas} />
+            <SeasonalEventBanner occasions={OCCASIONS} />
             <FestiveToggle />
           </div>
         </section>
@@ -186,7 +186,7 @@ export default function DevUiPage() {
             </div>
           </div>
           <div className="mt-6 flex flex-wrap gap-3">
-            <EventBanner {...EVENTS.plain} />
+            <EventBanner {...OCCASIONS.off} />
           </div>
         </Section>
 
@@ -248,7 +248,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={`${id}-h`} className="mt-12 laptop:mt-16">
+    <section id={id} aria-labelledby={`${id}-h`} className="mt-12 laptop:mt-16">
       <h2 id={`${id}-h`} className="mb-6 flex items-baseline gap-2 font-display text-section">
         {title}
         {note && <span className="font-body text-aside text-ink-2">{note}</span>}

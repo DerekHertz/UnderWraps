@@ -173,6 +173,73 @@ test("festive toggle hides every .xmas element and the page still lays out with 
   expect(await visibleXmas()).toBeGreaterThan(5);
 });
 
+test("festive touches off announces the plain occasion, not Christmas", async ({ page }) => {
+  // The banner beside the switch, in the gallery's intro.
+  const intro = page.locator("main > section").first();
+  const shows = (text: string) => expect(intro.getByText(text, { exact: true })).toBeVisible();
+  const hides = (text: string) => expect(intro.getByText(text, { exact: true })).toBeHidden();
+  const toggle = page.getByRole("button", { name: "Festive touches" });
+
+  await page.goto(`${GALLERY}?season=off`);
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await shows("Maya turns 9");
+  await shows("Wednesday, Feb 3 · 71 days");
+  await hides("Christmas 2026");
+
+  await toggle.click();
+  await shows("Christmas 2026");
+  await shows("Friday, Dec 25 · 31 days");
+  await hides("Maya turns 9");
+
+  await toggle.click();
+  await shows("Maya turns 9");
+  await hides("Christmas 2026");
+});
+
+test("two quick gift taps leave exactly one detail open, and closing it returns to the pile", async ({
+  page,
+}) => {
+  // Its name starts with the "Claimed by you" chip.
+  const creuset = () => page.getByRole("button", { name: /Le Creuset/ });
+  await page.goto(LIST);
+  await creuset().click();
+  await page.waitForTimeout(100);
+  await tile(page, "Hario V60").click();
+
+  await expect(page.getByRole("dialog", { name: /Hario V60/ })).toBeVisible();
+  await page.waitForTimeout(800); // past where Le Creuset's untie would have finished
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+  await expect(creuset()).toHaveAttribute("data-state", "wrapped");
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(tile(page, "Hario V60")).toBeFocused();
+  await expect(tile(page, "Hario V60")).toHaveAttribute("data-state", "wrapped");
+});
+
+test("'My list' lands on the owner example", async ({ page }) => {
+  await page.goto(LIST);
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "My list" })
+    .click();
+  await expect(page).toHaveURL(/\/dev\/ui#owner$/);
+  const heading = page.getByRole("heading", { name: /^Owner view/ });
+  await expect(heading).toBeInViewport();
+  // Scrolled to it: the owner section starts at the top of the viewport.
+  await expect
+    .poll(() => page.locator("#owner").evaluate((el) => Math.round(el.getBoundingClientRect().top)))
+    .toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+});
+
+test("the wordmark is a 44px touch target", async ({ page }) => {
+  await page.goto(LIST);
+  const box = (await page.getByRole("link", { name: "gift-app" }).boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.width).toBeGreaterThanOrEqual(44);
+});
+
 test("/dev/ui/list has no horizontal scroll", async ({ page }) => {
   await page.goto(LIST);
   const overflow = await page.evaluate(

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ButtonLink } from "./Button";
 import { visibleClaim, type MemberViewer, type OwnerViewer } from "./claim";
 import { cx } from "./cx";
 import { clothClass, clothFor, formatPrice, shortName, sizeForPrice } from "./gift";
 import { Icon } from "./icons";
 import { prefersReducedMotion, UNWRAP_MS } from "./motion";
+import { closeGift, finishUntie, openGift, useOpenStage } from "./openGift";
 import { Sprig } from "./season/decor";
 import { Sheet } from "./Sheet";
 import { ClaimTag } from "./Tag";
@@ -52,24 +53,26 @@ type Phase = "wrapped" | "untying" | "untied";
 export function WrappedTile(props: WrappedTileProps) {
   const { item, ownerName, viewer } = props;
   const claimSlot = viewer.role === "member" ? props.claimSlot : undefined;
-  const [phase, setPhase] = useState<Phase>("wrapped");
-  const [detailOpen, setDetailOpen] = useState(false);
+  // One gift open per page (./openGift): tapping another mid-untie puts this one back on the pile.
+  const key = useId();
+  const stage = useOpenStage(key);
+  const phase: Phase = stage === "untying" || stage === "untied" ? stage : "wrapped";
+  const detailOpen = stage === "untied" || stage === "revealed";
   const buttonRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
-  const titleId = useId();
+  const titleId = `${key}title`;
 
   const cloth = clothFor(item.id);
   const claim = visibleClaim(viewer);
   const price = item.priceCents === null ? null : formatPrice(item.priceCents);
 
   useEffect(() => {
-    if (phase !== "untying") return;
-    const timer = window.setTimeout(() => {
-      setPhase("untied");
-      setDetailOpen(true);
-    }, UNWRAP_MS);
+    if (stage !== "untying") return;
+    const timer = window.setTimeout(() => finishUntie(key), UNWRAP_MS);
     return () => window.clearTimeout(timer);
-  }, [phase]);
+  }, [stage, key]);
+
+  useEffect(() => () => closeGift(key), [key]);
 
   // Runs after the Sheet's own effect has closed the <dialog>; while it is modal the tile is inert.
   useEffect(() => {
@@ -79,15 +82,13 @@ export function WrappedTile(props: WrappedTileProps) {
   }, [detailOpen]);
 
   function open() {
-    if (phase !== "wrapped" || detailOpen) return;
-    if (prefersReducedMotion()) setDetailOpen(true);
-    else setPhase("untying");
+    if (stage) return;
+    openGift(key, prefersReducedMotion() ? "revealed" : "untying");
   }
 
   function close() {
     returnFocus.current = true;
-    setDetailOpen(false);
-    setPhase("wrapped");
+    closeGift(key);
   }
 
   return (
