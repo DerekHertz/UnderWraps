@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(process.env.PLAYWRIGHT_DIR ? join(process.env.PLAYWRIGHT_DIR, "..", "x.js") : import.meta.url);
 const { chromium } = require("playwright");
 const axeSource = readFileSync(process.env.AXE_PATH || require.resolve("axe-core/axe.min.js"), "utf8");
-const dirs = (process.env.DIRS || "present-pile,confetti-night,furoshiki").split(",");
+const dirs = (process.env.DIRS || "present-pile,confetti-night,furoshiki,final-a-furoshiki").split(",");
 const files = ["index.html", "list-dee.html", "my-list.html", "edit-item.html", "join.html"];
 
 const browser = await chromium.launch();

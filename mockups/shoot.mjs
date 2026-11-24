@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(process.env.PLAYWRIGHT_DIR ? join(process.env.PLAYWRIGHT_DIR, "..", "x.js") : import.meta.url);
 const { chromium } = require("playwright");
-const dirs = (process.env.DIRS || "present-pile,confetti-night,furoshiki").split(",");
+const dirs = (process.env.DIRS || "present-pile,confetti-night,furoshiki,final-a-furoshiki").split(",");
 const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
 
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };

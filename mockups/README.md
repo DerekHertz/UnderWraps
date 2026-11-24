@@ -1,12 +1,15 @@
-# gift-app mockups, round 2 (design exploration, not for merge)
+# gift-app mockups, round 3 (design exploration, not for merge)
 
 Three visual directions for the design brief in #1, made to pick one before #10 builds the design system.
 Round 1 (A, B, C) lives on `design/mockups`. Round 2 drops B, iterates A and C, and adds D.
+Round 3 is the **final direction**, `final-a-furoshiki/`: A for everything, with D's cloth-wrapped presents and untie animation.
+The design tokens it uses are written up in issue #1.
 
 | Direction | Folder | Tile take |
 | --- | --- | --- |
 | A. Present Pile | `present-pile/` | Mixed papers, ribbon and bow, a hanging gift tag. Bow pops, lid lifts, tissue blooms, the wish rises out of the box |
 | C. Confetti Night | `confetti-night/` | Jewel-tone paper on a plum night with a tear strip. It zips, tears in two, and confetti bursts past the tile |
+| **Final: A + furoshiki** | `final-a-furoshiki/` | A's pile, palette, type and hanging tags; each gift is a furoshiki cloth in A's colours (six patterns), sized by price. The knot slips, the four corners fall open, the wish sits on the cloth |
 | D. Furoshiki | `furoshiki/` | A painted cottage world; gifts wrapped in patterned cloth with a knot on top. The knot slips and the four corners fall open |
 
 Each folder has the same five screens, plus the unwrap strip:

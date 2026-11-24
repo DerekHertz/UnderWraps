@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = dirname(fileURLToPath(import.meta.url));
-export const directions = (process.env.DIRS || "present-pile,confetti-night,furoshiki").split(",");
+export const directions = (process.env.DIRS || "present-pile,confetti-night,furoshiki,final-a-furoshiki").split(",");
 
 for (const dir of directions) {
   const { pages } = await import(pathToFileURL(join(root, dir, "pages.mjs")).href);
