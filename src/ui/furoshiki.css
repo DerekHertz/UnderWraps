@@ -1,0 +1,860 @@
+/*
+ * The furoshiki: cloth patterns, the wrapped tile with its untie, the pile, and the mini bundle avatar.
+ * Ported from mockups/final-a-furoshiki/style.css onto the tokens in theme.css. State lives in data
+ * attributes set by WrappedTile.tsx (data-size, data-claim, data-state), never in ad-hoc classes.
+ */
+
+/* ---------- Cloths ----------
+ * Six traditional patterns recoloured into the palette. Each sets --cloth (a full background) on any
+ * element (tile, mini bundle, sheet band, card edge). Text never sits on a cloth. */
+.cloth-wave {
+  --a: var(--color-cobalt);
+  --b: var(--color-bg);
+  --cloth:
+    radial-gradient(
+        circle at 100% 150%,
+        var(--a) 24%,
+        var(--b) 24% 28%,
+        var(--a) 28% 36%,
+        var(--b) 36% 40%,
+        transparent 40%
+      )
+      0 0 / 40px 20px,
+    radial-gradient(
+        circle at 0 150%,
+        var(--a) 24%,
+        var(--b) 24% 28%,
+        var(--a) 28% 36%,
+        var(--b) 36% 40%,
+        transparent 40%
+      )
+      0 0 / 40px 20px,
+    radial-gradient(
+        circle at 50% 100%,
+        var(--b) 10%,
+        var(--a) 10% 23%,
+        var(--b) 23% 30%,
+        var(--a) 30% 43%,
+        var(--b) 43% 50%,
+        var(--a) 50% 63%,
+        var(--b) 63% 71%,
+        transparent 71%
+      )
+      0 0 / 40px 20px,
+    radial-gradient(
+        circle at 100% 50%,
+        var(--b) 5%,
+        var(--a) 5% 15%,
+        var(--b) 15% 20%,
+        var(--a) 20% 29%,
+        var(--b) 29% 34%,
+        var(--a) 34% 44%,
+        var(--b) 44% 49%,
+        transparent 49%
+      )
+      0 0 / 40px 20px,
+    radial-gradient(
+        circle at 0 50%,
+        var(--b) 5%,
+        var(--a) 5% 15%,
+        var(--b) 15% 20%,
+        var(--a) 20% 29%,
+        var(--b) 29% 34%,
+        var(--a) 34% 44%,
+        var(--b) 44% 49%,
+        transparent 49%
+      )
+      0 0 / 40px 20px,
+    var(--a);
+}
+.cloth-shibori {
+  --cloth:
+    radial-gradient(circle, var(--color-card) 0 1.8px, transparent 2.4px) 0 0 / 22px 22px,
+    radial-gradient(
+        circle,
+        transparent 3.6px,
+        color-mix(in srgb, var(--color-card) 92%, transparent) 4.2px 6px,
+        transparent 6.6px
+      )
+      0 0 / 22px 22px,
+    radial-gradient(circle, var(--color-butter) 0 2.2px, transparent 2.8px) 11px 11px / 22px 22px,
+    var(--color-tomato);
+}
+.cloth-lattice {
+  --cloth:
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--color-card) 75%, transparent) 0 2px,
+        transparent 2px
+      )
+      0 0 / 14px 14px,
+    linear-gradient(color-mix(in srgb, var(--color-card) 75%, transparent) 0 2px, transparent 2px) 0
+      0 / 14px 14px,
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--color-tomato) 70%, transparent) 0 3px,
+        transparent 3px
+      )
+      5px 0 / 42px 42px,
+    linear-gradient(color-mix(in srgb, var(--color-tomato) 70%, transparent) 0 3px, transparent 3px)
+      0 5px / 42px 42px,
+    var(--color-butter);
+}
+.cloth-cloud {
+  /* Cloud scroll motif. A data URI can't read a CSS variable: the stroke is --color-cobalt (#2d4cb3). */
+  --cloud-motif: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2244%22%20viewBox%3D%220%200%2064%2044%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%232d4cb3%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M5%2030c-1-6%206-9%2010-5%200-7%2011-9%2014-2%203-4%2011-3%2010%204%22%2F%3E%3Cpath%20d%3D%22M15%2026c1-3%206-3%206%201%200%203-5%204-5%201%22%2F%3E%3Cpath%20d%3D%22M38%2012c0-4%205-6%208-3%201-5%209-5%2010%200%203-1%206%201%205%204%22%2F%3E%3Cpath%20d%3D%22M46%2010c1-2%204-1%204%201s-3%202-3%200%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+  --cloth:
+    var(--cloud-motif) 0 0 / 64px 44px, var(--cloud-motif) 32px 22px / 64px 44px, var(--color-mint);
+}
+.cloth-kasuri {
+  --cloth:
+    linear-gradient(var(--color-pink) 0 6px, transparent 6px) 0 0 / 100% 22px,
+    linear-gradient(var(--color-pink) 0 6px, transparent 6px) 12px 11px / 100% 22px,
+    repeating-linear-gradient(
+      90deg,
+      var(--color-pink) 0 9px,
+      var(--color-card) 9px 12px,
+      var(--color-pink) 12px 22px,
+      var(--color-tomato) 22px 24px,
+      var(--color-pink) 24px 34px
+    ),
+    var(--color-pink);
+}
+.cloth-rings {
+  --cloth:
+    radial-gradient(
+        circle at 50% 50%,
+        transparent 5px,
+        color-mix(in srgb, var(--color-pink) 95%, transparent) 5.5px 7px,
+        transparent 7.5px
+      )
+      0 0 / 26px 26px,
+    radial-gradient(circle at 50% 50%, var(--color-butter) 0 1.8px, transparent 2.4px) 13px 13px /
+      26px 26px,
+    var(--color-ink);
+}
+
+/* Light and shade shared by cloth parts. */
+.gift,
+.mini {
+  --hi-12: color-mix(in srgb, var(--color-white) 12%, transparent);
+  --hi-14: color-mix(in srgb, var(--color-white) 14%, transparent);
+  --hi-16: color-mix(in srgb, var(--color-white) 16%, transparent);
+  --hi-22: color-mix(in srgb, var(--color-white) 22%, transparent);
+  --sh-04: color-mix(in srgb, var(--color-shade) 4%, transparent);
+  --sh-06: color-mix(in srgb, var(--color-shade) 6%, transparent);
+  --sh-12: color-mix(in srgb, var(--color-shade) 12%, transparent);
+  --sh-14: color-mix(in srgb, var(--color-shade) 14%, transparent);
+  --sh-16: color-mix(in srgb, var(--color-shade) 16%, transparent);
+  --sh-18: color-mix(in srgb, var(--color-shade) 18%, transparent);
+  --sh-20: color-mix(in srgb, var(--color-shade) 20%, transparent);
+  --sh-26: color-mix(in srgb, var(--color-shade) 26%, transparent);
+  --sh-28: color-mix(in srgb, var(--color-shade) 28%, transparent);
+  --sh-30: color-mix(in srgb, var(--color-shade) 30%, transparent);
+}
+
+/* ---------- The pile ----------
+ * Price sets the footprint: s (< $30) small, m ($30-99) tall, l (>= $100) wide. Every 3rd tile tilts
+ * left and every 3n+1 tilts right so it reads as a heap, not a grid. */
+.pile {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 62px;
+  grid-auto-flow: dense;
+  gap: 20px 14px;
+}
+.pile > li {
+  grid-row: span 3;
+}
+.pile > li:has(> [data-size="l"]) {
+  grid-column: span 2;
+}
+.pile > li:nth-child(3n) > .gift {
+  rotate: -1.4deg;
+}
+.pile > li:nth-child(3n + 1) > .gift {
+  rotate: 1deg;
+}
+@variant laptop {
+  .pile {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-rows: 84px;
+    gap: 30px 26px;
+  }
+  .pile > li:has(> [data-size="s"]) {
+    grid-row: span 2;
+  }
+}
+
+/* ---------- The wrapped tile ----------
+ * A cloth tied over the gift, a knot on top, and the hanging gift tag on a string. --k is the knot
+ * width; the rest of the geometry scales from it so big gifts get big knots. */
+.gift {
+  --k: 88px;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  perspective: 820px;
+  transition:
+    transform var(--duration-hover) var(--ease-out),
+    opacity 0.3s,
+    filter 0.3s;
+}
+.gift[data-size="m"] {
+  --k: 96px;
+}
+.gift[data-size="l"] {
+  --k: 112px;
+}
+@variant laptop {
+  .gift[data-size="s"] {
+    --k: 92px;
+  }
+  .gift[data-size="m"] {
+    --k: 118px;
+  }
+  .gift[data-size="l"] {
+    --k: 136px;
+  }
+}
+.gift::before {
+  /* the blurred pool under the bundle */
+  content: "";
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 0;
+  top: calc(var(--k) * 0.6);
+  border-radius: 40%;
+  background: color-mix(in srgb, var(--color-pool) 30%, transparent);
+  filter: blur(10px);
+  transform: translateY(8px);
+}
+.gift:hover {
+  transform: translateY(-4px);
+}
+.gift:focus-visible {
+  outline: 3px solid var(--color-cobalt);
+  outline-offset: 4px;
+}
+
+.gift .cloth {
+  position: absolute;
+  top: calc(var(--k) * 0.46);
+  left: 2%;
+  right: 2%;
+  bottom: 0;
+  clip-path: inset(
+    0 round calc(var(--k) * 0.56) calc(var(--k) * 0.56) calc(var(--k) * 0.3) calc(var(--k) * 0.3) /
+      calc(var(--k) * 0.48) calc(var(--k) * 0.48) calc(var(--k) * 0.26) calc(var(--k) * 0.26)
+  );
+}
+.gift .cloth::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background:
+    radial-gradient(ellipse 70% 55% at 30% 18%, var(--hi-22), transparent 70%),
+    radial-gradient(ellipse 90% 40% at 50% 100%, var(--sh-16), transparent 70%);
+  pointer-events: none;
+}
+.gift .base {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(var(--hi-14), var(--hi-14)), var(--cloth);
+}
+.gift .flap {
+  position: absolute;
+  inset: 0;
+  background: var(--shade), var(--cloth);
+}
+.gift .f-t {
+  clip-path: polygon(0 0, 100% 0, 50% 30%);
+  transform-origin: 50% 0;
+  --shade: linear-gradient(180deg, var(--hi-12), var(--sh-18));
+  z-index: 1;
+}
+.gift .f-b {
+  clip-path: polygon(0 100%, 100% 100%, 50% 26%);
+  transform-origin: 50% 100%;
+  --shade: linear-gradient(0deg, var(--sh-06), var(--sh-20));
+  z-index: 2;
+}
+.gift .f-l {
+  clip-path: polygon(0 0, 0 100%, 54% 28%);
+  transform-origin: 0 50%;
+  --shade: linear-gradient(
+    80deg,
+    color-mix(in srgb, var(--color-white) 10%, transparent),
+    var(--sh-20)
+  );
+  z-index: 3;
+}
+.gift .f-r {
+  clip-path: polygon(100% 0, 100% 100%, 46% 28%);
+  transform-origin: 100% 50%;
+  --shade: linear-gradient(280deg, var(--sh-06), var(--sh-26));
+  z-index: 3;
+}
+
+.gift .knot {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  z-index: 4;
+  width: var(--k);
+  height: calc(var(--k) * 0.86);
+  translate: -50% 0;
+  filter: drop-shadow(var(--drop-shadow-knot));
+}
+.gift .ear {
+  position: absolute;
+  bottom: 30%;
+  width: 46%;
+  height: 76%;
+  background: linear-gradient(170deg, var(--hi-16), var(--sh-26) 85%), var(--cloth);
+  box-shadow: inset 0 0 0 1.2px var(--sh-18);
+}
+.gift .ear-l {
+  left: 6%;
+  border-radius: 4% 96% 8% 92% / 4% 92% 8% 96%;
+  rotate: -24deg;
+  transform-origin: 100% 100%;
+}
+.gift .ear-r {
+  right: 6%;
+  border-radius: 96% 4% 92% 8% / 92% 4% 96% 8%;
+  rotate: 24deg;
+  transform-origin: 0 100%;
+}
+.gift .nub {
+  position: absolute;
+  left: 27%;
+  right: 27%;
+  bottom: 8%;
+  height: 44%;
+  border-radius: 46% 46% 40% 40%;
+  background:
+    radial-gradient(ellipse at 50% 20%, var(--hi-22), transparent 60%),
+    linear-gradient(var(--sh-04), var(--sh-30)), var(--cloth);
+  box-shadow: inset 0 0 0 1.2px var(--sh-20);
+}
+.gift .nub::before,
+.gift .nub::after {
+  content: "";
+  position: absolute;
+  top: 18%;
+  bottom: 14%;
+  width: 1.5px;
+  border-radius: 2px;
+  background: var(--sh-28);
+}
+.gift .nub::before {
+  left: 32%;
+  rotate: 12deg;
+}
+.gift .nub::after {
+  right: 32%;
+  rotate: -12deg;
+}
+.gift .knot .sprig {
+  position: absolute;
+  width: 58%;
+  left: -20%;
+  bottom: -2%;
+  rotate: -8deg;
+  filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--color-white) 50%, transparent));
+}
+.gift .string {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: calc(var(--k) * 0.7);
+  bottom: 48px;
+  width: 1.5px;
+  background: var(--color-knot-string);
+}
+
+/* A's hanging gift tag: cut top corners, a punched hole, rotated -1deg. It carries all the copy. */
+.gift .tag {
+  position: absolute;
+  z-index: 5;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 16px 12px 10px;
+  background: var(--color-card);
+  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%, 0 12px);
+  border-radius: 0 0 8px 8px;
+  filter: drop-shadow(var(--drop-shadow-tag));
+  rotate: -1deg;
+}
+.gift .tag::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--color-bg);
+  box-shadow: inset 0 0 0 1.5px var(--color-line-2);
+}
+.gift .t-title {
+  font-weight: 700;
+  font-size: var(--text-label);
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.gift .t-price {
+  font: 400 var(--text-tile-price) / 1.15 var(--font-display);
+  color: var(--color-cobalt);
+}
+.gift .tag .claim-tag {
+  margin-bottom: 4px;
+}
+
+/* Claimed by someone else: the cloth and knot go grey and the price steps back. Never in owner view:
+   the owner tile has no data-claim at all. */
+.gift[data-claim="other"] .cloth {
+  filter: saturate(0.2) brightness(1.1) contrast(0.85);
+}
+.gift[data-claim="other"] .knot {
+  filter: saturate(0.2) brightness(1.1) contrast(0.85) drop-shadow(0 3px 2px var(--sh-20));
+}
+.gift[data-claim="other"] .t-price {
+  color: var(--color-ink-2);
+}
+
+/* The wish card that settles on the open cloth, and the breath of air. Both invisible until untying. */
+.gift .inside {
+  position: absolute;
+  left: 13%;
+  right: 13%;
+  top: calc(var(--k) * 0.62);
+  bottom: 10%;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 12px 14px;
+  background: var(--color-card);
+  border-radius: var(--radius-md);
+  box-shadow:
+    0 8px 18px -10px color-mix(in srgb, var(--color-ink) 55%, transparent),
+    inset 0 0 0 1.5px var(--color-line);
+  opacity: 0;
+}
+.gift .in-store {
+  font-size: var(--text-meta);
+  color: var(--color-ink-2);
+}
+.gift .in-title {
+  font-weight: 700;
+  line-height: 1.25;
+}
+.gift .in-price {
+  font: 400 22px/1.1 var(--font-display);
+  color: var(--color-cobalt);
+}
+.gift .wind {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.gift .wind path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-cobalt) 38%, transparent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 260;
+  stroke-dashoffset: 260;
+  opacity: 0;
+  vector-effect: non-scaling-stroke;
+}
+
+/* ---------- The untie (600ms) ----------
+ * 0-230ms the knot slips and the tag falls away; 100-600ms the breath curls past; 110-575ms the four
+ * corners fall open one after another (ease-fold); 180-600ms the wish card settles. data-state is
+ * "untying" while it plays and "untied" while the detail is open, so the cloth stays laid open
+ * behind the sheet. Under reduced motion WrappedTile never leaves "wrapped". */
+.gift:is([data-state="untying"], [data-state="untied"]) {
+  z-index: 3;
+  transform: scale(1.04);
+}
+.gift:is([data-state="untying"], [data-state="untied"])::before {
+  opacity: 0.3;
+}
+.gift:is([data-state="untying"], [data-state="untied"])
+  :is(.cloth, .flap, .ear, .nub, .sprig, .string, .tag, .inside, .wind path) {
+  animation-duration: var(--duration-unwrap);
+  animation-timing-function: var(--ease-out);
+  animation-fill-mode: both;
+}
+.gift:is([data-state="untying"], [data-state="untied"]) {
+  & .cloth {
+    animation-name: untie-cloth;
+  }
+  & .flap {
+    animation-timing-function: var(--ease-fold);
+  }
+  & .f-t {
+    animation-name: untie-top;
+  }
+  & .f-l {
+    animation-name: untie-left;
+  }
+  & .f-r {
+    animation-name: untie-right;
+  }
+  & .f-b {
+    animation-name: untie-bottom;
+  }
+  & .ear-l {
+    animation-name: untie-ear-l;
+  }
+  & .ear-r {
+    animation-name: untie-ear-r;
+  }
+  & .nub {
+    animation-name: untie-nub;
+  }
+  & .knot .sprig {
+    animation-name: untie-sprig;
+  }
+  & .string {
+    animation-name: untie-string;
+  }
+  & .tag {
+    animation-name: untie-tag;
+  }
+  & .inside {
+    animation-name: untie-inside;
+  }
+  & .wind path {
+    animation-name: untie-wind;
+  }
+  & .wind path + path {
+    animation-name: untie-wind-2;
+  }
+}
+/* The rest of the pile steps back while one gift opens. */
+.pile:has(.gift:is([data-state="untying"], [data-state="untied"])) .gift[data-state="wrapped"] {
+  opacity: 0.45;
+  filter: saturate(0.5);
+}
+
+@keyframes untie-cloth {
+  0% {
+    clip-path: inset(
+      0 round calc(var(--k) * 0.56) calc(var(--k) * 0.56) calc(var(--k) * 0.3)
+        calc(var(--k) * 0.3) / calc(var(--k) * 0.48) calc(var(--k) * 0.48) calc(var(--k) * 0.26)
+        calc(var(--k) * 0.26)
+    );
+  }
+  22%,
+  100% {
+    clip-path: inset(-120% round 0);
+  }
+}
+@keyframes untie-top {
+  0%,
+  18% {
+    transform: none;
+  }
+  78%,
+  100% {
+    transform: rotateX(172deg);
+    filter: brightness(1.1);
+  }
+}
+@keyframes untie-left {
+  0%,
+  24% {
+    transform: none;
+  }
+  84%,
+  100% {
+    transform: rotateY(-172deg);
+    filter: brightness(1.1);
+  }
+}
+@keyframes untie-right {
+  0%,
+  30% {
+    transform: none;
+  }
+  90%,
+  100% {
+    transform: rotateY(172deg);
+    filter: brightness(1.1);
+  }
+}
+@keyframes untie-bottom {
+  0%,
+  36% {
+    transform: none;
+  }
+  96%,
+  100% {
+    transform: rotateX(-172deg);
+    filter: brightness(1.1);
+  }
+}
+@keyframes untie-ear-l {
+  0% {
+    transform: none;
+  }
+  22% {
+    transform: translate(-10%, 18%) rotate(-50deg);
+    opacity: 1;
+  }
+  38%,
+  100% {
+    transform: translate(-20%, 50%) rotate(-96deg) scale(0.7);
+    opacity: 0;
+  }
+}
+@keyframes untie-ear-r {
+  0% {
+    transform: none;
+  }
+  22% {
+    transform: translate(10%, 18%) rotate(50deg);
+    opacity: 1;
+  }
+  38%,
+  100% {
+    transform: translate(20%, 50%) rotate(96deg) scale(0.7);
+    opacity: 0;
+  }
+}
+@keyframes untie-nub {
+  0% {
+    transform: none;
+  }
+  24% {
+    transform: scale(0.75);
+    opacity: 1;
+  }
+  38%,
+  100% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+@keyframes untie-sprig {
+  0% {
+    transform: none;
+  }
+  34%,
+  100% {
+    transform: translate(-24%, 60%) rotate(-40deg);
+    opacity: 0;
+  }
+}
+@keyframes untie-string {
+  0% {
+    opacity: 1;
+  }
+  16%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes untie-tag {
+  0% {
+    transform: none;
+  }
+  24%,
+  100% {
+    transform: translateY(26px) rotate(5deg);
+    opacity: 0;
+  }
+}
+@keyframes untie-inside {
+  0%,
+  30% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes untie-wind {
+  0%,
+  16% {
+    stroke-dashoffset: 260;
+    opacity: 0;
+  }
+  28% {
+    opacity: 1;
+  }
+  76% {
+    stroke-dashoffset: 0;
+    opacity: 0.9;
+  }
+  100% {
+    stroke-dashoffset: -40;
+    opacity: 0;
+  }
+}
+@keyframes untie-wind-2 {
+  0%,
+  24% {
+    stroke-dashoffset: 260;
+    opacity: 0;
+  }
+  36% {
+    opacity: 1;
+  }
+  84% {
+    stroke-dashoffset: 0;
+    opacity: 0.9;
+  }
+  100% {
+    stroke-dashoffset: -40;
+    opacity: 0;
+  }
+}
+
+/* ---------- Mini bundle ----------
+ * A small pouch with two knot ears and an initial sticker, 42x34: the family avatar. */
+.mini {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 34px;
+  margin-top: 10px;
+  border-radius: 42% 42% 30% 30% / 46% 46% 30% 30%;
+  background: linear-gradient(var(--hi-16), var(--sh-14)), var(--cloth);
+  box-shadow: inset 0 -3px 0 var(--sh-12);
+}
+.mini::before,
+.mini::after {
+  content: "";
+  position: absolute;
+  top: -10px;
+  width: 16px;
+  height: 14px;
+  background: linear-gradient(170deg, var(--hi-16), var(--sh-26) 85%), var(--cloth);
+  box-shadow: inset 0 0 0 1px var(--sh-20);
+}
+.mini::before {
+  left: 5px;
+  border-radius: 4% 96% 8% 92% / 4% 92% 8% 96%;
+  rotate: -24deg;
+}
+.mini::after {
+  right: 5px;
+  border-radius: 96% 4% 92% 8% / 92% 4% 96% 8%;
+  rotate: 24deg;
+}
+.mini .mini-nub {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: -5px;
+  width: 12px;
+  height: 9px;
+  translate: -50% 0;
+  border-radius: 46% 46% 40% 40%;
+  background: linear-gradient(var(--sh-04), var(--sh-30)), var(--cloth);
+  box-shadow: inset 0 0 0 1px var(--sh-20);
+}
+.mini .mini-sticker {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--color-card);
+  color: var(--color-ink);
+  font: 400 14px/1 var(--font-display);
+  box-shadow: 0 1px 0 var(--sh-18);
+}
+.mini[data-size="lg"] {
+  width: 64px;
+  height: 52px;
+  margin-top: 16px;
+}
+.mini[data-size="lg"]::before,
+.mini[data-size="lg"]::after {
+  top: -15px;
+  width: 24px;
+  height: 21px;
+}
+.mini[data-size="lg"]::before {
+  left: 8px;
+}
+.mini[data-size="lg"]::after {
+  right: 8px;
+}
+.mini[data-size="lg"] .mini-nub {
+  top: -8px;
+  width: 18px;
+  height: 13px;
+}
+.mini[data-size="lg"] .mini-sticker {
+  width: 36px;
+  height: 36px;
+  margin-top: 6px;
+  font-size: 21px;
+}
+
+/* ---------- Reduced motion ----------
+ * No untie, no hover lift, the pile doesn't fade. WrappedTile already skips the untying state; this is
+ * the belt to its braces. */
+@media (prefers-reduced-motion: reduce) {
+  .gift:is([data-state="untying"], [data-state="untied"])
+    :is(.cloth, .flap, .ear, .nub, .sprig, .string, .tag, .inside, .wind path) {
+    animation: none;
+  }
+  .gift {
+    transition: none;
+  }
+  .gift:hover,
+  .gift:is([data-state="untying"], [data-state="untied"]) {
+    transform: none;
+  }
+  .pile:has(.gift:is([data-state="untying"], [data-state="untied"])) .gift[data-state="wrapped"] {
+    opacity: 1;
+    filter: none;
+  }
+}

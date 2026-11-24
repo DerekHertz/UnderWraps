@@ -1,0 +1,68 @@
+/*
+ * Sheet: a centred 480px dialog from 640px up, a bottom sheet below. A native <dialog> opened with
+ * showModal(), so the page behind is inert and Esc closes it.
+ */
+.sheet {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto; /* Tailwind's preflight zeroes the UA margin that centres a modal dialog */
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-card);
+  color: var(--color-ink);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: var(--shadow-pop);
+}
+.sheet::backdrop {
+  background: var(--color-scrim);
+}
+.sheet[open] {
+  animation: sheet-in var(--duration-sheet) var(--ease-out);
+}
+.sheet[open]::backdrop {
+  animation: sheet-fade var(--duration-sheet) var(--ease-out);
+}
+@media (max-width: 639.98px) {
+  .sheet {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+  .sheet[open] {
+    animation-name: sheet-up;
+  }
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The opened cloth stays as a 56px scalloped band across the top of the gift detail. */
+.sheet-cloth {
+  height: 56px;
+  background: var(--cloth, var(--color-cobalt));
+  mask: radial-gradient(circle at 50% 100%, transparent 9px, #000 9.5px) 0 0 / 26px 100%;
+}
+
+/* Reduced motion: no slide, just a 120ms fade. */
+@media (prefers-reduced-motion: reduce) {
+  .sheet[open],
+  .sheet[open]::backdrop {
+    animation: sheet-fade var(--duration-reduced) linear;
+  }
+}

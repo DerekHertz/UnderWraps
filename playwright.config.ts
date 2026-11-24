@@ -38,6 +38,8 @@ export default defineConfig({
     command: `pnpm build && pnpm start --port ${PORT}`,
     url: baseURL,
     reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
+    // Build the /dev design gallery into this production build so e2e can test it (src/app/dev/gate.ts).
+    env: { GIFT_DEV_UI: "1" },
     timeout: 180_000,
   },
 });
