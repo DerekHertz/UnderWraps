@@ -49,7 +49,7 @@ Also open, not build tickets:
 - #14 M1 polish batch. Batch UI/UX nits here, one polish ticket per milestone.
 - #15 Later list. Out of M1: link previews with product images; notifications; marking gifts bought; multiple events or years per family; real app name + branding. Raised during M1 (add, don't build): co-managers for a kid, transferring kid management, removing members, custom domain. Needs Derek's OK to pull anything in.
 
-GitHub Projects: issues carry a project status (Backlog / In review / Done), but neither the GitHub connector nor the local `gh` token (missing `read:project` scope) can read or set it. Until that's fixed, the in-progress marker is an issue comment starting "In progress:" plus the table at the end of this file.
+GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board is linked to the repo, and issues have no project items, so there is no Backlog / In review / Done field to set. The in-progress marker is an issue comment starting "In progress:" plus the table at the end of this file.
 
 ## Process
 
