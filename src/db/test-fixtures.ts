@@ -1,0 +1,108 @@
+// Test-only builders. All data is fake (example.test emails, invented names).
+import type { Db } from "./client";
+import type { FamilyId, ItemId, ListId, MemberId } from "./ids";
+import { claims, families, items, kidManagers, lists, members, users } from "./schema";
+
+export type TestMember = { id: MemberId; familyId: FamilyId; listId: ListId };
+
+export async function createFamily(db: Db, name = "Example Family"): Promise<FamilyId> {
+  const [family] = await db.insert(families).values({ name }).returning();
+  return family.id;
+}
+
+export async function addAdult(
+  db: Db,
+  familyId: FamilyId,
+  displayName = "Test Adult",
+): Promise<TestMember> {
+  const [user] = await db
+    .insert(users)
+    .values({ name: displayName, email: `${crypto.randomUUID()}@example.test` })
+    .returning();
+  const [member] = await db
+    .insert(members)
+    .values({ familyId, kind: "adult", userId: user.id, displayName })
+    .returning();
+  return withList(db, member.id, familyId);
+}
+
+/** Kid + manager links in one transaction, as the kid_has_manager trigger requires. */
+export async function addKid(
+  db: Db,
+  familyId: FamilyId,
+  managers: MemberId[],
+  displayName = "Test Kid",
+): Promise<TestMember> {
+  const kidId = await db.transaction(async (tx) => {
+    const [kid] = await tx
+      .insert(members)
+      .values({ familyId, kind: "kid", displayName })
+      .returning();
+    if (managers.length > 0) {
+      await tx
+        .insert(kidManagers)
+        .values(
+          managers.map((managerMemberId) => ({ familyId, kidMemberId: kid.id, managerMemberId })),
+        );
+    }
+    return kid.id;
+  });
+  return withList(db, kidId, familyId);
+}
+
+async function withList(db: Db, memberId: MemberId, familyId: FamilyId): Promise<TestMember> {
+  const [list] = await db.insert(lists).values({ memberId, familyId }).returning();
+  return { id: memberId, familyId, listId: list.id };
+}
+
+export async function addItem(
+  db: Db,
+  owner: TestMember,
+  values: Partial<Pick<typeof items.$inferInsert, "title" | "url" | "priceCents" | "note">> = {},
+): Promise<ItemId> {
+  const [item] = await db
+    .insert(items)
+    .values({
+      listId: owner.listId,
+      ownerMemberId: owner.id,
+      familyId: owner.familyId,
+      title: "Example board game",
+      url: "https://shop.example.test/board-game",
+      priceCents: 2499,
+      ...values,
+    })
+    .returning();
+  return item.id;
+}
+
+export function claim(db: Db, itemId: ItemId, owner: TestMember, claimer: MemberId) {
+  return db
+    .insert(claims)
+    .values({
+      itemId,
+      ownerMemberId: owner.id,
+      familyId: owner.familyId,
+      claimerMemberId: claimer,
+    })
+    .returning();
+}
+
+/** Awaits a query expected to fail and returns the Postgres error's code and constraint. */
+export async function pgError(query: PromiseLike<unknown>) {
+  try {
+    await query;
+  } catch (error) {
+    const pg = (error instanceof Error && error.cause ? error.cause : error) as {
+      code?: string;
+      constraint?: string;
+    };
+    return { code: pg.code, constraint: pg.constraint };
+  }
+  throw new Error("expected the query to be rejected");
+}
+
+export const PG = {
+  uniqueViolation: "23505",
+  foreignKeyViolation: "23503",
+  checkViolation: "23514",
+} as const;

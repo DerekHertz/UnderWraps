@@ -20,6 +20,21 @@ pnpm dev            # http://localhost:3000
 | `pnpm test:e2e`     | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias |
 | `pnpm check`        | lint + format check + typecheck + unit tests                                                                                                                               |
 
+## Database
+
+Drizzle ORM on Postgres: Neon in production, [PGlite](https://pglite.dev) (in-process Postgres) everywhere else, so tests and CI need no database secret. `getDb()` in `src/db/index.ts` picks Neon when `DATABASE_URL` is set, otherwise PGlite (in-memory, or on disk at `PGLITE_DATA_DIR`) with migrations applied on open.
+
+| Command            | What it does                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `pnpm db:generate` | Generate a migration in `drizzle/` from `src/db/schema.ts` (commit it)                                |
+| `pnpm db:migrate`  | Apply migrations to `DATABASE_URL`, or to the local PGlite at `PGLITE_DATA_DIR` (default `./.pglite`) |
+
+Both commands run drizzle-kit through `scripts/drizzle-kit.mjs`, which loads `.env*` with Next's own loader (`@next/env` `loadEnvConfig`, as `next dev` does) before drizzle-kit starts. So `DATABASE_URL` and `PGLITE_DATA_DIR` resolve exactly as in the app: `.env.development.local`, then `.env.local`, `.env.development`, `.env`, and a value exported in the shell wins over all of them. Don't run bare `drizzle-kit`: it reads `.env` ahead of `.env.local`, so `drizzle.config.ts` refuses to load outside that script. For other drizzle-kit commands, use `node scripts/drizzle-kit.mjs <command>`.
+
+`drizzle/0001_kid_has_manager.sql` is hand-written (`pnpm db:generate --custom`): a deferred trigger that keeps every kid profile managed by at least one adult. It locks the kid's `members` row before checking, so concurrent removals of a kid's managers are serialized and the last one is rejected. Tests use `createTestDb()` (`src/db/pglite.ts`) for a fresh migrated database. PGlite has a single connection, so the two-session tests in `src/db/kid-managers.postgres.test.ts` need a real Postgres server: they run when `TEST_POSTGRES_URL` names a role that may `CREATE DATABASE` (CI provides one; locally they are skipped when it's unset), e.g. `TEST_POSTGRES_URL=postgres://postgres@localhost:5432/postgres pnpm test src/db`.
+
+Read claims only through `claimsVisibleTo` (`src/db/claims.ts`), which hides them from the list owner. Outside `src/db/**` and `src/claims/**`, ESLint rejects static imports and re-exports of the `claims` table from the schema module (named or `import * as`, by `@/db/schema` or a relative path, with or without a file extension) in any `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts` or `.cts` file. It does not see dynamic `import()` or `require()`.
+
 First e2e run needs a browser: `pnpm exec playwright install chromium`.
 
 E2E never reuses a running server by default: if something already listens on the e2e port, Playwright errors instead of testing stale code (free the port or set `E2E_PORT`). To deliberately reuse a server you started yourself, set `E2E_REUSE_SERVER=1`; you are then responsible for it serving the current build.
