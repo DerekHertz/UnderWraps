@@ -31,11 +31,13 @@ export default defineConfig({
       },
     },
   ],
-  // Test the production build, same as CI.
+  // Test the production build, same as CI. Always builds and starts a fresh server;
+  // if something already listens on the port, Playwright errors instead of testing
+  // stale code. Opt in to reuse with E2E_REUSE_SERVER=1 (you own keeping it current).
   webServer: {
     command: `pnpm build && pnpm start --port ${PORT}`,
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
     timeout: 180_000,
   },
 });
