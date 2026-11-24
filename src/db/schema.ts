@@ -27,7 +27,7 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 // ---------------------------------------------------------------------------
 // Auth.js (@auth/drizzle-adapter) tables. Property names and column types
 // match the adapter's DefaultPostgresSchema so #4 can pass them straight to
-// DrizzleAdapter({ usersTable, accountsTable, sessionsTable }). Only Google
+// DrizzleAdapter(db, { usersTable, accountsTable, sessionsTable }). Only Google
 // OAuth + database sessions are planned, so verificationToken (email) and
 // authenticator (WebAuthn) tables are deliberately omitted.
 // ---------------------------------------------------------------------------

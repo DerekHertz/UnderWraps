@@ -18,7 +18,9 @@ const eslintConfig = defineConfig([
         {
           patterns: [
             {
-              group: ["@/db/schema", "**/db/schema"],
+              // Any specifier that resolves to src/db/schema.ts: "@/db/schema",
+              // relative "../db/schema", with or without an extension (".js").
+              regex: String.raw`(^|/)db/schema(\.[cm]?[jt]sx?)?$`,
               importNames: ["claims"],
               message:
                 "Read claims via claimsVisibleTo (src/db/claims.ts) so the list owner never sees them.",

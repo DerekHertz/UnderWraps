@@ -24,12 +24,16 @@ pnpm dev            # http://localhost:3000
 
 Drizzle ORM on Postgres: Neon in production, [PGlite](https://pglite.dev) (in-process Postgres) everywhere else, so tests and CI need no database secret. `getDb()` in `src/db/index.ts` picks Neon when `DATABASE_URL` is set, otherwise PGlite (in-memory, or on disk at `PGLITE_DATA_DIR`) with migrations applied on open.
 
-| Command            | What it does                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------ |
-| `pnpm db:generate` | Generate a migration in `drizzle/` from `src/db/schema.ts` (commit it)               |
-| `pnpm db:migrate`  | Apply migrations to `DATABASE_URL`, or to the local PGlite at `./.pglite` when unset |
+| Command            | What it does                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `pnpm db:generate` | Generate a migration in `drizzle/` from `src/db/schema.ts` (commit it)                                |
+| `pnpm db:migrate`  | Apply migrations to `DATABASE_URL`, or to the local PGlite at `PGLITE_DATA_DIR` (default `./.pglite`) |
 
-`drizzle/0001_kid_has_manager.sql` is hand-written (`pnpm db:generate --custom`): a deferred trigger that keeps every kid profile managed by at least one adult. Tests use `createTestDb()` (`src/db/pglite.ts`) for a fresh migrated database. Read claims only through `claimsVisibleTo` (`src/db/claims.ts`), which hides them from the list owner; ESLint blocks importing the `claims` table elsewhere.
+Both commands read `DATABASE_URL` and `PGLITE_DATA_DIR` from `.env*` files the same way `next dev` does (`.env.development.local`, `.env.local`, `.env.development`, `.env`), and a value exported in the shell wins over the files.
+
+`drizzle/0001_kid_has_manager.sql` is hand-written (`pnpm db:generate --custom`): a deferred trigger that keeps every kid profile managed by at least one adult. It locks the kid's `members` row before checking, so concurrent removals of a kid's managers are serialized and the last one is rejected. Tests use `createTestDb()` (`src/db/pglite.ts`) for a fresh migrated database. PGlite has a single connection, so the two-session tests in `src/db/kid-managers.postgres.test.ts` need a real Postgres server: they run when `TEST_POSTGRES_URL` names a role that may `CREATE DATABASE` (CI provides one; locally they are skipped when it's unset), e.g. `TEST_POSTGRES_URL=postgres://postgres@localhost:5432/postgres pnpm test src/db`.
+
+Read claims only through `claimsVisibleTo` (`src/db/claims.ts`), which hides them from the list owner. Outside `src/db/**` and `src/claims/**`, ESLint rejects static imports and re-exports of the `claims` table from the schema module (named or `import * as`, by `@/db/schema` or a relative path, with or without a file extension). It does not see dynamic `import()`.
 
 First e2e run needs a browser: `pnpm exec playwright install chromium`.
 
