@@ -858,3 +858,29 @@
     filter: none;
   }
 }
+
+/* ---------- The stack ----------
+ * A decorative heap of wrapped gifts (sign-in). Each gift places itself with --x/--y/--w/--h/--r. */
+.stack {
+  position: relative;
+  width: 330px;
+  height: 240px;
+}
+.stack .gift {
+  position: absolute;
+  left: var(--x);
+  bottom: calc(10px - var(--y));
+  width: var(--w);
+  height: var(--h);
+  rotate: var(--r);
+  cursor: default;
+}
+.stack .gift:hover {
+  transform: none;
+}
+@variant laptop {
+  .stack {
+    transform: scale(1.55);
+    transform-origin: bottom center;
+  }
+}

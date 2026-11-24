@@ -64,6 +64,12 @@
   --color-glow-mint: #8fd6bb;
   --color-glow-peri: #8fa6f0;
 
+  /* Colour: Google "G" mark on the sign-in button (Google's brand colours, logo only, never text) */
+  --color-google-blue: #4285f4;
+  --color-google-green: #34a853;
+  --color-google-yellow: #fbbc05;
+  --color-google-red: #ea4335;
+
   /* Type. The font variables come from next/font in src/app/layout.tsx. */
   --font-display: var(--font-young-serif), Georgia, serif;
   --font-body: var(--font-atkinson), system-ui, sans-serif;
