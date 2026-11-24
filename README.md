@@ -4,7 +4,7 @@ Gift-giving app for large families: shared wishlists, hidden claims, no duplicat
 
 ## Development
 
-Requires Node >=22.13.0 (the floor of the dependency tree; `engineStrict` makes `pnpm install` fail on older versions) and pnpm (version pinned in `package.json` `packageManager`).
+Requires Node 22 (22.13+) and pnpm (version pinned in `package.json` `packageManager`). Only the Node 22 line is supported (`engines.node` is `^22.13.0`; CI runs it via `.nvmrc`), and `engineStrict` makes `pnpm install` fail on any other version.
 
 ```sh
 pnpm install
