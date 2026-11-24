@@ -1,18 +1,34 @@
-// Direction A: Present Pile. Patterned wrapping paper, satin ribbon, a lid that lifts.
-import { APP_NAME, family, members, deeItems, myItems, draftItem, usd, initials, esc, pick, giftAttrs, giftLabel } from "../_shared/data.mjs";
+// Direction A: Present Pile. A heap of mixed papers, ribbon and a bow; a hanging gift tag says what's inside.
+import { APP_NAME, family, members, groups, myPicks, events, deeItems, myItems, draftItem, usd, initials, shortName, esc, pick, giftAttrs, giftSuffix } from "../_shared/data.mjs";
 import { icons } from "../_shared/icons.mjs";
+import { seasonHead, pageScript } from "../_shared/season.mjs";
 
-const PAPERS = ["paper-dots", "paper-stripe", "paper-gingham", "paper-confetti", "paper-wave", "paper-chevron"];
-const FONTS = "https://fonts.googleapis.com/css2?family=Caprasimo&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700;6..12,800&display=swap";
+const PAPERS = ["paper-dots", "paper-candy", "paper-gingham", "paper-scallop", "paper-confetti", "paper-cross"];
+const FONTS = "https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Young+Serif&display=swap";
 
-const bow = `<svg class="bow" viewBox="0 0 80 44" aria-hidden="true"><path d="M40 24C30 6 8 2 6 14c-2 11 20 12 34 10z"/><path d="M40 24C50 6 72 2 74 14c2 11-20 12-34 10z"/><path class="bow-tail" d="M37 26l-12 17 8-2 4 3 1-18zM43 26l12 17-8-2-4 3-1-18z"/><rect x="34" y="17" width="12" height="12" rx="4"/></svg>`;
+const bow = `<svg class="bow" viewBox="0 0 80 46" aria-hidden="true" focusable="false"><path class="bow-tail" d="M37 26l-13 18 8-2 4 4 2-20zM43 26l13 18-8-2-4 4-2-20z"/><path class="bow-loop" d="M40 24C29 5 7 1 5 14c-2 12 21 13 35 10z"/><path class="bow-loop" d="M40 24C51 5 73 1 75 14c2 12-21 13-35 10z"/><path class="bow-shade" d="M40 24C31 12 15 9 12 15M40 24C49 12 65 9 68 15"/><rect x="34" y="17" width="12" height="13" rx="4.5"/></svg>`;
+
+// A little fir sprig tucked under bows while festive touches are on.
+const sprig = `<svg class="sprig xmas" viewBox="0 0 60 40" aria-hidden="true" focusable="false"><path class="sp-stem" d="M4 34C18 26 34 18 56 6"/><path class="sp-n" d="M12 30l-3-9M12 30l8-3M18 27l-2-10M18 27l9-2M25 23l-1-10M25 23l9-1M32 19l0-9M32 19l9 0M39 15l1-8M39 15l8 1M46 11l2-6M46 11l6 2"/><circle class="sp-b" cx="15" cy="34" r="2.6"/><circle class="sp-b" cx="20" cy="35" r="2.2"/></svg>`;
+
+// Twinkle lights draped under the header (festive touches only).
+const garland = (() => {
+  const n = 26, w = 1440, pts = [];
+  for (let i = 0; i < n; i++) {
+    const x = (i + 0.5) * (w / n), seg = (x % 240) / 240;
+    pts.push([x, 8 + Math.sin(seg * Math.PI) * 22]);
+  }
+  const wire = Array.from({ length: 7 }, (_, k) => `M${k * 240} 6Q${k * 240 + 120} 52 ${k * 240 + 240} 6`).join("");
+  return `<div class="garland xmas" aria-hidden="true"><svg viewBox="0 0 1440 48" preserveAspectRatio="xMidYMin slice" focusable="false"><path class="g-wire" d="${wire}"/>${pts.map(([x, y], i) => `<g class="g-bulb g${i % 4}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><rect x="-2.5" y="-2" width="5" height="5" rx="1"/><ellipse cy="9" rx="4.6" ry="6.6"/></g>`).join("")}</svg></div>`;
+})();
 
 const page = ({ title, body, dialog = false, cls = "" }) => `<!doctype html>
-<html lang="en">
+<html lang="en" data-season="xmas" data-occasion="xmas">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · ${APP_NAME}</title>
+${seasonHead}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${FONTS}">
 <link rel="stylesheet" href="style.css">
@@ -21,6 +37,7 @@ const page = ({ title, body, dialog = false, cls = "" }) => `<!doctype html>
 ${body}
 ${dialog ? detailDialog : ""}
 ${dialog ? '<script src="../_shared/unwrap.js"></script>' : ""}
+${pageScript}
 </body>
 </html>
 `;
@@ -32,60 +49,80 @@ const header = (active) => `
     <a href="index.html" ${active === "family" ? 'aria-current="page"' : ""}>Family</a>
     <a href="my-list.html" ${active === "mine" ? 'aria-current="page"' : ""}>My list</a>
   </nav>
-  <span class="avatar avatar-me" title="Signed in as Jordan">J</span>
-</header>`;
+  <span class="avatar-me" title="Signed in as Jordan">J</span>
+</header>
+${garland}`;
+
+// A tiny wrapped present with a name sticker: the family's avatars.
+const present = (id, letter, cls = "") => `<span class="mini ${pick(id + "x", PAPERS)} ${cls}" aria-hidden="true"><span class="mini-rib"></span><span class="mini-sticker">${letter}</span></span>`;
 
 // ---------- Family home ----------
-const dots = (m) => {
-  const open = m.items - m.claimed;
-  return `<span class="dots" aria-hidden="true">${Array.from({ length: m.items }, (_, i) => `<i class="${i < m.claimed ? "on" : ""}"></i>`).join("")}</span>`;
-};
-
-const memberCard = (m) => {
-  const paper = pick(m.id + "x", PAPERS);
+const person = (m) => {
   const open = m.items - m.claimed;
   const href = m.id === "dee" ? "list-dee.html" : m.me ? "my-list.html" : "#";
-  let status;
-  if (m.me) status = `<span class="m-status">${m.items} wishes</span>`;
-  else if (m.items === 0) status = `<span class="m-status m-empty">No list yet</span>`;
-  else if (open === 0) status = `${dots(m)}<span class="m-status m-done">${icons.check} All covered</span>`;
-  else status = `${dots(m)}<span class="m-status"><b>${open}</b> of ${m.items} still open</span>`;
-  const badge = m.kid ? `<span class="badge">Kid</span>` : "";
-  const sub = m.mine ? `<span class="m-sub">You manage</span>` : m.managedBy ? `<span class="m-sub">Managed by ${m.managedBy}</span>` : "";
-  return `<li class="${m.me ? "m-me" : ""}"><a class="member ${paper}" href="${href}">
-    <span class="m-paper"><span class="m-ribbon"></span>${bow}</span>
-    <span class="m-card">
-      <span class="m-name">${m.me ? "My list" : esc(m.name)} ${badge}</span>
-      ${sub}
-      ${status}
-    </span></a></li>`;
+  const bits = [];
+  if (m.mine) bits.push("Your kid");
+  else if (m.managedBy) bits.push(`Kid · ${shortName(m.managedBy)} manages`);
+  if (m.byMe) bits.push(`<span class="p-you">${icons.check}You're getting ${m.byMe}</span>`);
+  if (m.fresh) bits.push(`<span class="p-new">${m.fresh} new</span>`);
+  let stat;
+  if (m.items === 0) stat = `<span class="p-stat p-none">No list yet</span>`;
+  else if (open === 0) stat = `<span class="p-stat p-done">${icons.check}All covered</span>`;
+  else stat = `<span class="p-stat"><span class="p-num"><b>${open}</b> of ${m.items} open</span><span class="p-bar" aria-hidden="true"><i style="width:${Math.round((m.claimed / m.items) * 100)}%"></i></span></span>`;
+  const data = `data-person ${open > 0 ? "data-needs" : ""} ${m.byMe ? "data-mine" : ""}`;
+  return `<li ${data}><a class="person ${open === 0 ? "is-quiet" : ""}" href="${href}">
+    ${present(m.id, initials(m.name))}
+    <span class="p-main"><span class="p-name">${esc(m.name)}</span>${bits.length ? `<span class="p-sub">${bits.join('<span class="sep" aria-hidden="true">·</span>')}</span>` : ""}</span>
+    ${stat}
+  </a></li>`;
 };
 
+const eventTag = () => `<div class="event">
+  <span class="event-tag">
+    <span class="event-hole" aria-hidden="true"></span>
+    ${sprig}
+    <span class="event-text"><b class="occ-xmas">${events.xmas.name}</b><b class="occ-bday">${events.plain.name}</b>
+    <span class="occ-xmas">${events.xmas.when} · ${events.xmas.days} days</span><span class="occ-bday">${events.plain.when} · ${events.plain.days} days</span></span>
+  </span>
+  <button class="switch occ-xmas" type="button" data-season-toggle aria-pressed="true"><span class="sw-track" aria-hidden="true"><span class="sw-dot"></span></span><span>Festive touches</span></button>
+</div>`;
+
+const picks = (g) => `<section class="picks" aria-labelledby="picks-h">
+  <div class="picks-head">
+    <span class="picks-stack" aria-hidden="true">${present("jordan", "", "mini-a")}${present("dee", "", "mini-b")}${present("nia", "", "mini-c")}</span>
+    <div><h2 id="picks-h">You're getting ${myPicks.length} gifts</h2><p>for ${g.pickPeople} people · ${usd(g.pickTotal)} so far</p></div>
+    <a class="picks-more" href="#" aria-label="See all your gifts"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+  </div>
+  <ul class="picks-list" role="list">${myPicks.map((p) => `<li><span class="pk-title">${esc(p.title)}</span><span class="pk-for">for ${esc(shortName(p.for))}</span><span class="pk-price">${usd(p.price)}</span></li>`).join("")}</ul>
+</section>`;
+
 const home = () => {
-  const me = members.find((m) => m.me);
-  const kids = members.filter((m) => m.mine);
-  const rest = members.filter((m) => !m.me && !m.mine);
-  const wishing = rest.filter((m) => m.items > m.claimed).sort((a, b) => (b.items - b.claimed) - (a.items - a.claimed));
-  const covered = rest.filter((m) => m.items > 0 && m.items === m.claimed);
-  const none = rest.filter((m) => m.items === 0);
+  const g = groups();
   return page({
     title: `${family.name} family`,
+    cls: "home-page",
     body: `${header("family")}
 <main class="wrap home">
-  <section class="home-hero">
-    <div>
-      <h1>The ${family.name} family</h1>
-      <p class="lede">Hi Jordan. ${wishing.length} people still have wishes nobody has picked yet.</p>
-    </div>
-    <button class="btn btn-secondary invite" type="button">${icons.copy}<span>Copy invite link</span></button>
+  <section class="greet">
+    <h1>The ${family.name} family</h1>
+    <p class="lede">Hi Jordan. ${g.wishing.length} people still have wishes nobody has picked.</p>
+    ${eventTag()}
   </section>
-  <ul class="members" role="list">
-    ${memberCard(me)}${kids.map(memberCard).join("")}
-  </ul>
-  <h2 class="group-h">Still wishing <span class="count">${wishing.length}</span></h2>
-  <ul class="members" role="list">${wishing.map(memberCard).join("")}</ul>
-  <h2 class="group-h">All covered <span class="count">${covered.length}</span></h2>
-  <ul class="members members-quiet" role="list">${covered.map(memberCard).join("")}${none.map(memberCard).join("")}</ul>
+  ${picks(g)}
+  <div class="home-main">
+    <div class="chips" role="group" aria-label="Show">
+      <button class="chip" type="button" data-filter="needs" aria-pressed="false">Wishing <span>${g.wishing.length + g.kids.filter((k) => k.items > k.claimed).length}</span></button>
+      <button class="chip" type="button" data-filter="mine" aria-pressed="false">Your picks <span>${members.filter((m) => m.byMe).length}</span></button>
+      <button class="chip" type="button" data-filter="all" aria-pressed="true">Everyone <span>${members.length - 1}</span></button>
+    </div>
+    <section class="group" data-group><h2 class="group-h">Your kids</h2><ul class="people" role="list">${g.kids.map(person).join("")}</ul></section>
+    <section class="group" data-group><h2 class="group-h">Still wishing <span>most open first</span></h2><ul class="people" role="list">${g.wishing.map(person).join("")}</ul></section>
+    <section class="group" data-group><h2 class="group-h">All covered</h2><ul class="people" role="list">${[...g.covered, ...g.none].map(person).join("")}</ul></section>
+  </div>
+  <section class="invite">
+    <div><h2>Someone missing?</h2><p>Drop the invite link in the family chat. It works for ${family.name}s only.</p></div>
+    <button class="btn btn-secondary" type="button">${icons.copy}<span>Copy invite link</span></button>
+  </section>
 </main>`,
   });
 };
@@ -93,42 +130,43 @@ const home = () => {
 // ---------- Wrapped tile ----------
 const size = (p) => (p >= 100 ? "size-l" : p >= 30 ? "size-m" : "size-s");
 
-const tile = (owner, item) => {
-  const paper = pick(item.id, PAPERS);
-  const tag =
-    item.claim === "me"
-      ? `<span class="claim claim-me">${icons.check}Claimed by you</span>`
-      : item.claim
-      ? `<span class="claim claim-other">${icons.gift}Claimed by ${esc(item.claim.replace(/^(Grandma|Uncle|Aunt) /, ""))}</span>`
-      : "";
-  return `<li class="pile-item ${size(item.price)}">
-  <button class="gift ${paper} ${item.claim ? "is-claimed" : ""} ${item.claim && item.claim !== "me" ? "is-taken" : ""}" type="button" aria-label="${esc(giftLabel(owner, item))}" ${giftAttrs(item)}>
-    ${giftInner(item, tag)}
-  </button></li>`;
-};
+const claimLine = (item) =>
+  item.claim === "me"
+    ? `<span class="claim claim-me">${icons.check}Claimed by you</span>`
+    : item.claim
+    ? `<span class="claim claim-other">${icons.gift}${esc(shortName(item.claim))} is getting it</span>`
+    : "";
 
-const giftInner = (item, tag = "") => `
+const giftInner = (item, claim = "", suffix = "") => `
     <span class="gift-inside" aria-hidden="true"><span class="in-store">${esc(item.store)}</span><span class="in-title">${esc(item.title)}</span><span class="in-price">${usd(item.price)}</span></span>
-    <span class="gift-body" aria-hidden="true"></span>
+    <span class="tissue" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="gift-body" aria-hidden="true"><span class="ribbon-h"></span></span>
     <span class="gift-lid" aria-hidden="true"></span>
     <span class="ribbon" aria-hidden="true"></span>
-    ${bow}
-    <span class="label" aria-hidden="true">${tag}<span class="l-title">${esc(item.title)}</span><span class="l-price">${usd(item.price)}</span></span>`;
+    <span class="knot" aria-hidden="true">${sprig}${bow}</span>
+    <span class="tag">${claim}<span class="t-title">${esc(item.title)}</span><span class="t-price">${usd(item.price)}</span>${suffix}</span>`;
+
+const tile = (owner, item) => {
+  const paper = pick(item.id, PAPERS);
+  const taken = item.claim && item.claim !== "me";
+  return `<li class="pile-item ${size(item.price)}">
+  <button class="gift ${paper} ${taken ? "is-taken" : ""}" type="button" ${giftAttrs(item)} data-paper="${paper}">${giftInner(item, claimLine(item), giftSuffix(owner))}</button></li>`;
+};
 
 const detailDialog = `
 <dialog id="gift-detail" class="sheet" aria-labelledby="d-title">
-  <div class="sheet-paper" aria-hidden="true"></div>
+  <div class="sheet-tissue" aria-hidden="true"><i></i><i></i><i></i></div>
   <button class="sheet-close" type="button" data-close aria-label="Close">${icons.close}</button>
   <p class="d-store" data-slot="store"></p>
   <h2 id="d-title" class="d-title" data-slot="title"></h2>
   <p class="d-price" data-slot="price"></p>
-  <p class="d-note" data-slot="note"></p>
-  <a class="btn btn-secondary d-link" href="#" target="_blank" rel="noopener noreferrer">${icons.link}<span>View product</span></a>
+  <div class="d-note"><span class="d-from">From Dee</span><p data-slot="note"></p></div>
   <div class="d-claim" data-claim-slot></div>
+  <a class="btn btn-secondary d-link" href="#" target="_blank" rel="noopener noreferrer">${icons.link}<span>View product</span></a>
 </dialog>
 <template id="claim-none"><button class="btn btn-primary" type="button">${icons.gift}<span>I'll get this</span></button><p class="fine">Dee will never see who picked it.</p></template>
 <template id="claim-me"><p class="claim claim-me claim-lg">${icons.check}Claimed by you</p><button class="btn btn-ghost" type="button">Unclaim</button></template>
-<template id="claim-other"><p class="claim claim-other claim-lg">${icons.gift}Claimed by {name}</p><button class="btn btn-primary" type="button" disabled>I'll get this</button><p class="fine">{name} already has this one covered. Maybe another wish?</p></template>`;
+<template id="claim-other"><p class="claim claim-other claim-lg">${icons.gift}{name} is getting this</p><button class="btn btn-primary" type="button" disabled>I'll get this</button><p class="fine">{name} already has it covered. Maybe another wish?</p></template>`;
 
 const viewer = () => {
   const open = deeItems.filter((i) => !i.claim).length;
@@ -136,14 +174,15 @@ const viewer = () => {
   return page({
     title: "Aunt Dee's list",
     dialog: true,
+    cls: "list-page",
     body: `${header("family")}
 <main class="wrap list">
   <a class="back" href="index.html">${icons.back}<span>Family</span></a>
   <section class="list-hero">
-    <span class="avatar avatar-lg paper-wave" aria-hidden="true">D</span>
+    ${present("dee", "D", "mini-lg")}
     <div>
       <h1>Aunt Dee's list</h1>
-      <p class="lede">${deeItems.length} wishes. ${open} still open, ${mine} you're getting.</p>
+      <p class="lede">${deeItems.length} wishes · <b>${open} still open</b> · you're getting ${mine}</p>
     </div>
   </section>
   <ul class="pile" role="list">${deeItems.map((i) => tile("Aunt Dee", i)).join("")}</ul>
@@ -155,8 +194,8 @@ const viewer = () => {
 const ownerCard = (item) => `<li class="own ${pick(item.id, PAPERS)}">
   <span class="own-edge" aria-hidden="true"></span>
   <div class="own-main">
-    <p class="own-store">${esc(item.store)}</p>
     <h3 class="own-title">${esc(item.title)}</h3>
+    <p class="own-store">${esc(item.store)}</p>
     ${item.note ? `<p class="own-note">${esc(item.note)}</p>` : ""}
   </div>
   <p class="own-price">${usd(item.price)}</p>
@@ -178,7 +217,7 @@ const ownerMain = () => `
   <ul class="own-list" role="list">${myItems.map(ownerCard).join("")}</ul>
 </main>`;
 
-const owner = () => page({ title: "My list", body: `${header("mine")}${ownerMain()}` });
+const owner = () => page({ title: "My list", cls: "mine-page", body: `${header("mine")}${ownerMain()}` });
 
 // ---------- Add / edit ----------
 const edit = () => {
@@ -190,24 +229,26 @@ const edit = () => {
 <div class="scrim" aria-hidden="true"></div>
 <section class="editor" role="dialog" aria-modal="true" aria-labelledby="e-title">
   <div class="editor-head">
-    <a class="icon-btn" href="my-list.html" aria-label="Close">${icons.close}</a>
     <h2 id="e-title">Add a wish</h2>
+    <a class="icon-btn" href="my-list.html" aria-label="Close">${icons.close}</a>
   </div>
   <div class="editor-grid">
     <form class="form" onsubmit="return false">
       <label class="field">
-        <span class="f-label">Product link</span>
-        <span class="f-input f-with-icon">${icons.paste}<input type="url" value="${esc(draftItem.url)}" inputmode="url"></span>
-        <span class="f-help">Paste the exact page, size and color included, so nobody buys the wrong one.</span>
+        <span class="f-label">Paste a product link</span>
+        <span class="f-input f-with-icon">${icons.link}<input type="url" value="${esc(draftItem.url)}" inputmode="url"><button class="f-paste" type="button">${icons.paste}<span>Paste</span></button></span>
+        <span class="f-ok">${icons.check}Got it from rei.com. Check the size and color are right.</span>
       </label>
-      <label class="field">
-        <span class="f-label">What is it?</span>
-        <span class="f-input"><input type="text" value="${esc(draftItem.title)}" maxlength="120"></span>
-      </label>
-      <label class="field field-price">
-        <span class="f-label">Price</span>
-        <span class="f-input f-money"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" value="${draftItem.price}"></span>
-      </label>
+      <div class="field-row">
+        <label class="field field-grow">
+          <span class="f-label">What is it?</span>
+          <span class="f-input"><input type="text" value="${esc(draftItem.title)}" maxlength="120"></span>
+        </label>
+        <label class="field field-price">
+          <span class="f-label">Price</span>
+          <span class="f-input f-money"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" value="${draftItem.price}"></span>
+        </label>
+      </div>
       <label class="field">
         <span class="f-label">Note for your family <span class="opt">optional</span></span>
         <span class="f-input"><textarea rows="2" maxlength="500">${esc(draftItem.note)}</textarea></span>
@@ -229,24 +270,24 @@ const edit = () => {
 // ---------- Join ----------
 const join = () => {
   const stack = [
-    { id: "s1", cls: "paper-dots", w: 150, h: 110, x: 0, y: 0, r: -6 },
-    { id: "s2", cls: "paper-stripe", w: 120, h: 150, x: 128, y: -40, r: 4 },
-    { id: "s3", cls: "paper-gingham", w: 110, h: 90, x: 52, y: -120, r: -2 },
-    { id: "s4", cls: "paper-confetti", w: 92, h: 92, x: 236, y: 6, r: 8 },
+    { id: "s1", cls: "paper-dots", w: 150, h: 112, x: 0, y: 0, r: -5 },
+    { id: "s2", cls: "paper-candy", w: 118, h: 150, x: 132, y: -36, r: 4 },
+    { id: "s3", cls: "paper-gingham", w: 108, h: 88, x: 46, y: -118, r: -3 },
+    { id: "s4", cls: "paper-scallop", w: 90, h: 90, x: 236, y: 8, r: 7 },
   ];
   const people = members.slice(0, 7);
   return page({
     title: `Join the ${family.name} family`,
     cls: "join-page",
-    body: `<main class="join">
+    body: `${garland}<main class="join">
   <div class="join-art" aria-hidden="true">
-    <div class="stack">${stack.map((s) => `<div class="gift ${s.cls}" style="--w:${s.w}px;--h:${s.h}px;--x:${s.x}px;--y:${s.y}px;--r:${s.r}deg"><span class="gift-body"></span><span class="gift-lid"></span><span class="ribbon"></span>${bow}</div>`).join("")}</div>
+    <div class="stack">${stack.map((s) => `<div class="gift ${s.cls}" style="--w:${s.w}px;--h:${s.h}px;--x:${s.x}px;--y:${s.y}px;--r:${s.r}deg"><span class="gift-body"><span class="ribbon-h"></span></span><span class="gift-lid"></span><span class="ribbon"></span><span class="knot">${sprig}${bow}</span></div>`).join("")}</div>
   </div>
   <section class="join-card">
     <p class="wordmark">${APP_NAME}</p>
     <h1>${family.invitedBy} invited you to the ${family.name} family</h1>
-    <ul class="faces" role="list" aria-label="Already here">${people.map((m) => `<li class="avatar ${pick(m.id + "x", PAPERS)}">${initials(m.name)}</li>`).join("")}<li class="avatar avatar-more">+${members.length - people.length}</li></ul>
-    <p class="lede">${members.length} people already share their wishlists here. Make yours, peek at theirs, and nobody ends up with two of the same thing.</p>
+    <ul class="faces" role="list" aria-label="${members.length} people already here">${people.map((m) => `<li>${present(m.id, initials(m.name))}</li>`).join("")}<li class="face-more">+${members.length - people.length}</li></ul>
+    <p class="lede">${members.length} people already keep their wishlists here. Make yours, peek at theirs, and nobody ends up with two of the same thing.</p>
     <button class="btn btn-google" type="button">${icons.google}<span>Continue with Google</span></button>
     <p class="fine">We only use your name and email. Kids don't need an account; a parent adds them.</p>
   </section>
@@ -257,11 +298,11 @@ const join = () => {
 // ---------- Unwrap strip (3 frozen frames) ----------
 const strip = () => {
   const item = deeItems[5];
-  const frame = (p, caption) => `<figure class="frame"><div class="frame-tile"><div class="gift ${pick(item.id, PAPERS)} is-unwrapping" style="--freeze:${-p * 600}ms;--play:paused">${giftInner(item)}</div></div><figcaption>${caption}</figcaption></figure>`;
+  const frame = (p, caption) => `<figure class="frame"><div class="frame-tile"><div class="gift ${pick(item.id, PAPERS)} is-unwrapping" data-static style="--freeze:${-p * 600}ms;--play:paused">${giftInner(item)}</div></div><figcaption>${caption}</figcaption></figure>`;
   return page({
     title: "Unwrap",
     cls: "strip-page",
-    body: `<main class="strip">${frame(0.001, "0 ms: tap the gift")}${frame(0.42, "250 ms: bow and ribbon off, lid lifting")}${frame(0.999, "600 ms: unwrapped, then the detail sheet opens")}</main>`,
+    body: `<main class="strip">${frame(0.001, "0 ms: tap the gift")}${frame(0.42, "250 ms: bow pops, ribbon falls, lid lifts")}${frame(0.999, "600 ms: tissue opens, the wish rises")}</main>`,
   });
 };
 

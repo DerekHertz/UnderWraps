@@ -1,7 +1,7 @@
-// Mockup-only behaviour shared by all three directions.
-// Click / Enter / Space on a gift tile plays the unwrap (CSS, per direction),
-// then opens the detail dialog (bottom sheet on phone via CSS).
-// Reduced motion: no unwrap, dialog appears with a short crossfade.
+// Mockup-only behaviour shared by all directions.
+// Click / Enter / Space on a gift tile plays the unwrap (CSS, per direction) while the rest of the
+// list steps back, then opens the detail dialog (bottom sheet on phone via CSS).
+// Reduced motion: no unwrap, the dialog appears with a short crossfade.
 (() => {
   const dialog = document.getElementById("gift-detail");
   if (!dialog) return;
@@ -16,17 +16,22 @@
     }
     const claim = data.claim || "";
     const kind = claim === "me" ? "me" : claim ? "other" : "none";
+    dialog.dataset.claim = kind;
     const tpl = document.getElementById(`claim-${kind}`);
     const slot = dialog.querySelector("[data-claim-slot]");
-    slot.innerHTML = tpl ? tpl.innerHTML.replaceAll("{name}", claim) : "";
+    const name = claim.replace(/^(Grandma|Grandpa|Aunt|Auntie|Uncle) /, "");
+    slot.innerHTML = tpl ? tpl.innerHTML.replaceAll("{name}", name).replaceAll("{initial}", name.slice(0, 1)) : "";
+    const band = dialog.querySelector("[data-paper-slot]");
+    if (band) band.setAttribute("class", `${band.dataset.paperSlot} ${data.paper || ""}`);
   };
 
   document.addEventListener("click", (e) => {
     const tile = e.target.closest("[data-gift]");
-    if (!tile || tile.classList.contains("is-unwrapping")) return;
+    if (!tile || tile.classList.contains("is-unwrapping") || tile.matches("[data-static]")) return;
     opener = tile;
     const ms = reduce.matches ? 0 : parseInt(getComputedStyle(tile).getPropertyValue("--unwrap-ms")) || 600;
     tile.classList.add("is-unwrapping");
+    document.body.classList.add("is-opening");
     fill(tile.dataset);
     setTimeout(() => dialog.showModal(), ms);
   });
@@ -36,6 +41,7 @@
   });
 
   dialog.addEventListener("close", () => {
+    document.body.classList.remove("is-opening");
     if (!opener) return;
     opener.classList.remove("is-unwrapping");
     opener.focus();

@@ -1,17 +1,20 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-season="xmas" data-occasion="xmas">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Whitfield family · gift-app</title>
+<script>(()=>{const off=new URLSearchParams(location.search).get("season")==="off",d=document.documentElement.dataset;d.season=off?"off":"xmas";d.occasion=off?"bday":"xmas"})()</script>
+<link rel="stylesheet" href="../_shared/season.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=Shrikhand&display=swap">
 <link rel="stylesheet" href="style.css">
 <style>.half-top{clip-path:polygon(0 0, 100% 0, 100.00% 53%, 94.44% 61%, 88.89% 53%, 83.33% 61%, 77.78% 53%, 72.22% 61%, 66.67% 53%, 61.11% 61%, 55.56% 53%, 50.00% 61%, 44.44% 53%, 38.89% 61%, 33.33% 53%, 27.78% 61%, 22.22% 53%, 16.67% 61%, 11.11% 53%, 5.56% 61%, 0.00% 53%)}.half-bot{clip-path:polygon(0.00% 53%, 5.56% 61%, 11.11% 53%, 16.67% 61%, 22.22% 53%, 27.78% 61%, 33.33% 53%, 38.89% 61%, 44.44% 53%, 50.00% 61%, 55.56% 53%, 61.11% 61%, 66.67% 53%, 72.22% 61%, 77.78% 53%, 83.33% 61%, 88.89% 53%, 94.44% 61%, 100.00% 53%, 100% 100%, 0 100%)}</style>
 </head>
-<body class="">
+<body class="home-page">
 
+<div class="lights xmas" aria-hidden="true"><svg viewBox="0 0 1440 56" preserveAspectRatio="xMidYMin slice" focusable="false"><path class="l-wire" d="M0 2Q180 66 360 2M360 2Q540 66 720 2M720 2Q900 66 1080 2M1080 2Q1260 66 1440 2"/><circle class="l-bulb pp-pink" cx="30.0" cy="18.8" r="5.5"/><circle class="l-bulb pp-marigold" cx="90.0" cy="32.2" r="5.5"/><circle class="l-bulb pp-teal" cx="150.0" cy="40.0" r="5.5"/><circle class="l-bulb pp-tangerine" cx="210.0" cy="40.0" r="5.5"/><circle class="l-bulb pp-lilac" cx="270.0" cy="32.2" r="5.5"/><circle class="l-bulb pp-pink" cx="330.0" cy="18.8" r="5.5"/><circle class="l-bulb pp-marigold" cx="390.0" cy="18.8" r="5.5"/><circle class="l-bulb pp-teal" cx="450.0" cy="32.2" r="5.5"/><circle class="l-bulb pp-tangerine" cx="510.0" cy="40.0" r="5.5"/><circle class="l-bulb pp-lilac" cx="570.0" cy="40.0" r="5.5"/><circle class="l-bulb pp-pink" cx="630.0" cy="32.2" r="5.5"/><circle class="l-bulb pp-marigold" cx="690.0" cy="18.8" r="5.5"/><circle class="l-bulb pp-teal" cx="750.0" cy="18.8" r="5.5"/><circle class="l-bulb pp-tangerine" cx="810.0" cy="32.2" r="5.5"/><circle class="l-bulb pp-lilac" cx="870.0" cy="40.0" r="5.5"/><circle class="l-bulb pp-pink" cx="930.0" cy="40.0" r="5.5"/><circle class="l-bulb pp-marigold" cx="990.0" cy="32.2" r="5.5"/><circle class="l-bulb pp-teal" cx="1050.0" cy="18.8" r="5.5"/><circle class="l-bulb pp-tangerine" cx="1110.0" cy="18.8" r="5.5"/><circle class="l-bulb pp-lilac" cx="1170.0" cy="32.2" r="5.5"/><circle class="l-bulb pp-pink" cx="1230.0" cy="40.0" r="5.5"/><circle class="l-bulb pp-marigold" cx="1290.0" cy="40.0" r="5.5"/><circle class="l-bulb pp-teal" cx="1350.0" cy="32.2" r="5.5"/><circle class="l-bulb pp-tangerine" cx="1410.0" cy="18.8" r="5.5"/></svg></div>
 <header class="topbar">
   <a class="wordmark" href="index.html">gift-app</a>
   <nav class="topnav" aria-label="Main">
@@ -22,70 +25,96 @@
 </header>
 <main class="home">
   <section class="hero">
-    <div class="hero-confetti" aria-hidden="true"><i class="cf c-dot pp-pink" style="left:57.5%;top:11.9%;rotate:9deg"></i><i class="cf c-bar pp-marigold" style="left:8.4%;top:4.5%;rotate:157deg"></i><i class="cf c-tri pp-teal" style="left:7.2%;top:49.6%;rotate:332deg"></i><i class="cf c-squig pp-tangerine" style="left:55.4%;top:95.1%;rotate:331deg"></i><i class="cf c-dot pp-lilac" style="left:97.3%;top:88.6%;rotate:156deg"></i><i class="cf c-bar pp-pink" style="left:84.7%;top:37.6%;rotate:8deg"></i><i class="cf c-tri pp-marigold" style="left:32.0%;top:0.9%;rotate:59deg"></i><i class="cf c-squig pp-teal" style="left:0.1%;top:20.8%;rotate:249deg"></i><i class="cf c-dot pp-tangerine" style="left:25.7%;top:74.4%;rotate:360deg"></i><i class="cf c-bar pp-lilac" style="left:79.3%;top:99.9%;rotate:263deg"></i><i class="cf c-tri pp-pink" style="left:99.1%;top:67.8%;rotate:71deg"></i><i class="cf c-squig pp-marigold" style="left:62.3%;top:15.2%;rotate:4deg"></i><i class="cf c-dot pp-teal" style="left:11.3%;top:2.7%;rotate:140deg"></i><i class="cf c-bar pp-tangerine" style="left:4.9%;top:44.7%;rotate:322deg"></i><i class="cf c-tri pp-lilac" style="left:50.6%;top:92.8%;rotate:340deg"></i><i class="cf c-squig pp-pink" style="left:95.5%;top:91.5%;rotate:173deg"></i></div>
+    <div class="hero-confetti" aria-hidden="true"><i class="cf c-dot pp-pink" style="left:57.5%;top:11.9%;rotate:9deg"></i><i class="cf c-bar pp-marigold" style="left:8.4%;top:4.5%;rotate:157deg"></i><i class="cf c-tri pp-teal" style="left:7.2%;top:49.6%;rotate:332deg"></i><i class="cf c-squig pp-tangerine" style="left:55.4%;top:95.1%;rotate:331deg"></i><i class="cf c-star xmas pp-lilac" style="left:97.3%;top:88.6%;rotate:156deg"></i><i class="cf c-dot pp-pink" style="left:84.7%;top:37.6%;rotate:8deg"></i><i class="cf c-bar pp-marigold" style="left:32.0%;top:0.9%;rotate:59deg"></i><i class="cf c-tri pp-teal" style="left:0.1%;top:20.8%;rotate:249deg"></i><i class="cf c-squig pp-tangerine" style="left:25.7%;top:74.4%;rotate:360deg"></i><i class="cf c-star xmas pp-lilac" style="left:79.3%;top:99.9%;rotate:263deg"></i><i class="cf c-dot pp-pink" style="left:99.1%;top:67.8%;rotate:71deg"></i><i class="cf c-bar pp-marigold" style="left:62.3%;top:15.2%;rotate:4deg"></i><i class="cf c-tri pp-teal" style="left:11.3%;top:2.7%;rotate:140deg"></i><i class="cf c-squig pp-tangerine" style="left:4.9%;top:44.7%;rotate:322deg"></i><i class="cf c-star xmas pp-lilac" style="left:50.6%;top:92.8%;rotate:340deg"></i><i class="cf c-dot pp-pink" style="left:95.5%;top:91.5%;rotate:173deg"></i><i class="cf c-bar pp-marigold" style="left:88.0%;top:42.3%;rotate:14deg"></i><i class="cf c-tri pp-teal" style="left:36.6%;top:2.0%;rotate:46deg"></i></div>
+    <p class="marquee"><span class="occ-xmas">Christmas 2026 · <b>31</b> days</span><span class="occ-bday">Maya turns 9 · <b>71</b> days</span></p>
     <h1>The Whitfields</h1>
-    <p class="lede">39 wishes still up for grabs across 9 people.</p>
+    <p class="lede"><b>47 wishes</b> still up for grabs across 11 people.</p>
+    <button class="switch occ-xmas" type="button" data-season-toggle aria-pressed="true"><span class="sw-track" aria-hidden="true"><span class="sw-dot"></span></span><span>Festive touches</span></button>
+  </section>
+  <a class="bringing" href="#">
+    <span class="bring-num">5</span>
+    <span class="bring-text"><b>gifts you're bringing</b><span>for 4 people · $383</span></span>
+    <svg class="icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+  </a>
+  <div class="chips" role="group" aria-label="Show">
+    <button class="chip" type="button" data-filter="needs" aria-pressed="false">Wishing <span>12</span></button>
+    <button class="chip" type="button" data-filter="mine" aria-pressed="false">Yours <span>4</span></button>
+    <button class="chip" type="button" data-filter="all" aria-pressed="true">Everyone <span>16</span></button>
+  </div>
+  <section class="group" data-group><h2 class="group-h">Your kids</h2><ul class="board" role="list"><li data-person data-needs ><a class="row " href="#">
+    <span class="num pp-lilac">5</span>
+    <span class="row-name">Maya<span class="row-sub">Your kid · of 9 left</span></span>
+    <span class="row-tags"></span>
+  </a></li><li data-person  ><a class="row row-done" href="#">
+    <span class="num num-done" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    <span class="row-name">Theo<span class="row-sub">Your kid · All covered</span></span>
+    <span class="row-tags"></span>
+  </a></li></ul></section>
+  <section class="group" data-group><h2 class="group-h">Still wishing</h2><ul class="board" role="list"><li data-person data-needs data-mine><a class="row " href="#">
+    <span class="num pp-teal">8</span>
+    <span class="row-name">Nia<span class="row-sub">Kid · Dee manages · of 10 left</span></span>
+    <span class="row-tags"><span class="you"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>You ×1</span></span>
+  </a></li><li data-person data-needs ><a class="row " href="#">
+    <span class="num pp-pink">6</span>
+    <span class="row-name">Sofia<span class="row-sub">of 6 left</span></span>
+    <span class="row-tags"><span class="fresh">2 new</span></span>
+  </a></li><li data-person data-needs data-mine><a class="row " href="list-dee.html">
+    <span class="num pp-teal">5</span>
+    <span class="row-name">Aunt Dee<span class="row-sub">of 9 left</span></span>
+    <span class="row-tags"><span class="you"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>You ×2</span></span>
+  </a></li><li data-person data-needs ><a class="row " href="#">
+    <span class="num pp-lilac">5</span>
+    <span class="row-name">Elliot<span class="row-sub">of 7 left</span></span>
+    <span class="row-tags"><span class="fresh">1 new</span></span>
+  </a></li><li data-person data-needs ><a class="row " href="#">
+    <span class="num pp-tangerine">5</span>
+    <span class="row-name">Hana<span class="row-sub">Kid · Priya manages · of 7 left</span></span>
+    <span class="row-tags"></span>
+  </a></li><li data-person data-needs data-mine><a class="row " href="#">
+    <span class="num pp-lilac">5</span>
+    <span class="row-name">Priya<span class="row-sub">of 8 left</span></span>
+    <span class="row-tags"><span class="you"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>You ×1</span></span>
+  </a></li><li data-person data-needs ><a class="row " href="#">
+    <span class="num pp-marigold">4</span>
+    <span class="row-name">Omar<span class="row-sub">of 5 left</span></span>
+    <span class="row-tags"></span>
+  </a></li><li data-person data-needs ><a class="row " href="#">
+    <span class="num pp-pink">4</span>
+    <span class="row-name">Wes<span class="row-sub">of 4 left</span></span>
+    <span class="row-tags"></span>
+  </a></li><li data-person data-needs ><a class="row " href="#">
+    <span class="num pp-marigold">3</span>
+    <span class="row-name">Grandma Ruth<span class="row-sub">of 4 left</span></span>
+    <span class="row-tags"></span>
+  </a></li><li data-person data-needs ><a class="row " href="#">
+    <span class="num pp-marigold">1</span>
+    <span class="row-name">Auntie Lou<span class="row-sub">of 2 left</span></span>
+    <span class="row-tags"></span>
+  </a></li><li data-person data-needs ><a class="row " href="#">
+    <span class="num pp-tangerine">1</span>
+    <span class="row-name">Jonah<span class="row-sub">Kid · Marcus manages · of 8 left</span></span>
+    <span class="row-tags"></span>
+  </a></li></ul></section>
+  <section class="group" data-group><h2 class="group-h">Covered</h2><ul class="board board-quiet" role="list"><li data-person  data-mine><a class="row row-done" href="#">
+    <span class="num num-done" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    <span class="row-name">Uncle Marcus<span class="row-sub">All covered</span></span>
+    <span class="row-tags"><span class="you"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>You ×1</span></span>
+  </a></li><li data-person  ><a class="row row-done" href="#">
+    <span class="num num-done" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    <span class="row-name">Ben<span class="row-sub">All covered</span></span>
+    <span class="row-tags"></span>
+  </a></li><li data-person  ><a class="row row-done" href="#">
+    <span class="num num-none" aria-hidden="true">–</span>
+    <span class="row-name">Grandpa Walt<span class="row-sub">No list yet</span></span>
+    <span class="row-tags"></span>
+  </a></li></ul></section>
+  <section class="invite">
+    <p><b>Someone missing?</b> Send them the invite link.</p>
     <button class="btn btn-ghost" type="button"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy invite link</span></button>
   </section>
-  <ul class="board" role="list"><li><a class="row row-me " href="my-list.html">
-    <span class="dot pp-tangerine" aria-hidden="true">J</span>
-    <span class="row-name">My list</span>
-    <span class="row-right"><span class="big">7</span><span class="big-label">wishes</span></span>
-  </a></li><li><a class="row  " href="#">
-    <span class="dot pp-teal" aria-hidden="true">N</span>
-    <span class="row-name">Nia<span class="row-sub">Kid, managed by Dee</span></span>
-    <span class="row-right"><span class="big">8</span><span class="big-label">of 10 left</span></span>
-  </a></li><li><a class="row  " href="#">
-    <span class="dot pp-pink" aria-hidden="true">S</span>
-    <span class="row-name">Sofia</span>
-    <span class="row-right"><span class="big">6</span><span class="big-label">of 6 left</span></span>
-  </a></li><li><a class="row  " href="#">
-    <span class="dot pp-lilac" aria-hidden="true">M</span>
-    <span class="row-name">Maya<span class="row-sub">Your kid</span></span>
-    <span class="row-right"><span class="big">5</span><span class="big-label">of 9 left</span></span>
-  </a></li><li><a class="row  " href="#">
-    <span class="dot pp-lilac" aria-hidden="true">P</span>
-    <span class="row-name">Priya</span>
-    <span class="row-right"><span class="big">5</span><span class="big-label">of 8 left</span></span>
-  </a></li><li><a class="row  " href="list-dee.html">
-    <span class="dot pp-teal" aria-hidden="true">D</span>
-    <span class="row-name">Aunt Dee</span>
-    <span class="row-right"><span class="big">5</span><span class="big-label">of 9 left</span></span>
-  </a></li><li><a class="row  " href="#">
-    <span class="dot pp-lilac" aria-hidden="true">E</span>
-    <span class="row-name">Elliot</span>
-    <span class="row-right"><span class="big">5</span><span class="big-label">of 7 left</span></span>
-  </a></li><li><a class="row  " href="#">
-    <span class="dot pp-marigold" aria-hidden="true">R</span>
-    <span class="row-name">Grandma Ruth</span>
-    <span class="row-right"><span class="big">3</span><span class="big-label">of 4 left</span></span>
-  </a></li><li><a class="row  " href="#">
-    <span class="dot pp-tangerine" aria-hidden="true">J</span>
-    <span class="row-name">Jonah<span class="row-sub">Kid, managed by Marcus</span></span>
-    <span class="row-right"><span class="big">1</span><span class="big-label">of 8 left</span></span>
-  </a></li><li><a class="row  " href="#">
-    <span class="dot pp-marigold" aria-hidden="true">L</span>
-    <span class="row-name">Auntie Lou</span>
-    <span class="row-right"><span class="big">1</span><span class="big-label">of 2 left</span></span>
-  </a></li><li><a class="row  row-done" href="#">
-    <span class="dot pp-pink" aria-hidden="true">W</span>
-    <span class="row-name">Grandpa Walt</span>
-    <span class="row-right"><span class="none">No list yet</span></span>
-  </a></li><li><a class="row  row-done" href="#">
-    <span class="dot pp-teal" aria-hidden="true">T</span>
-    <span class="row-name">Theo<span class="row-sub">Your kid</span></span>
-    <span class="row-right"><span class="done"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>All covered</span></span>
-  </a></li><li><a class="row  row-done" href="#">
-    <span class="dot pp-marigold" aria-hidden="true">M</span>
-    <span class="row-name">Uncle Marcus</span>
-    <span class="row-right"><span class="done"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>All covered</span></span>
-  </a></li><li><a class="row  row-done" href="#">
-    <span class="dot pp-lilac" aria-hidden="true">B</span>
-    <span class="row-name">Ben</span>
-    <span class="row-right"><span class="done"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>All covered</span></span>
-  </a></li></ul>
 </main>
 
 
+<script src="../_shared/page.js" defer></script>
 </body>
 </html>

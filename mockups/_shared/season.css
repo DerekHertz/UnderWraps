@@ -1,0 +1,3 @@
+/* Seasonal accent layer: anything marked .xmas exists only while festive touches are on. */
+html:not([data-season="xmas"]) .xmas { display: none !important; }
+html[data-occasion="xmas"] .occ-bday, html:not([data-occasion="xmas"]) .occ-xmas { display: none !important; }
