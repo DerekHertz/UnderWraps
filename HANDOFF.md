@@ -1,8 +1,8 @@
 # Gift App — Coordinator HANDOFF
 
-Snapshot: Tuesday, Nov 24, 2026, 3:40 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
+Snapshot: Tuesday, Nov 24, 2026, 3:49 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
 
-main HEAD: 0cdbfc5, the squash merge of #18. Branch protection on main is off.
+main HEAD: 0b450e7, the squash merge of #21. Branch protection on main is off.
 
 ## Goal
 
@@ -25,16 +25,16 @@ Final direction: A + furoshiki. Present Pile palette (cobalt, butter, tomato on 
 - #16 merged Nov 24, 10:07 AM PT. Scaffold, lint/format, Vitest, Playwright, CI. Closed #2.
 - #17 merged Nov 24, 2:55 PM PT. Drizzle schema, Postgres invariants, `claimsVisibleTo()`, PGlite + real-Postgres tests, drizzle-kit env loader. Closed #3.
 - #18 merged Nov 24, ~3:11 PM PT as 0cdbfc5. Design system and furoshiki unwrap tile, `/dev/ui` gallery. Closed #10 (confirmed closed 3:37 PM PT).
-- #19 filed Nov 24, 3:37 PM PT. Follow-up from the #18 review: tighten the Playwright smoke test to an exact-heading locator.
+- #20 merged Nov 24. Added this file.
+- #21 merged Nov 24 as 0b450e7. Smoke test matches the h1 exactly. Codex APPROVED on 7aa8a12, all four checks green. Closed #19.
 
 ## Open work and next tickets
 
 In order:
 
-1. #19 Smoke test exact-heading locator (chore). In progress.
-2. #4 Auth.js Google sign-in + session → member mapping. m1, feature, needs-derek-ok. In progress. Merge needs Derek's explicit OK. Derek creates the Google OAuth client and enters secrets; agents never handle production secret values.
-3. #5 Create family + invite link + join flow. Deps #3, #4.
-4. Then, inside the 3-Claude cap:
+1. #4 Auth.js Google sign-in + session → member mapping. m1, feature, needs-derek-ok. In progress. Merge needs Derek's explicit OK. Derek creates the Google OAuth client and enters secrets; agents never handle production secret values.
+2. #5 Create family + invite link + join flow. Deps #3, #4.
+3. Then, inside the 3-Claude cap:
    - #6 Kid profiles managed by a parent. Deps #3, #4, #5 (can land before #7 with the editor link stubbed).
    - #7 My list editor (URL validation, price). Deps #3, #4, #5.
    - #8 Family home + view a member's list. Deps #3, #4, #5; tiles from #10.
@@ -93,7 +93,6 @@ Never store API keys or secrets in the repo, and never print them.
 
 Claude Chief of Staff session (Derek) owns these. Grok Bot won't launch #4 or later tickets while it runs.
 
-| Item              | Owner                   | Started            | PR  | State        |
-| ----------------- | ----------------------- | ------------------ | --- | ------------ |
-| #19 smoke locator | Claude, sonnet-5-5 high | Nov 24, 3:40 PM PT | —   | implementing |
-| #4 auth           | Claude, opus-5-5 high   | Nov 24, 3:40 PM PT | —   | implementing |
+| Item    | Owner                 | Started            | PR  | State        |
+| ------- | --------------------- | ------------------ | --- | ------------ |
+| #4 auth | Claude, opus-5-5 high | Nov 24, 3:40 PM PT | —   | implementing |
