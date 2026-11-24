@@ -93,7 +93,7 @@ Never store API keys or secrets in the repo, and never print them.
 
 Claude Chief of Staff session (Derek) owns these. Grok Bot won't launch #4 or later tickets while it runs.
 
-| Item | Owner | Started | PR | State |
-| --- | --- | --- | --- | --- |
-| #19 smoke locator | Claude, sonnet-5-5 high | Nov 24, 3:40 PM PT | — | implementing |
-| #4 auth | Claude, opus-5-5 high | Nov 24, 3:40 PM PT | — | implementing |
+| Item              | Owner                   | Started            | PR  | State        |
+| ----------------- | ----------------------- | ------------------ | --- | ------------ |
+| #19 smoke locator | Claude, sonnet-5-5 high | Nov 24, 3:40 PM PT | —   | implementing |
+| #4 auth           | Claude, opus-5-5 high   | Nov 24, 3:40 PM PT | —   | implementing |
