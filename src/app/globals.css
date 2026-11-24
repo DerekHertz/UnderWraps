@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+/* Placeholder theme. Real design tokens arrive in #10 (see design brief #1). */
+@theme {
+  --color-background: #fff8f0;
+  --color-foreground: #3a2e2a;
+  --color-primary: #e07a5f;
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
