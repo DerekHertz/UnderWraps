@@ -20,6 +20,17 @@ pnpm dev            # http://localhost:3000
 | `pnpm test:e2e`     | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias |
 | `pnpm check`        | lint + format check + typecheck + unit tests                                                                                                                               |
 
+## Database
+
+Drizzle ORM on Postgres: Neon in production, [PGlite](https://pglite.dev) (in-process Postgres) everywhere else, so tests and CI need no database secret. `getDb()` in `src/db/index.ts` picks Neon when `DATABASE_URL` is set, otherwise PGlite (in-memory, or on disk at `PGLITE_DATA_DIR`) with migrations applied on open.
+
+| Command            | What it does                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| `pnpm db:generate` | Generate a migration in `drizzle/` from `src/db/schema.ts` (commit it)               |
+| `pnpm db:migrate`  | Apply migrations to `DATABASE_URL`, or to the local PGlite at `./.pglite` when unset |
+
+`drizzle/0001_kid_has_manager.sql` is hand-written (`pnpm db:generate --custom`): a deferred trigger that keeps every kid profile managed by at least one adult. Tests use `createTestDb()` (`src/db/pglite.ts`) for a fresh migrated database. Read claims only through `claimsVisibleTo` (`src/db/claims.ts`), which hides them from the list owner; ESLint blocks importing the `claims` table elsewhere.
+
 First e2e run needs a browser: `pnpm exec playwright install chromium`.
 
 E2E never reuses a running server by default: if something already listens on the e2e port, Playwright errors instead of testing stale code (free the port or set `E2E_PORT`). To deliberately reuse a server you started yourself, set `E2E_REUSE_SERVER=1`; you are then responsible for it serving the current build.
