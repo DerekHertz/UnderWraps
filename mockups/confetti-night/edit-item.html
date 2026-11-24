@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Add a wish · gift-app</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=Shrikhand&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>.half-top{clip-path:polygon(0 0, 100% 0, 100.00% 53%, 94.44% 61%, 88.89% 53%, 83.33% 61%, 77.78% 53%, 72.22% 61%, 66.67% 53%, 61.11% 61%, 55.56% 53%, 50.00% 61%, 44.44% 53%, 38.89% 61%, 33.33% 53%, 27.78% 61%, 22.22% 53%, 16.67% 61%, 11.11% 53%, 5.56% 61%, 0.00% 53%)}.half-bot{clip-path:polygon(0.00% 53%, 5.56% 61%, 11.11% 53%, 16.67% 61%, 22.22% 53%, 27.78% 61%, 33.33% 53%, 38.89% 61%, 44.44% 53%, 50.00% 61%, 55.56% 53%, 61.11% 61%, 66.67% 53%, 72.22% 61%, 77.78% 53%, 83.33% 61%, 88.89% 53%, 94.44% 61%, 100.00% 53%, 100% 100%, 0 100%)}</style>
+</head>
+<body class="edit-page">
+
+<header class="topbar">
+  <a class="wordmark" href="index.html">gift-app</a>
+  <nav class="topnav" aria-label="Main">
+    <a href="index.html" >Family</a>
+    <a href="my-list.html" aria-current="page">My list</a>
+  </nav>
+  <span class="me" title="Signed in as Jordan">J</span>
+</header>
+<main class="edit">
+  <a class="back" href="my-list.html"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M15 5l-7 7 7 7"/></svg><span>My list</span></a>
+  <div class="edit-grid">
+    <form class="form" onsubmit="return false">
+      <h1>Add a wish</h1>
+      <label class="field">
+        <span class="f-label">Paste the product link</span>
+        <input class="f-input" type="url" inputmode="url" value="https://www.rei.com/product/218439/hydro-flask-32-oz-wide-mouth-water-bottle">
+        <span class="f-ok"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Link looks good: rei.com</span>
+      </label>
+      <label class="field">
+        <span class="f-label">What is it?</span>
+        <input class="f-input" type="text" value="Hydro Flask 32 oz wide mouth bottle" maxlength="120">
+      </label>
+      <label class="field field-price">
+        <span class="f-label">About how much?</span>
+        <span class="f-money"><span aria-hidden="true">$</span><input class="f-input" type="text" inputmode="decimal" value="44.95"></span>
+      </label>
+      <label class="field">
+        <span class="f-label">Anything to know? <span class="opt">Optional</span></span>
+        <textarea class="f-input" rows="2" maxlength="500">Agave or Indigo, not black please.</textarea>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit"><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14M5 12h14"/></svg><span>Add to my list</span></button>
+        <a class="btn btn-ghost" href="my-list.html">Cancel</a>
+      </div>
+    </form>
+    <aside class="preview" aria-label="Preview">
+      <p class="f-label">Your family will see</p>
+      <div class="tear pp-teal preview-tile">
+    <span class="inside" aria-hidden="true"><span class="in-store">rei.com</span><span class="in-title">Hydro Flask 32 oz wide mouth bottle</span><span class="in-price">$44.95</span></span>
+    <span class="half half-top" aria-hidden="true"><span class="print"><span class="p-title">Hydro Flask 32 oz wide mouth bottle</span><span class="p-price">$44.95</span></span></span>
+    <span class="half half-bot" aria-hidden="true"><span class="print"><span class="p-title">Hydro Flask 32 oz wide mouth bottle</span><span class="p-price">$44.95</span></span></span>
+    <span class="strip-tab" aria-hidden="true"><span>pull</span></span>
+    <span class="bits" aria-hidden="true"><i class="pp-teal" style="--dx:-70px;--dy:-60px"></i><i class="pp-tangerine" style="--dx:60px;--dy:-70px"></i><i class="pp-lilac" style="--dx:90px;--dy:10px"></i><i class="pp-pink" style="--dx:-90px;--dy:20px"></i><i class="pp-marigold" style="--dx:-30px;--dy:70px"></i><i class="pp-teal" style="--dx:40px;--dy:64px"></i><i class="pp-tangerine" style="--dx:0px;--dy:-90px"></i><i class="pp-lilac" style="--dx:-60px;--dy:-10px"></i></span>
+    </div>
+    </aside>
+  </div>
+</main>
+
+
+</body>
+</html>
