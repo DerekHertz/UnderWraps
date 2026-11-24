@@ -16,3 +16,14 @@ coverage/
 .DS_Store
 .idea/
 .vscode/
+
+# next.js / typescript
+out/
+next-env.d.ts
+*.tsbuildinfo
+.vercel
+
+# playwright
+playwright-report/
+test-results/
+blob-report/
