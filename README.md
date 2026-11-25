@@ -4,7 +4,7 @@ A gift-giving app for large families. Everyone keeps a wishlist, family members 
 
 The app name is a placeholder (`APP_NAME` in `src/config/app.ts`).
 
-**Live demo:** _not deployed yet. The link goes here after the production deploy ([#12](https://github.com/DerekHertz/gift-app/issues/12))._
+**Live demo:** _not deployed yet. The link goes here after the production deploy ([#12](https://github.com/DerekHertz/gift-app/issues/12)). To deploy your own copy, follow [docs/deploy.md](docs/deploy.md)._
 
 <p>
   <img src="docs/screenshots/family-home-390.png" width="250" alt="Phone view of the family home for the fictional Marigold family: a card for each of the six adults and three kids, with wish counts, and an invite link." />
@@ -222,17 +222,19 @@ The sign-in form accepts `@example.test` (the e2e users) and `@example.com` (the
 
 Requires Node 22 (22.13+) and pnpm. Only the Node 22 line is supported (`engines.node` is `^22.13.0`; CI runs it via `.nvmrc`), and `engineStrict` makes `pnpm install` fail on any other version.
 
-| Command             | What it does                                                                                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`          | Next.js dev server on `http://localhost:3000`                                                                                                                                  |
-| `pnpm lint`         | ESLint (next/core-web-vitals + typescript)                                                                                                                                     |
-| `pnpm format:check` | Prettier check (`pnpm format` to fix)                                                                                                                                          |
-| `pnpm typecheck`    | `next typegen && tsc --noEmit`                                                                                                                                                 |
-| `pnpm test`         | Vitest unit tests (`src/**/*.test.ts(x)`)                                                                                                                                      |
-| `pnpm test:e2e`     | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias     |
-| `pnpm verify`       | Drives every M1 user flow like a real user at 390×844 and 1440×900 on its own local `next dev` with fake data; see [How verification works](#how-verification-works) and below |
-| `pnpm db:seed`      | Loads the demo family (see [Demo data](#demo-data))                                                                                                                            |
-| `pnpm check`        | lint + format check + typecheck + unit tests                                                                                                                                   |
+| Command                 | What it does                                                                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`              | Next.js dev server on `http://localhost:3000`                                                                                                                                  |
+| `pnpm lint`             | ESLint (next/core-web-vitals + typescript)                                                                                                                                     |
+| `pnpm format:check`     | Prettier check (`pnpm format` to fix)                                                                                                                                          |
+| `pnpm typecheck`        | `next typegen && tsc --noEmit`                                                                                                                                                 |
+| `pnpm test`             | Vitest unit tests (`src/**/*.test.ts(x)`)                                                                                                                                      |
+| `pnpm test:e2e`         | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias     |
+| `pnpm verify`           | Drives every M1 user flow like a real user at 390×844 and 1440×900 on its own local `next dev` with fake data; see [How verification works](#how-verification-works) and below |
+| `pnpm db:seed`          | Loads the demo family (see [Demo data](#demo-data))                                                                                                                            |
+| `pnpm smoke:prod <url>` | Read-only checks that a deployed URL is a production build: sign-in offers Google only, `/dev/ui` and `/test/*` are not served                                                 |
+| `pnpm smoke:local`      | `next build` + `next start` on a free port with a throwaway PGlite database, then the same checks                                                                              |
+| `pnpm check`            | lint + format check + typecheck + unit tests                                                                                                                                   |
 
 ### Verifying by hand
 
@@ -268,7 +270,13 @@ Auth.js v5 (`next-auth`) with Google sign-in and database sessions (a `sessions`
 - Ask "who is signed in" only through `getCurrentUser()` and "who am I in this family" only through `getCurrentMember(familyId)` (`src/auth/current.ts`, server-only). Both read the session at request time and return `null` when signed out or not a member. Nothing takes a user id from the client.
 - `src/proxy.ts` sends visitors with no session cookie to `/sign-in` (except `/sign-in`, `/join/*`, `/dev/*`, `/api/auth/*` and static files). It is an optimistic check that never touches the database; pages still call `getCurrentUser()`.
 - Env: `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (see `.env.example`). Google redirect URI: `<origin>/api/auth/callback/google`.
-- Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in any `@example.test` user (or an `@example.com` demo-seed user) without Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
+- Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in any `@example.test` user (or an `@example.com` demo-seed user) without Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested), and a production build or `next start` with `AUTH_TEST_MODE` set refuses to start (`src/env.ts`). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
+
+### Environment and deploy
+
+`src/env.ts` checks the environment from `next.config.ts`, so `next build`, `next start` and `next dev` stop with a message that names every bad variable (never its value). A Vercel production deploy (`VERCEL_ENV=production`) must have `DATABASE_URL`, `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`, and must not have `GIFT_DEV_UI`. Any production build refuses `AUTH_TEST_MODE`. Local dev, tests and CI need none of them.
+
+Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setup checklist. Vercel builds with `scripts/vercel-build.mjs` (`vercel.json`): `next build`, then on a production deploy only, `pnpm db:migrate` over Neon's direct connection (`DATABASE_URL_UNPOOLED`). Preview deploys never migrate.
 
 ### Families and invites
 

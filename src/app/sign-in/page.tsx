@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { signInAsTestUser, signInWithGoogle } from "@/auth/actions";
 import { getCurrentUser } from "@/auth/current";
 import { safeCallbackPath } from "@/auth/paths";
-import { isTestAuthEnabled } from "@/auth/test-mode";
+import { isTestAuthEnabled, processAuthEnv } from "@/auth/test-mode";
 import { APP_NAME } from "@/config/app";
 import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
@@ -28,10 +28,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
       <SignInForms
         callbackPath={callbackPath}
         failed={params.error !== undefined}
-        testMode={isTestAuthEnabled({
-          NODE_ENV: process.env.NODE_ENV,
-          AUTH_TEST_MODE: process.env.AUTH_TEST_MODE,
-        })}
+        testMode={isTestAuthEnabled(processAuthEnv())}
       />
       <p className="text-label text-ink-2">
         We only keep your name, email and Google profile photo. Kids don&apos;t need an account; a
