@@ -1,7 +1,22 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { PORT, TEST_AUTH_PORT, TEST_AUTH_URL } from "./e2e/servers";
 
-const PORT = Number(process.env.E2E_PORT ?? 3100);
 const baseURL = `http://localhost:${PORT}`;
+
+// Throwaway value so Auth.js can sign cookies in e2e. Not a real secret; never used outside tests.
+const E2E_AUTH_SECRET = "e2e-only-not-a-secret-0123456789abcdef";
+
+// Each run's servers get fresh PGlite databases in a new temp folder, whatever DATABASE_URL or
+// PGLITE_DATA_DIR say in the shell or .env files: the e2e suite writes fake users and sessions.
+// Workers load this config too; they inherit the folder through the environment.
+process.env.E2E_DB_ROOT ??= mkdtempSync(path.join(tmpdir(), "gift-app-e2e-"));
+function disposableDb(name: string) {
+  // Empty, not unset: Next.js never fills a variable that is already set from .env files.
+  return { DATABASE_URL: "", PGLITE_DATA_DIR: path.join(process.env.E2E_DB_ROOT!, name) };
+}
 
 export default defineConfig({
   testDir: "./e2e",
@@ -34,12 +49,29 @@ export default defineConfig({
   // Test the production build, same as CI. Always builds and starts a fresh server;
   // if something already listens on the port, Playwright errors instead of testing
   // stale code. Opt in to reuse with E2E_REUSE_SERVER=1 (you own keeping it current).
-  webServer: {
-    command: `pnpm build && pnpm start --port ${PORT}`,
-    url: baseURL,
-    reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
-    // Build the /dev design gallery into this production build so e2e can test it (src/app/dev/gate.ts).
-    env: { GIFT_DEV_UI: "1" },
-    timeout: 180_000,
-  },
+  webServer: [
+    {
+      command: `pnpm build && pnpm start --port ${PORT}`,
+      url: baseURL,
+      reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
+      env: {
+        ...disposableDb("start"),
+        // Build the /dev design gallery into this production build so e2e can test it (src/app/dev/gate.ts).
+        GIFT_DEV_UI: "1",
+        AUTH_SECRET: E2E_AUTH_SECRET,
+        // `next start` on localhost: Vercel sets this up itself in production.
+        AUTH_TRUST_HOST: "1",
+      },
+      timeout: 180_000,
+    },
+    {
+      // Test sign-in for e2e/auth.spec.ts (see e2e/servers.ts). next dev writes to .next/dev, so it
+      // runs alongside the production build above.
+      command: `pnpm exec next dev --port ${TEST_AUTH_PORT}`,
+      url: `${TEST_AUTH_URL}/sign-in`,
+      reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
+      env: { ...disposableDb("dev"), AUTH_TEST_MODE: "1", AUTH_SECRET: E2E_AUTH_SECRET },
+      timeout: 180_000,
+    },
+  ],
 });

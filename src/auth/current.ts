@@ -1,0 +1,50 @@
+import "server-only";
+import { and, eq } from "drizzle-orm";
+import { connection } from "next/server";
+import { cache } from "react";
+import { getDb } from "@/db";
+import type { FamilyId } from "@/db/ids";
+import { members } from "@/db/schema";
+import { auth } from "./index";
+
+/** The signed-in person, as Google described them. */
+export type CurrentUser = {
+  id: string;
+  name: string | null;
+  email: string | null;
+  image: string | null;
+};
+
+export type CurrentMember = typeof members.$inferSelect;
+
+/**
+ * Who is signed in, from the database session behind the request's cookie; null when signed out
+ * or the session expired. The only source of a user id: nothing takes one from the client.
+ */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  // A session is checked against the clock and the database, so it can never be prerendered.
+  await connection();
+  const user = (await auth())?.user;
+  if (!user?.id) return null;
+  return {
+    id: user.id,
+    name: user.name ?? null,
+    email: user.email ?? null,
+    image: user.image ?? null,
+  };
+});
+
+/**
+ * The signed-in user's member row in `familyId`, or null if signed out or not in that family.
+ * This is the viewer every family-scoped read and write starts from (claim redaction, #9).
+ */
+export const getCurrentMember = cache(async (familyId: FamilyId): Promise<CurrentMember | null> => {
+  const user = await getCurrentUser();
+  if (!user) return null;
+  const db = await getDb();
+  const [member] = await db
+    .select()
+    .from(members)
+    .where(and(eq(members.familyId, familyId), eq(members.userId, user.id)));
+  return member ?? null;
+});

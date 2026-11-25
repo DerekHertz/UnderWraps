@@ -1,22 +1,26 @@
 import Link from "next/link";
 import { APP_NAME } from "@/config/app";
+import { buttonClasses } from "./Button";
 import { cx } from "./cx";
 import { Garland } from "./season/decor";
 
 export type NavItem = { href: string; label: string; current?: boolean };
 
 /**
- * The top bar: the wordmark (APP_NAME), the main nav and the signed-in person's initial, with the
- * Christmas string lights hanging underneath when festive touches are on.
+ * The top bar: the wordmark (APP_NAME), the main nav, the signed-in person's initial and (given a
+ * `signOut` server action) a Sign out button, with the Christmas string lights hanging underneath
+ * when festive touches are on.
  */
 export function AppHeader({
   nav,
   viewer,
   homeHref = "/",
+  signOut,
 }: {
   nav: NavItem[];
   viewer: { name: string; initial: string };
   homeHref?: string;
+  signOut?: () => Promise<void>;
 }) {
   return (
     <>
@@ -51,6 +55,13 @@ export function AppHeader({
         >
           {viewer.initial}
         </span>
+        {signOut && (
+          <form action={signOut}>
+            <button type="submit" className={buttonClasses("ghost", "sm")}>
+              Sign out
+            </button>
+          </form>
+        )}
       </header>
       <Garland />
     </>
