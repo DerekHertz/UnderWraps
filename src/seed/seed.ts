@@ -7,7 +7,6 @@ import {
   activeInviteToken,
   createFamilyWithOwner,
   joinByInvite,
-  lockUser,
   type FamilySummary,
 } from "@/family/store";
 import { claimItem } from "@/claims/store";
@@ -34,7 +33,7 @@ import {
 // called Marigold).
 //
 // The seed is for a fresh or demo-only database. It runs in one transaction that first locks out
-// every membership write, then refuses if the database holds any other family or any user who isn't
+// every sign-in and membership write, then refuses if the database holds any other family or any user who isn't
 // a seed adult. A refusal, or any failure later on, rolls the whole run back.
 
 export type SeedEnv = { NODE_ENV?: string; SEED_DEMO?: string };
@@ -88,25 +87,19 @@ export function seedDemoFamily(db: Db): Promise<SeedSummary> {
 }
 
 /**
- * Locks taken before the seed reads or writes anything, held until it commits or rolls back.
- * Same order as the app's own create and join (src/family/store.ts): the per-user locks, then the
- * tables. A create or join already under way for a seed adult finishes first, so the check below
- * sees it; any later one waits for the seed. SHARE ROW EXCLUSIVE conflicts with every insert,
- * update and delete, so no family or membership can change between the check and the writes.
+ * The seed's first statements, before it reads anything. The locks last until it commits or rolls
+ * back, and are taken in the order the app takes them:
+ * 1. users, against inserts and updates: a sign-in already writing finishes first, a later one
+ *    waits for the seed. Nobody can register from here on, so step 2 sees every user.
+ * 2. every user's row, as the app's create and join do for their one user first (lockUser,
+ *    src/family/store.ts): one already under way finishes first, a later one waits for the seed.
+ * 3. families and members, against the remaining writes (adding a kid).
+ * SHARE ROW EXCLUSIVE leaves alone the row share that foreign-key checks take, so a kid insert,
+ * which holds members while it checks users and families, never waits on the seed.
  */
 async function lockOutMembershipWrites(tx: Db) {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('demo-seed', 0))`);
-  const seedUsers = await tx
-    .select({ id: users.id })
-    .from(users)
-    .where(
-      inArray(
-        users.email,
-        DEMO_ADULTS.map((a) => a.email),
-      ),
-    )
-    .orderBy(users.id);
-  for (const { id } of seedUsers) await lockUser(tx, id);
+  await tx.execute(sql`lock table users in share row exclusive mode`);
+  await tx.execute(sql`select from users for no key update`);
   await tx.execute(sql`lock table families, members in share row exclusive mode`);
 }
 

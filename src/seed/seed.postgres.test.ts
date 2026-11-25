@@ -1,13 +1,20 @@
-// The seed against a person creating a family at the same moment. PGlite has a single connection,
-// so this needs a real Postgres server: set TEST_POSTGRES_URL to a role that may CREATE DATABASE
-// (CI runs one; see README). Each run migrates a throwaway database and drops it afterwards.
+// The seed against people signing in, creating, joining and adding kids at the same moment. PGlite
+// has a single connection, so this needs a real Postgres server: set TEST_POSTGRES_URL to a role
+// that may CREATE DATABASE (CI runs one; see README). Each run migrates a throwaway database and
+// drops it afterwards.
+//
+// To pin an interleaving, a third connection holds a table lock that the seed (or the app) needs
+// next, and releases it once everyone is in place. A deadlock would surface as 40P01 after
+// PostgreSQL's deadlock_timeout (1s by default) in whichever transaction loses.
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
 import { families, members, users } from "@/db/schema";
 import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
-import { createFamilyWithOwner } from "@/family/store";
-import { DEMO_ADULTS } from "./data";
+import { activeInviteToken, createFamilyWithOwner, joinByInvite } from "@/family/store";
+import { addKid } from "@/kids/store";
+import { DEMO_ADULTS, DEMO_FAMILY_ID, DEMO_FAMILY_NAME } from "./data";
 import { SeedConflictError, seedDemoFamily } from "./seed";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
@@ -15,12 +22,22 @@ if (!serverUrl && process.env.GITHUB_ACTIONS) {
   throw new Error("TEST_POSTGRES_URL must be set in CI so these tests don't silently skip");
 }
 
+const [OPAL, BASIL] = DEMO_ADULTS;
+
 async function waitFor(condition: () => Promise<boolean>, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   while (!(await condition())) {
     if (Date.now() > deadline) throw new Error("timed out waiting for condition");
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+}
+
+/** The promise's value, or the error it rejected with, so a test can assert on either. */
+function settle<T>(promise: Promise<T>): Promise<T | unknown> {
+  return promise.then(
+    (value) => value,
+    (error: unknown) => error,
+  );
 }
 
 describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
@@ -36,10 +53,14 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     await testDb?.drop();
   });
 
+  beforeEach(async () => {
+    await db.execute(sql`truncate users, families cascade`);
+  });
+
   async function session() {
     const client = await testDb.connect();
     const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0].pid;
-    return { pid, db: drizzle({ client }) as Db };
+    return { pid, client, db: drizzle({ client }) as Db };
   }
 
   async function waitsOnLock(pid: number) {
@@ -50,13 +71,42 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     return rows[0]?.wait_event_type === "Lock";
   }
 
+  /** Takes `lockTable` (a LOCK TABLE statement) in an open transaction; returns its release. */
+  async function hold(lockTable: string) {
+    const { client } = await session();
+    await client.query("begin");
+    await client.query(lockTable);
+    return () => client.query("commit");
+  }
+
+  /** Starts the seed on its own connection; returns its outcome once it is waiting on a lock. */
+  async function seedUntilBlocked() {
+    const s = await session();
+    const seeding = settle(seedDemoFamily(s.db).then(() => "seeded"));
+    await waitFor(() => waitsOnLock(s.pid));
+    return { seeding };
+  }
+
+  /** A first sign-in, as test-mode sign-in writes it: the user row, created or kept. */
+  async function signIn(db: Db, adult: { name: string; email: string }) {
+    const [user] = await db
+      .insert(users)
+      .values(adult)
+      .onConflictDoUpdate({ target: users.email, set: { name: adult.name } })
+      .returning();
+    return user;
+  }
+
+  async function expectDemoOnly() {
+    expect(await db.select({ id: families.id }).from(families)).toEqual([{ id: DEMO_FAMILY_ID }]);
+    const emails = await db.select({ email: users.email }).from(users).orderBy(users.email);
+    expect(emails.map((u) => u.email)).toEqual(DEMO_ADULTS.map((a) => a.email).sort());
+  }
+
   it("seeds nothing when Opal creates her own family while the seed starts", async () => {
     // Opal signed in (a seed address, so the database is still demo-only) and is creating her
     // own family: her transaction has inserted it but not committed when the seed begins.
-    const [opal] = await db
-      .insert(users)
-      .values({ name: "Opal", email: DEMO_ADULTS[0].email })
-      .returning();
+    const opal = await signIn(db, OPAL);
     const opalSession = await session();
     const seedSession = await session();
 
@@ -71,10 +121,7 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     });
     await inserted;
 
-    const seeding = seedDemoFamily(seedSession.db).then(
-      () => "seeded",
-      (error: unknown) => error,
-    );
+    const seeding = settle(seedDemoFamily(seedSession.db));
     // The seed can't get past its locks while Opal's family is uncommitted ...
     await waitFor(() => waitsOnLock(seedSession.pid));
     commit();
@@ -86,8 +133,119 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
       { name: "Opal's own" },
     ]);
     expect(await db.select({ id: members.id }).from(members)).toHaveLength(1);
-    expect(await db.select({ email: users.email }).from(users)).toEqual([
-      { email: DEMO_ADULTS[0].email },
+    expect(await db.select({ email: users.email }).from(users)).toEqual([{ email: OPAL.email }]);
+  });
+
+  it("seeds nothing when Opal, holding her user lock, hasn't inserted her family yet", async () => {
+    // The gap between the app's per-user lock and its first insert. The seed's lock on users has
+    // to wait for that user lock, or the seed would later wait on Opal while she waits on it.
+    const opal = await signIn(db, OPAL);
+    const release = await hold("lock table members in access exclusive mode");
+    const opalSession = await session();
+    const opalCreates = settle(createFamilyWithOwner(opalSession.db, opal, "Opal's own"));
+    await waitFor(() => waitsOnLock(opalSession.pid)); // locked her user, now reading members
+    const { seeding } = await seedUntilBlocked();
+    await release();
+
+    expect(await opalCreates).toMatchObject({ created: true });
+    expect(await seeding).toBeInstanceOf(SeedConflictError);
+    expect(await db.select({ name: families.name }).from(families)).toEqual([
+      { name: "Opal's own" },
     ]);
+  });
+
+  it("doesn't deadlock when Opal first signs in and creates a family during the seed", async () => {
+    // The seed is held at its lock on families. Opal signs in for the first time and creates.
+    const release = await hold("lock table families in access exclusive mode");
+    const { seeding } = await seedUntilBlocked();
+    const opalSession = await session();
+    const opalCreates = settle(
+      signIn(opalSession.db, OPAL).then((opal) =>
+        createFamilyWithOwner(opalSession.db, opal, "Opal's own"),
+      ),
+    );
+    await waitFor(() => waitsOnLock(opalSession.pid));
+    await release();
+
+    // The seed wins; Opal's sign-in waited for it, and her create finds the demo family.
+    expect(await seeding).toBe("seeded");
+    expect(await opalCreates).toMatchObject({ family: { id: DEMO_FAMILY_ID }, created: false });
+    await expectDemoOnly();
+  });
+
+  it("doesn't deadlock when Basil first signs in and joins during the seed", async () => {
+    // A partial demo: only Opal and the family. Basil signs in and opens its invite link.
+    const opal = await signIn(db, OPAL);
+    await createFamilyWithOwner(db, opal, DEMO_FAMILY_NAME, DEMO_FAMILY_ID);
+    const token = (await activeInviteToken(db, DEMO_FAMILY_ID))!;
+    const release = await hold("lock table families in access exclusive mode");
+    const { seeding } = await seedUntilBlocked();
+    const basilSession = await session();
+    const basilJoins = settle(
+      signIn(basilSession.db, BASIL).then((basil) => joinByInvite(basilSession.db, basil, token)),
+    );
+    await waitFor(() => waitsOnLock(basilSession.pid));
+    await release();
+
+    expect(await seeding).toBe("seeded");
+    expect(await basilJoins).toMatchObject({ status: "member", family: { id: DEMO_FAMILY_ID } });
+    await expectDemoOnly();
+  });
+
+  it("refuses a non-seed user whose sign-in commits after the seed starts", async () => {
+    // Ruth's sign-in has written her row but not committed when the seed begins.
+    const ruthSession = await session();
+    await ruthSession.client.query("begin");
+    await signIn(ruthSession.db, { name: "Ruth", email: "ruth@example.test" });
+    const { seeding } = await seedUntilBlocked();
+    await ruthSession.client.query("commit");
+
+    expect(await seeding).toBeInstanceOf(SeedConflictError);
+    expect(await db.select({ email: users.email }).from(users)).toEqual([
+      { email: "ruth@example.test" },
+    ]);
+    expect(await db.select().from(families)).toEqual([]);
+  });
+
+  it("makes a non-seed sign-in wait until the seed has committed", async () => {
+    // The seed is past its check and partway through writing when Ruth signs in.
+    const release = await hold("lock table lists in access exclusive mode");
+    const { seeding } = await seedUntilBlocked();
+    const order: string[] = [];
+    const ruthSession = await session();
+    const ruthSignsIn = signIn(ruthSession.db, { name: "Ruth", email: "ruth@example.test" }).then(
+      () => order.push("ruth"),
+    );
+    await waitFor(async () => order.length > 0 || (await waitsOnLock(ruthSession.pid)));
+    await release();
+
+    expect(await seeding).toBe("seeded");
+    order.push("seed");
+    await ruthSignsIn;
+    // Ruth is a later user of a seeded database, never part of the seed's demo-only snapshot.
+    expect(order).toEqual(["seed", "ruth"]);
+  });
+
+  it("doesn't deadlock with a kid being added to the demo family during the seed", async () => {
+    // Adding a kid inserts into members, then checks the family row (a foreign key). The seed is
+    // held at its lock on families when the kid insert starts.
+    const opal = await signIn(db, OPAL);
+    await createFamilyWithOwner(db, opal, DEMO_FAMILY_NAME, DEMO_FAMILY_ID);
+    const [manager] = await db
+      .select({ id: members.id })
+      .from(members)
+      .where(eq(members.userId, opal.id));
+    const release = await hold("lock table families in access exclusive mode");
+    const { seeding } = await seedUntilBlocked();
+    const kidSession = await session();
+    const adding = settle(
+      addKid(kidSession.db, { id: manager.id, familyId: DEMO_FAMILY_ID, kind: "adult" }, "Moss"),
+    );
+    await waitFor(() => waitsOnLock(kidSession.pid));
+    await release();
+
+    expect(await adding).toMatchObject({ displayName: "Moss" });
+    expect(await seeding).toBe("seeded");
+    await expectDemoOnly();
   });
 });

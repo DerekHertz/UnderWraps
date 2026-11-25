@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { FamilyId, InviteToken, MemberId } from "@/db/ids";
-import { families, invites, lists, members } from "@/db/schema";
+import { families, invites, lists, members, users } from "@/db/schema";
 
 // Family membership and invite links, on any database handle (the app's, or a test's).
 // Callers pass a user they already authenticated; nothing here reads the request.
@@ -98,17 +98,19 @@ export async function previewInvite(
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-// Lock order. Create and join take the per-user advisory lock, then (join only) the invite row
-// FOR SHARE; their member and list inserts then take FOR KEY SHARE on the family row for the
+// Lock order. Create and join take the per-user lock (the user's row), then (join only) the invite
+// row FOR SHARE; their member and list inserts then take FOR KEY SHARE on the family row for the
 // foreign-key check. A reset locks the family row before its invite rows, the reverse order, and
 // stays deadlock-free only because it takes FOR NO KEY UPDATE, which never conflicts with KEY
 // SHARE. Never take FOR UPDATE on a families row in a transaction that also touches its invites.
 
-/** Serializes membership changes for one user until the transaction ends. */
-export async function lockUser(tx: Db, userId: string) {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`family-membership:${userId}`}, 0))`,
-  );
+/**
+ * Serializes membership changes for one user until the transaction ends. A row lock, not an
+ * advisory one, so it orders against the demo seed, which locks every user's row before it reads
+ * (src/seed/seed.ts). NO KEY UPDATE still lets foreign-key checks (a session insert) key-share it.
+ */
+async function lockUser(tx: Tx, userId: string) {
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
 }
 
 async function addAdult(tx: Tx, familyId: FamilyId, user: FamilyUser): Promise<MemberId> {
