@@ -66,6 +66,7 @@ export function MyListEditor({ items, kid }: { items: EditorItem[]; kid?: Kid })
           <button
             ref={addButton}
             type="button"
+            data-testid="add-wish"
             className={cx(buttonClasses("primary"), "w-full sm:w-auto")}
             onClick={() => show({ kind: "add" })}
           >
@@ -83,6 +84,7 @@ export function MyListEditor({ items, kid }: { items: EditorItem[]; kid?: Kid })
             <button
               ref={addButton}
               type="button"
+              data-testid="add-wish"
               className={buttonClasses("primary")}
               onClick={() => show({ kind: "add" })}
             >
