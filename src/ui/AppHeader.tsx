@@ -2,6 +2,7 @@ import Link from "next/link";
 import { APP_NAME } from "@/config/app";
 import { buttonClasses } from "./Button";
 import { cx } from "./cx";
+import { Icon } from "./icons";
 import { Garland } from "./season/decor";
 
 export type NavItem = { href: string; label: string; current?: boolean };
@@ -9,7 +10,7 @@ export type NavItem = { href: string; label: string; current?: boolean };
 /**
  * The top bar: the wordmark (APP_NAME), the main nav, the signed-in person's initial and (given a
  * `signOut` server action) a Sign out button, with the Christmas string lights hanging underneath
- * when festive touches are on.
+ * when festive touches are on. Under 640px Sign out is an icon, so the bar holds one line at 390px.
  */
 export function AppHeader({
   nav,
@@ -24,7 +25,7 @@ export function AppHeader({
 }) {
   return (
     <>
-      <header className="relative z-5 flex h-[60px] items-center gap-3 px-4 laptop:h-[72px] laptop:px-12">
+      <header className="relative z-5 flex h-[60px] items-center gap-2 px-4 sm:gap-3 laptop:h-[72px] laptop:px-12">
         {/* min-h-11 and the padding make a 44px touch target without moving the lettering. */}
         <Link
           href={homeHref}
@@ -39,7 +40,7 @@ export function AppHeader({
               href={item.href}
               aria-current={item.current ? "page" : undefined}
               className={cx(
-                "inline-flex min-h-11 items-center rounded-pill px-3 font-bold no-underline",
+                "inline-flex min-h-11 items-center rounded-pill px-2.5 font-bold no-underline sm:px-3",
                 item.current ? "bg-card text-ink shadow-[0_1px_0_var(--color-line)]" : "text-ink-2",
               )}
             >
@@ -51,14 +52,19 @@ export function AppHeader({
           role="img"
           aria-label={`Signed in as ${viewer.name}`}
           title={`Signed in as ${viewer.name}`}
-          className="grid size-9 place-items-center rounded-full bg-cobalt font-display text-lead leading-none text-white"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-cobalt font-display text-lead leading-none text-white"
         >
           {viewer.initial}
         </span>
         {signOut && (
           <form action={signOut}>
-            <button type="submit" className={buttonClasses("ghost", "sm")}>
-              Sign out
+            <button
+              type="submit"
+              title="Sign out"
+              className={cx(buttonClasses("ghost", "sm"), "max-sm:w-11 max-sm:px-0")}
+            >
+              <Icon name="signOut" className="sm:hidden" />
+              <span className="max-sm:sr-only">Sign out</span>
             </button>
           </form>
         )}

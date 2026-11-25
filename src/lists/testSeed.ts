@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "@/db";
 import { items, kidManagers, lists, members } from "@/db/schema";
 import { isTestAuthEnabled } from "@/auth/test-mode";
+import { kidNameInput } from "@/kids/input";
 import type { Viewer } from "./listView";
 
 // Test mode only (e2e): put wishes on the signed-in member's list, and add kids they manage, before
@@ -26,7 +27,10 @@ const itemInput = z.object({
 
 export const seedInput = z.object({
   items: z.array(itemInput).default([]),
-  kids: z.array(z.object({ name: z.string(), items: z.array(itemInput).default([]) })).default([]),
+  // The real kid form's name rule (trimmed, 1-80 characters), so a seed can't make a kid it couldn't.
+  kids: z
+    .array(z.object({ name: kidNameInput, items: z.array(itemInput).default([]) }))
+    .default([]),
 });
 
 export type SeedInput = z.infer<typeof seedInput>;
@@ -37,16 +41,11 @@ export function seedList(db: Db, member: Viewer, input: SeedInput) {
     const add = async (ownerMemberId: Viewer["id"], wishes: SeedInput["items"]) => {
       const [list] = await tx.select().from(lists).where(eq(lists.memberId, ownerMemberId));
       if (wishes.length === 0) return;
-      await tx.insert(items).values(
-        // One timestamp per wish, so they list in the order given (now() is per transaction).
-        wishes.map((w, i) => ({
-          ...w,
-          listId: list.id,
-          ownerMemberId,
-          familyId: member.familyId,
-          createdAt: new Date(Date.now() + i),
-        })),
-      );
+      await tx
+        .insert(items)
+        .values(
+          wishes.map((w) => ({ ...w, listId: list.id, ownerMemberId, familyId: member.familyId })),
+        );
     };
     await add(member.id, input.items);
     const kidIds = [];

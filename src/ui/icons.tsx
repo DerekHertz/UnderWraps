@@ -1,7 +1,7 @@
 import type { ReactNode, SVGProps } from "react";
 import { cx } from "./cx";
 
-/** Stroke icons (currentColor). Decorative: a text label always sits next to them. */
+/** Stroke icons (currentColor). Decorative: a text label always sits next to them (or is sr-only). */
 const PATHS = {
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   gift: (
@@ -29,6 +29,7 @@ const PATHS = {
   trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   retry: <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />,
+  signOut: <path d="M10 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M15 8l4 4-4 4M19 12H9" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

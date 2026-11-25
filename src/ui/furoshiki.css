@@ -507,6 +507,9 @@
 .gift:is([data-state="untying"], [data-state="untied"]) {
   z-index: 3;
   transform: scale(1.04);
+  /* Its corners fall open over the neighbours, and tapping it again does nothing, so taps pass
+     through to the gift underneath: the last tap wins (openGift.ts). */
+  pointer-events: none;
 }
 .gift:is([data-state="untying"], [data-state="untied"])::before {
   opacity: 0.3;

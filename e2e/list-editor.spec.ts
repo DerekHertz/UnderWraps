@@ -54,7 +54,7 @@ async function fillWish(page: Page, wish: Wish) {
 }
 
 async function addWish(page: Page, wish: Wish) {
-  await page.getByRole("button", { name: /^Add (a|your first) wish$/ }).click();
+  await page.getByRole("button", { name: /^Add a( first)? wish$/ }).click();
   await expect(editor(page).getByRole("heading", { name: "Add a wish" })).toBeVisible();
   await fillWish(page, wish);
   await editor(page).getByRole("button", { name: "Add to my list" }).click();
@@ -155,7 +155,7 @@ test("add item with URL and price, edit it, delete it", async ({ page }, testInf
 test("invalid URL shows inline error", async ({ page }, testInfo) => {
   test.slow();
   await ownerOnMyList(page, testInfo, "Maya");
-  await page.getByRole("button", { name: "Add your first wish" }).click();
+  await page.getByRole("button", { name: "Add a first wish" }).click();
   await fillWish(page, {
     url: "javascript:alert(document.cookie)",
     title: "Lamp",
@@ -206,7 +206,7 @@ async function holdNextAction(page: Page) {
 
 /** Opens Add and types a draft that must outlive whatever finishes in the background. */
 async function startDraft(page: Page) {
-  await page.getByRole("button", { name: /^Add (a|your first) wish$/ }).click();
+  await page.getByRole("button", { name: /^Add a( first)? wish$/ }).click();
   await expect(editor(page).getByRole("heading", { name: "Add a wish" })).toBeVisible();
   await editor(page).getByLabel("What is it?").fill("Second draft");
 }
@@ -220,7 +220,7 @@ test("a slow add finishing doesn't close the next draft", async ({ page }, testI
   test.slow();
   await ownerOnMyList(page, testInfo, "Priya");
   const save = await holdNextAction(page);
-  await page.getByRole("button", { name: "Add your first wish" }).click();
+  await page.getByRole("button", { name: "Add a first wish" }).click();
   await fillWish(page, { url: "https://www.lego.com/en-us/product/10316", title: "First wish" });
   await editor(page).getByRole("button", { name: "Add to my list" }).click();
   await save.held;
