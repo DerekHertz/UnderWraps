@@ -4,7 +4,7 @@ A gift-giving app for large families. Everyone keeps a wishlist, family members 
 
 The app name is a placeholder (`APP_NAME` in `src/config/app.ts`).
 
-**Live demo:** _not deployed yet. The link goes here after the production deploy ([#12](https://github.com/DerekHertz/gift-app/issues/12)). To deploy your own copy, follow [docs/deploy.md](docs/deploy.md)._
+**Live demo:** [gift-app-tan.vercel.app](https://gift-app-tan.vercel.app) (sign in with Google; it starts empty, so create a family or join one with an invite link). To deploy your own copy, follow [docs/deploy.md](docs/deploy.md).
 
 <p>
   <img src="docs/screenshots/family-home-390.png" width="250" alt="Phone view of the family home for the fictional Marigold family: a card for each of the six adults and three kids, with wish counts, and an invite link." />
