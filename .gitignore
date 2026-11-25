@@ -33,3 +33,4 @@ blob-report/
 
 # pnpm verify output (screenshots, results)
 verification-artifacts/
+.neon
