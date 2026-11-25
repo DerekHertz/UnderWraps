@@ -25,7 +25,10 @@ export default function MemberListPage({ params }: PageProps<"/members/[memberId
       <Suspense fallback={<div className="h-[60px] laptop:h-[72px]" />}>
         <SignedInHeader nav={mainNav("family")} />
       </Suspense>
-      <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
+      {/* overflow-x-clip: an untied gift in the outer column lays its cloth past the screen edge.
+          Unclipped, a phone widens the page to fit it and the detail sheet, with its claim
+          button, slides partly off screen. */}
+      <main className="mx-auto w-full max-w-[1240px] overflow-x-clip px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
         <Link
           href="/"
           className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-2 no-underline"

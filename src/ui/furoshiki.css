@@ -165,11 +165,6 @@
   grid-auto-rows: 62px;
   grid-auto-flow: dense;
   gap: 20px 14px;
-  /* An untied gift in the outer column lays its cloth past the screen edge. Unclipped, a phone
-     widens the page to fit it, and the detail sheet (100% wide) slides partly off screen. The
-     margin keeps the cloth spilling into the page gutter. */
-  overflow-x: clip;
-  overflow-clip-margin: 16px;
 }
 .pile > li {
   grid-row: span 3;
