@@ -30,3 +30,6 @@ blob-report/
 
 # local PGlite database (pnpm db:migrate / PGLITE_DATA_DIR)
 .pglite/
+
+# pnpm verify output (screenshots, results)
+verification-artifacts/

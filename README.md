@@ -11,16 +11,23 @@ pnpm install
 pnpm dev            # http://localhost:3000
 ```
 
-| Command                 | What it does                                                                                                                                                               |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm lint`             | ESLint (next/core-web-vitals + typescript)                                                                                                                                 |
-| `pnpm format:check`     | Prettier check (`pnpm format` to fix)                                                                                                                                      |
-| `pnpm typecheck`        | `next typegen && tsc --noEmit`                                                                                                                                             |
-| `pnpm test`             | Vitest unit tests (`src/**/*.test.ts(x)`)                                                                                                                                  |
-| `pnpm test:e2e`         | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias |
-| `pnpm check`            | lint + format check + typecheck + unit tests                                                                                                                               |
-| `pnpm smoke:prod <url>` | Read-only checks that a deployed URL is a production build: sign-in offers Google only, `/dev/ui` and `/test/*` are not served                                             |
-| `pnpm smoke:local`      | `next build` + `next start` on a free port with a throwaway PGlite database, then the same checks                                                                          |
+| Command                 | What it does                                                                                                                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm lint`             | ESLint (next/core-web-vitals + typescript)                                                                                                                                                                                                                               |
+| `pnpm format:check`     | Prettier check (`pnpm format` to fix)                                                                                                                                                                                                                                    |
+| `pnpm typecheck`        | `next typegen && tsc --noEmit`                                                                                                                                                                                                                                           |
+| `pnpm test`             | Vitest unit tests (`src/**/*.test.ts(x)`)                                                                                                                                                                                                                                |
+| `pnpm test:e2e`         | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias                                                                                               |
+| `pnpm verify`           | Drives every M1 user flow like a real user at 390×844 and 1440×900 on its own local `next dev` with fake data; screenshots in a fresh `verification-artifacts/<timestamp>/` per run, pass/fail summary, non-zero exit on any failure (see [Verification](#verification)) |
+| `pnpm check`            | lint + format check + typecheck + unit tests                                                                                                                                                                                                                             |
+| `pnpm smoke:prod <url>` | Read-only checks that a deployed URL is a production build: sign-in offers Google only, `/dev/ui` and `/test/*` are not served                                                                                                                                           |
+| `pnpm smoke:local`      | `next build` + `next start` on a free port with a throwaway PGlite database, then the same checks                                                                                                                                                                        |
+
+## Verification
+
+`pnpm verify` proves the app works the way a user experiences it, which unit tests and the e2e suite don't: sign in, create a family, copy the invite, a second user joins, add a kid, add wishes (link and price), browse a member's list, unwrap a tile, claim and unclaim, the owner's view carries no claims (including every network response), and a kid's manager sees the kid's claims. It runs against a local `next dev` with the test-only sign-in and a disposable PGlite database, never production. The port is `VERIFY_PORT` (default 3200); the first run needs `pnpm exec playwright install chromium`.
+
+It writes one screenshot per step per viewport to `verification-artifacts/<timestamp>/{phone,laptop}/` (gitignored; each run gets its own new folder and nothing is ever deleted or overwritten), prints a PASS/FAIL/SKIP line per step, and exits non-zero naming the failing step. The agent-facing skill, with the per-feature map, is `.claude/skills/verify-gift-app/` (Claude Code finds project skills there). `pnpm test:e2e` stays the CI regression suite.
 
 ## Database
 
