@@ -16,7 +16,6 @@ export const metadata: Metadata = { title: `Edit a kid's list · ${APP_NAME}` };
 const NAV = [
   { href: "/", label: "Family" },
   { href: "/my-list", label: "My list" },
-  { href: KIDS_PATH, label: "Kids", current: true },
 ];
 
 /** "Edit {kid}'s list": the My list editor, on a kid's list, for the adult who manages them. */

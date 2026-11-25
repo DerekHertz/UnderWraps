@@ -22,7 +22,9 @@ type Content = { kind: "rename" | "remove"; kid: ManagedKid };
 /** One showing of the sheet. A new showing gets a new id, even for the same kid. */
 type Open = Content & { id: number };
 
+/** "No wishes yet", "1 wish", "9 wishes", as on the family home. */
 function wishCount(n: number) {
+  if (n === 0) return "No wishes yet";
   return n === 1 ? "1 wish" : `${n} wishes`;
 }
 
