@@ -14,9 +14,7 @@ const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
  */
 export function buildAuthConfig({ db, env }: { db: Db; env: AuthEnv }): NextAuthConfig {
   const adapter = authAdapter(db);
-  const test = isTestAuthEnabled(env)
-    ? testAuthConfig(db, adapter, SESSION_MAX_AGE_SECONDS)
-    : undefined;
+  const test = isTestAuthEnabled(env) ? testAuthConfig(db, SESSION_MAX_AGE_SECONDS) : undefined;
   return {
     adapter,
     providers: [Google, ...(test?.providers ?? [])],

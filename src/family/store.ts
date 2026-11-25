@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { FamilyId, InviteToken, MemberId } from "@/db/ids";
-import { families, invites, lists, members } from "@/db/schema";
+import { families, invites, lists, members, users } from "@/db/schema";
 
 // Family membership and invite links, on any database handle (the app's, or a test's).
 // Callers pass a user they already authenticated; nothing here reads the request.
@@ -98,17 +98,19 @@ export async function previewInvite(
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-// Lock order. Create and join take the per-user advisory lock, then (join only) the invite row
-// FOR SHARE; their member and list inserts then take FOR KEY SHARE on the family row for the
+// Lock order. Create and join take the per-user lock (the user's row), then (join only) the invite
+// row FOR SHARE; their member and list inserts then take FOR KEY SHARE on the family row for the
 // foreign-key check. A reset locks the family row before its invite rows, the reverse order, and
 // stays deadlock-free only because it takes FOR NO KEY UPDATE, which never conflicts with KEY
 // SHARE. Never take FOR UPDATE on a families row in a transaction that also touches its invites.
 
-/** Serializes membership changes for one user until the transaction ends. */
+/**
+ * Serializes membership changes for one user until the transaction ends. A row lock, not an
+ * advisory one, so it orders against the demo seed, which locks every user's row before it reads
+ * (src/seed/seed.ts). NO KEY UPDATE still lets foreign-key checks (a session insert) key-share it.
+ */
 async function lockUser(tx: Tx, userId: string) {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`family-membership:${userId}`}, 0))`,
-  );
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
 }
 
 async function addAdult(tx: Tx, familyId: FamilyId, user: FamilyUser): Promise<MemberId> {
@@ -123,12 +125,14 @@ async function addAdult(tx: Tx, familyId: FamilyId, user: FamilyUser): Promise<M
 /**
  * Creates the family with the user as its first member, their empty list and the family's invite
  * link, all or nothing. A user who already has a family gets that one back instead of a second
- * family, so a double-submitted form creates exactly one.
+ * family, so a double-submitted form creates exactly one. `id` is for the demo seed only, which
+ * gives its family a reserved id; the app always lets the database pick a random one.
  */
 export function createFamilyWithOwner(
   db: Db,
   user: FamilyUser,
   name: string,
+  id?: FamilyId,
 ): Promise<{ family: FamilySummary; created: boolean }> {
   return db.transaction(async (tx) => {
     await lockUser(tx, user.id);
@@ -136,7 +140,7 @@ export function createFamilyWithOwner(
     if (existing) return { family: existing, created: false };
     const [family] = await tx
       .insert(families)
-      .values({ name })
+      .values({ id, name })
       .returning({ id: families.id, name: families.name });
     const ownerId = await addAdult(tx, family.id, user);
     await tx.insert(invites).values({ familyId: family.id, createdByMemberId: ownerId });

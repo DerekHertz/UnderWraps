@@ -106,9 +106,7 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
     // Session A is another request joining Ben: it holds his membership lock, member row and list
     // inserted, not committed.
     await a.client.query("begin");
-    await a.client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
-      `family-membership:${ben.id}`,
-    ]);
+    await a.client.query("select id from users where id = $1 for no key update", [ben.id]);
     const { rows } = await a.client.query<{ id: string }>(
       "insert into members (family_id, kind, user_id, display_name) values ($1, 'adult', $2, 'Ben') returning id",
       [family.id, ben.id],
