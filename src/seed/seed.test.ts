@@ -86,7 +86,7 @@ describe("demo seed", () => {
     const before = await snapshot();
 
     await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
-    await expect(seedDemoFamily(db)).rejects.toThrow(/opal\.marigold@example\.com.*"Sandbox"/);
+    await expect(seedDemoFamily(db)).rejects.toThrow(/"Sandbox"/);
     expect(await snapshot()).toEqual(before);
   });
 
@@ -101,7 +101,7 @@ describe("demo seed", () => {
     const before = await snapshot();
 
     await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
-    await expect(seedDemoFamily(db)).rejects.toThrow(/opal\.marigold@example\.com.*"Marigold"/);
+    await expect(seedDemoFamily(db)).rejects.toThrow(/"Marigold"/);
     expect(await snapshot()).toEqual(before);
   });
 
@@ -130,6 +130,26 @@ describe("demo seed", () => {
 
     await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
     expect(await snapshot()).toEqual(before);
+  });
+
+  it("refuses a database with any user who isn't a seed adult, and writes nothing", async () => {
+    // Not in any family, so no family check catches it: the seed is for demo-only databases.
+    await db.insert(users).values({ name: "Ruth", email: "ruth@example.test" });
+    const before = await snapshot();
+
+    await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
+    await expect(seedDemoFamily(db)).rejects.toThrow(/ruth@example\.test/);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("reserves a family id the app's generator can never produce", async () => {
+    // RFC 9562: the version is the 13th hex digit. gen_random_uuid() only makes version 4.
+    const version = (id: string) => id.replaceAll("-", "")[12];
+    expect(version(DEMO_FAMILY_ID)).toBe("5");
+    const { rows } = await db.execute<{ id: string }>(
+      sql`select gen_random_uuid()::text as id from generate_series(1, 50)`,
+    );
+    for (const { id } of rows) expect(version(id)).toBe("4");
   });
 
   it("keeps the name of a user who signed in before the seed ran", async () => {

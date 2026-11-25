@@ -7,11 +7,12 @@ import type { FamilyId } from "@/db/ids";
 
 export const DEMO_FAMILY_NAME = "Marigold";
 /**
- * The demo family's id, reserved for the seed. The app's families get random v4 ids
- * (`gen_random_uuid()`), which never come out this all-zero shape, so a family with this id is the
- * one an earlier seed run made, and no other family is, whatever its name or members.
+ * The demo family's id, reserved for the seed: the UUIDv5 (RFC 9562) of
+ * "https://github.com/DerekHertz/gift-app/seed/demo-family" in the URL namespace. The app's families
+ * get version-4 ids from `gen_random_uuid()`, and a v5 id differs from every v4 id in its version
+ * digit, so no family the app creates can ever have this id.
  */
-export const DEMO_FAMILY_ID = "00000000-0000-4000-8000-000000000001" as FamilyId;
+export const DEMO_FAMILY_ID = "5511d0f1-e129-5521-b3bc-5b35fb305a6d" as FamilyId;
 export const DEMO_EMAIL_DOMAIN = "example.com";
 
 export type DemoWish = { title: string; slug: string; price: string; note?: string };

@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { AdultMember } from "@/auth/current";
 import type { FamilyId, MemberId } from "@/db/ids";
@@ -7,6 +7,7 @@ import {
   activeInviteToken,
   createFamilyWithOwner,
   joinByInvite,
+  lockUser,
   type FamilySummary,
 } from "@/family/store";
 import { claimItem } from "@/claims/store";
@@ -30,8 +31,11 @@ import {
 // applies to the demo data exactly as it does to a real family's. Re-running adds only what is
 // missing; it never duplicates a row and never overwrites one. The demo family is the one with the
 // reserved DEMO_FAMILY_ID, never one recognized by its name or members (anyone can create a family
-// called Marigold). The seed refuses, before writing anything, if a demo address already belongs to
-// any other family.
+// called Marigold).
+//
+// The seed is for a fresh or demo-only database. It runs in one transaction that first locks out
+// every membership write, then refuses if the database holds any other family or any user who isn't
+// a seed adult. A refusal, or any failure later on, rolls the whole run back.
 
 export type SeedEnv = { NODE_ENV?: string; SEED_DEMO?: string };
 
@@ -51,11 +55,10 @@ export function assertSeedAllowed(env: SeedEnv): void {
 }
 
 export class SeedConflictError extends Error {
-  constructor(email: string, familyName: string) {
+  constructor(found: string) {
     super(
-      `Refusing to seed: ${email} already belongs to the family "${familyName}", which is not ` +
-        "the demo family. Nothing was written. Seed a fresh database, or remove that membership " +
-        "first.",
+      `Refusing to seed: this database has ${found}. The demo seed only runs on a fresh or ` +
+        "demo-only database. Nothing was written.",
     );
     this.name = "SeedConflictError";
   }
@@ -77,9 +80,37 @@ export async function runSeed(env: SeedEnv, db: Db): Promise<SeedSummary> {
   return seedDemoFamily(db);
 }
 
-export async function seedDemoFamily(db: Db): Promise<SeedSummary> {
-  const demo = await demoFamilyIn(db);
+export function seedDemoFamily(db: Db): Promise<SeedSummary> {
+  return db.transaction(async (tx) => {
+    await lockOutMembershipWrites(tx);
+    return seedLocked(tx, await demoFamilyIn(tx));
+  });
+}
 
+/**
+ * Locks taken before the seed reads or writes anything, held until it commits or rolls back.
+ * Same order as the app's own create and join (src/family/store.ts): the per-user locks, then the
+ * tables. A create or join already under way for a seed adult finishes first, so the check below
+ * sees it; any later one waits for the seed. SHARE ROW EXCLUSIVE conflicts with every insert,
+ * update and delete, so no family or membership can change between the check and the writes.
+ */
+async function lockOutMembershipWrites(tx: Db) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('demo-seed', 0))`);
+  const seedUsers = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      inArray(
+        users.email,
+        DEMO_ADULTS.map((a) => a.email),
+      ),
+    )
+    .orderBy(users.id);
+  for (const { id } of seedUsers) await lockUser(tx, id);
+  await tx.execute(sql`lock table families, members in share row exclusive mode`);
+}
+
+async function seedLocked(db: Db, demo: FamilySummary | null): Promise<SeedSummary> {
   // Adults are the only people with accounts. A demo address someone already signed in with keeps
   // its user row, name included; the seed only adds the ones that are missing.
   const emails = DEMO_ADULTS.map((a) => a.email);
@@ -178,18 +209,22 @@ export async function seedDemoFamily(db: Db): Promise<SeedSummary> {
 
 /**
  * The demo family (the row with DEMO_FAMILY_ID), or null before the first run. Throws
- * SeedConflictError when any demo adult belongs to another family. Reads only.
+ * SeedConflictError when the database has any other family, or any user who isn't a seed adult.
  */
 async function demoFamilyIn(db: Db): Promise<FamilySummary | null> {
-  const emails = DEMO_ADULTS.map((a) => a.email);
   const [other] = await db
-    .select({ email: users.email, name: families.name })
-    .from(users)
-    .innerJoin(members, eq(members.userId, users.id))
-    .innerJoin(families, eq(families.id, members.familyId))
-    .where(and(inArray(users.email, emails), ne(families.id, DEMO_FAMILY_ID)))
+    .select({ name: families.name })
+    .from(families)
+    .where(ne(families.id, DEMO_FAMILY_ID))
     .limit(1);
-  if (other) throw new SeedConflictError(other.email!, other.name);
+  if (other) throw new SeedConflictError(`the family "${other.name}"`);
+  const emails = DEMO_ADULTS.map((a) => a.email);
+  const [stranger] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(or(isNull(users.email), notInArray(users.email, emails)))
+    .limit(1);
+  if (stranger) throw new SeedConflictError(`the user ${stranger.email ?? "(no email)"}`);
   const [demo] = await db
     .select({ id: families.id, name: families.name })
     .from(families)

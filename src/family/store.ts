@@ -105,7 +105,7 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 // SHARE. Never take FOR UPDATE on a families row in a transaction that also touches its invites.
 
 /** Serializes membership changes for one user until the transaction ends. */
-async function lockUser(tx: Tx, userId: string) {
+export async function lockUser(tx: Db, userId: string) {
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`family-membership:${userId}`}, 0))`,
   );
