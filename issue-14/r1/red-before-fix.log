@@ -1,0 +1,106 @@
+[WebServer] $ next build
+[WebServer] $ next start --port 3240
+
+Running 4 tests using 4 workers
+
+  x  2 [laptop] › e2e\family.spec.ts:157:1 › a long family name wraps in the hint and keeps Create family on screen (4.0s)
+  x  1 [phone] › e2e\family.spec.ts:157:1 › a long family name wraps in the hint and keeps Create family on screen (4.0s)
+  x  3 [laptop] › e2e\ui.spec.ts:229:1 › a second tap on the opening gift keeps focus on it (6.4s)
+  x  4 [phone] › e2e\ui.spec.ts:229:1 › a second tap on the opening gift keeps focus on it (6.4s)
+
+
+  1) [phone] › e2e\family.spec.ts:157:1 › a long family name wraps in the hint and keeps Create family on screen 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 390
+    Received:    1046
+
+      168 |
+      169 |   const button = await page.getByRole("button", { name: "Create family" }).boundingBox();
+    > 170 |   expect(button!.x + button!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+          |                                     ^
+      171 |   await shoot(page, testInfo, "create-family-long-name");
+      172 | });
+      173 |
+        at C:\Users\Derek\.t3\worktrees\gift-app\6867cb02-d8637c287a86dff0\e2e\family.spec.ts:170:37
+
+    Error Context: test-results\family-a-long-family-name--f00a8-eps-Create-family-on-screen-phone\error-context.md
+
+  2) [phone] › e2e\ui.spec.ts:229:1 › a second tap on the opening gift keeps focus on it ───────────
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('button', { name: /Le Creuset/ })
+    Expected: focused
+    Received: inactive
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('button', { name: /Le Creuset/ }) with timeout 5000ms
+      - waiting for getByRole('button', { name: /Le Creuset/ })
+        14 × locator resolved to <button type="button" data-size="l" data-claim="mine" data-cloth="rings" data-state="untying" data-viewer="member" aria-haspopup="dialog" class="gift cloth-rings">…</button>
+           - unexpected value "inactive"
+
+
+      246 |   await expect(creuset()).toHaveAttribute("data-state", "untying");
+      247 |   await tapCreuset();
+    > 248 |   await expect(creuset()).toBeFocused();
+          |                           ^
+      249 |
+      250 |   await page.clock.runFor(UNWRAP_MS);
+      251 |   await expect(page.getByRole("dialog", { name: /Le Creuset/ })).toBeVisible();
+        at C:\Users\Derek\.t3\worktrees\gift-app\6867cb02-d8637c287a86dff0\e2e\ui.spec.ts:248:27
+
+    Error Context: test-results\ui-a-second-tap-on-the-opening-gift-keeps-focus-on-it-phone\error-context.md
+
+  3) [laptop] › e2e\family.spec.ts:157:1 › a long family name wraps in the hint and keeps Create family on screen 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 1440
+    Received:    1816
+
+      168 |
+      169 |   const button = await page.getByRole("button", { name: "Create family" }).boundingBox();
+    > 170 |   expect(button!.x + button!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+          |                                     ^
+      171 |   await shoot(page, testInfo, "create-family-long-name");
+      172 | });
+      173 |
+        at C:\Users\Derek\.t3\worktrees\gift-app\6867cb02-d8637c287a86dff0\e2e\family.spec.ts:170:37
+
+    Error Context: test-results\family-a-long-family-name--f00a8-eps-Create-family-on-screen-laptop\error-context.md
+
+  4) [laptop] › e2e\ui.spec.ts:229:1 › a second tap on the opening gift keeps focus on it ──────────
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('button', { name: /Le Creuset/ })
+    Expected: focused
+    Received: inactive
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('button', { name: /Le Creuset/ }) with timeout 5000ms
+      - waiting for getByRole('button', { name: /Le Creuset/ })
+        14 × locator resolved to <button type="button" data-size="l" data-claim="mine" data-cloth="rings" data-state="untying" data-viewer="member" aria-haspopup="dialog" class="gift cloth-rings">…</button>
+           - unexpected value "inactive"
+
+
+      246 |   await expect(creuset()).toHaveAttribute("data-state", "untying");
+      247 |   await tapCreuset();
+    > 248 |   await expect(creuset()).toBeFocused();
+          |                           ^
+      249 |
+      250 |   await page.clock.runFor(UNWRAP_MS);
+      251 |   await expect(page.getByRole("dialog", { name: /Le Creuset/ })).toBeVisible();
+        at C:\Users\Derek\.t3\worktrees\gift-app\6867cb02-d8637c287a86dff0\e2e\ui.spec.ts:248:27
+
+    Error Context: test-results\ui-a-second-tap-on-the-opening-gift-keeps-focus-on-it-laptop\error-context.md
+
+  4 failed
+    [phone] › e2e\family.spec.ts:157:1 › a long family name wraps in the hint and keeps Create family on screen 
+    [phone] › e2e\ui.spec.ts:229:1 › a second tap on the opening gift keeps focus on it ────────────
+    [laptop] › e2e\family.spec.ts:157:1 › a long family name wraps in the hint and keeps Create family on screen 
+    [laptop] › e2e\ui.spec.ts:229:1 › a second tap on the opening gift keeps focus on it ───────────
