@@ -1,0 +1,223 @@
+"use client";
+
+import { useId, useRef, useState, type ReactNode } from "react";
+import { useFormStatus } from "react-dom";
+import { removeItem } from "@/items/actions";
+import type { EditorItem } from "@/items/store";
+import { Button, buttonClasses } from "@/ui/Button";
+import { Card } from "@/ui/Card";
+import { cx } from "@/ui/cx";
+import { EmptyState } from "@/ui/EmptyState";
+import { clothFor, formatPrice } from "@/ui/gift";
+import { Icon } from "@/ui/icons";
+import { Sheet } from "@/ui/Sheet";
+import { ItemForm } from "./ItemForm";
+
+type Content =
+  { kind: "add" } | { kind: "edit"; item: EditorItem } | { kind: "remove"; item: EditorItem };
+/** One showing of the sheet. A new showing gets a new id, even for the same item. */
+type Open = Content & { id: number };
+
+/** The owner's wishes as plain cards (never wrapped), with add, edit and remove-with-confirm. */
+export function MyListEditor({ items }: { items: EditorItem[] }) {
+  const [open, setOpen] = useState<Open | null>(null);
+  // The showing on screen now, read by saves and removes that finish after the user moved on.
+  const showing = useRef<number | null>(null);
+  const shown = useRef(0);
+  const opener = useRef<HTMLElement | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const sheetTitle = useId();
+
+  function show(next: Content) {
+    opener.current = document.activeElement as HTMLElement | null;
+    const id = ++shown.current;
+    showing.current = id;
+    setOpen({ ...next, id });
+  }
+
+  /** Closes showing `id` only if it is still the one on screen; a later sheet stays open. */
+  function close(id: number) {
+    if (showing.current !== id) return;
+    showing.current = null;
+    setOpen(null);
+    // Back to the button that opened the sheet; after a remove that card is gone, so Add.
+    const back = opener.current?.isConnected ? opener.current : addButton.current;
+    requestAnimationFrame(() => back?.focus());
+  }
+
+  const count = items.length === 1 ? "1 wish." : `${items.length} wishes.`;
+  return (
+    <>
+      <section className="mt-2 mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div>
+          <h1>My list</h1>
+          <p className="mt-1 max-w-[46ch] text-lead text-ink-2">
+            {items.length > 0 && `${count} `}Whatever your family picks stays a surprise, even from
+            you.
+          </p>
+        </div>
+        {items.length > 0 && (
+          <button
+            ref={addButton}
+            type="button"
+            className={cx(buttonClasses("primary"), "w-full sm:w-auto")}
+            onClick={() => show({ kind: "add" })}
+          >
+            <Icon name="plus" />
+            <span>Add a wish</span>
+          </button>
+        )}
+      </section>
+
+      {items.length === 0 ? (
+        <EmptyState
+          title="Nothing on your list yet"
+          cloth="lattice"
+          action={
+            <button
+              ref={addButton}
+              type="button"
+              className={buttonClasses("primary")}
+              onClick={() => show({ kind: "add" })}
+            >
+              <Icon name="plus" />
+              <span>Add your first wish</span>
+            </button>
+          }
+        >
+          Paste a link to something you&apos;d love. Your family will see it wrapped up.
+        </EmptyState>
+      ) : (
+        <ul
+          aria-label="My wishes"
+          className="grid gap-3 laptop:grid-cols-2 laptop:gap-x-[22px] laptop:gap-y-[18px]"
+        >
+          {items.map((item) => (
+            <li key={item.id}>
+              <WishCard
+                item={item}
+                onEdit={() => show({ kind: "edit", item })}
+                onRemove={() => show({ kind: "remove", item })}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Sheet open={open !== null} onClose={() => open && close(open.id)} labelledBy={sheetTitle}>
+        {open?.kind === "remove" ? (
+          <RemoveConfirm
+            key={open.id}
+            item={open.item}
+            titleId={sheetTitle}
+            onDone={() => close(open.id)}
+          />
+        ) : open ? (
+          <ItemForm
+            key={open.id}
+            item={open.kind === "edit" ? open.item : null}
+            titleId={sheetTitle}
+            onDone={() => close(open.id)}
+          />
+        ) : null}
+      </Sheet>
+    </>
+  );
+}
+
+/** "rei.com" from "https://www.rei.com/product/1". */
+function storeOf(url: string): string {
+  return new URL(url).hostname.replace(/^www\./, "");
+}
+
+function WishCard({
+  item,
+  onEdit,
+  onRemove,
+}: {
+  item: EditorItem;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <Card cloth={clothFor(item.id)} className="h-full">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto]">
+        <div className="pt-3.5 pr-2 pb-1 pl-4">
+          <h2 className="text-lead leading-[1.3] font-bold break-words">{item.title}</h2>
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-aside text-ink-2 underline-offset-2"
+          >
+            {storeOf(item.url)}
+          </a>
+          {item.note && (
+            <p className="mt-1 text-label break-words text-ink-2 italic">{item.note}</p>
+          )}
+        </div>
+        {item.priceCents !== null && (
+          <p className="pt-3.5 pr-4 pl-2 font-display text-section">
+            {formatPrice(item.priceCents)}
+          </p>
+        )}
+      </div>
+      <div className="flex gap-1 px-2 pb-1.5">
+        <Button variant="ghost" size="sm" onClick={onEdit} aria-label={`Edit ${item.title}`}>
+          <Icon name="edit" />
+          <span>Edit</span>
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onRemove} aria-label={`Remove ${item.title}`}>
+          <Icon name="trash" />
+          <span>Remove</span>
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function RemoveConfirm({
+  item,
+  titleId,
+  onDone,
+}: {
+  item: EditorItem;
+  titleId: string;
+  onDone: () => void;
+}) {
+  return (
+    <form
+      action={async (formData) => {
+        await removeItem(formData);
+        onDone();
+      }}
+      className="grid gap-4 px-6 pt-6 pb-7"
+    >
+      <input type="hidden" name="itemId" value={item.id} />
+      <h2 id={titleId} className="font-display text-[28px] leading-[1.1]">
+        Remove this wish?
+      </h2>
+      <p className="text-ink-2">
+        <b className="text-ink">{item.title}</b> comes off your list for everyone.
+      </p>
+      <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+        <Button variant="ghost" onClick={onDone} data-autofocus>
+          Keep it
+        </Button>
+        <SubmitButton>
+          <Icon name="trash" />
+          <span>Remove</span>
+        </SubmitButton>
+      </div>
+    </form>
+  );
+}
+
+function SubmitButton({ children }: { children: ReactNode }) {
+  const { pending } = useFormStatus();
+  return (
+    <button type="submit" disabled={pending} className={buttonClasses("primary")}>
+      {children}
+    </button>
+  );
+}
