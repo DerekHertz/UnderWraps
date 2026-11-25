@@ -1,4 +1,4 @@
-import path from "node:path";
+import { mkdirSync, realpathSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -27,22 +27,42 @@ function sharedRegistry(): SharedRegistry {
 }
 
 /**
+ * The directory's identity as the filesystem sees it: created if missing, then resolved through
+ * the OS, so `MixedCase` and `mixedcase` on a case-insensitive disk (Windows, macOS) and symlinks
+ * all name one registry entry. `path.resolve` alone keeps the caller's spelling.
+ */
+function canonicalDir(dataDir: string): string {
+  mkdirSync(dataDir, { recursive: true });
+  return realpathSync.native(dataDir);
+}
+
+/**
  * The process-wide PGlite for `dataDir` (one shared in-memory database when undefined), opened on
  * first use. Under `next dev` route handlers, pages and hot reloads each evaluate their own copy of
  * this module, so a module-level variable gives each its own database; the registry lives on
  * globalThis, which they all share. Two PGlite instances on one directory don't see each other's
- * writes and can corrupt it, so this is the only way the app opens one.
+ * writes and can corrupt it, so this is the only way the app opens one. Closing the client drops
+ * it from the registry, so a later call opens a live one.
  */
-export function openSharedPglite(dataDir?: string): Promise<PgliteDb> {
+export async function openSharedPglite(dataDir?: string): Promise<PgliteDb> {
   const registry = sharedRegistry();
-  const key = dataDir ? path.resolve(dataDir) : ":memory:";
+  const key = dataDir ? canonicalDir(dataDir) : ":memory:";
   let db = registry.get(key);
   if (!db) {
-    db = openPglite(dataDir).catch((error: unknown) => {
-      registry.delete(key);
-      throw error;
+    const entry: Promise<PgliteDb> = openPglite(dataDir ? key : undefined).then((opened) => {
+      const client = opened.$client;
+      const close = client.close.bind(client);
+      client.close = () => {
+        if (registry.get(key) === entry) registry.delete(key);
+        return close();
+      };
+      return opened;
     });
-    registry.set(key, db);
+    entry.catch(() => {
+      if (registry.get(key) === entry) registry.delete(key);
+    });
+    registry.set(key, entry);
+    db = entry;
   }
   return db;
 }

@@ -114,4 +114,27 @@ test.describe("one database per process (next dev, AUTH_TEST_MODE=1)", () => {
     expect(response.status()).toBe(200);
     expect(await response.json()).toMatchObject({ user: { email, name: "Aunt June" } });
   });
+
+  // The reverse direction: a route handler (the Auth.js callback) writes the session, and a page
+  // rendered afterwards, with the same cookie, has to read it.
+  test("a page shows the user a route handler signed in", async ({ page }, testInfo) => {
+    const email = `route-${testInfo.project.name}-${Date.now()}@example.test`;
+
+    // Warm the pages' database first, as any page render would.
+    await page.goto("/sign-in");
+    await expect(page.getByRole("form", { name: "Test sign-in" })).toBeVisible();
+
+    const csrf = await page.request.get("/api/auth/csrf");
+    const { csrfToken } = (await csrf.json()) as { csrfToken: string };
+    const callback = await page.request.post("/api/auth/callback/test-credentials", {
+      form: { csrfToken, email, name: "Route Writer", callbackUrl: "/" },
+    });
+    expect(callback.ok()).toBe(true);
+
+    const session = await page.request.get("/api/auth/session");
+    expect(await session.json()).toMatchObject({ user: { email, name: "Route Writer" } });
+
+    await page.goto("/");
+    await expect(page.getByRole("img", { name: "Signed in as Route Writer" })).toBeVisible();
+  });
 });
