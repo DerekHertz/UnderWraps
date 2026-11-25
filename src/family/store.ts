@@ -123,12 +123,14 @@ async function addAdult(tx: Tx, familyId: FamilyId, user: FamilyUser): Promise<M
 /**
  * Creates the family with the user as its first member, their empty list and the family's invite
  * link, all or nothing. A user who already has a family gets that one back instead of a second
- * family, so a double-submitted form creates exactly one.
+ * family, so a double-submitted form creates exactly one. `id` is for the demo seed only, which
+ * gives its family a reserved id; the app always lets the database pick a random one.
  */
 export function createFamilyWithOwner(
   db: Db,
   user: FamilyUser,
   name: string,
+  id?: FamilyId,
 ): Promise<{ family: FamilySummary; created: boolean }> {
   return db.transaction(async (tx) => {
     await lockUser(tx, user.id);
@@ -136,7 +138,7 @@ export function createFamilyWithOwner(
     if (existing) return { family: existing, created: false };
     const [family] = await tx
       .insert(families)
-      .values({ name })
+      .values({ id, name })
       .returning({ id: families.id, name: families.name });
     const ownerId = await addAdult(tx, family.id, user);
     await tx.insert(invites).values({ familyId: family.id, createdByMemberId: ownerId });

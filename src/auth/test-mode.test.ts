@@ -1,10 +1,31 @@
 import { eq } from "drizzle-orm";
-import type { Adapter } from "next-auth/adapters";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
-import { accounts, users } from "@/db/schema";
+import { accounts, sessions, users } from "@/db/schema";
 import { DEMO_ADULTS } from "@/seed/data";
-import { isTestAuthEnabled, isTestEmail, testAuthConfig } from "./test-mode";
+import {
+  LinkedAccountError,
+  TEST_PROVIDER_ID,
+  isTestAuthEnabled,
+  isTestEmail,
+  testAuthConfig,
+} from "./test-mode";
+
+/** Case and whitespace variants of allowed addresses: each must be refused as submitted. */
+const VARIANTS = [
+  "Opal.Marigold@example.com",
+  "OPAL.MARIGOLD@EXAMPLE.COM",
+  " opal.marigold@example.com",
+  "opal.marigold@example.com ",
+  "\topal.marigold@example.com",
+  "opal.marigold@example.com\n",
+  "Ruth@example.test",
+  "ruth@EXAMPLE.TEST",
+  " ruth@example.test",
+  "ruth@example.test ",
+  "ruth@example.test\n",
+  "ru th@example.test",
+];
 
 describe("isTestEmail", () => {
   it("accepts e2e users and the demo seed's six adults", () => {
@@ -26,6 +47,7 @@ describe("isTestEmail", () => {
       "opal.marigold@sub.example.com",
       "@example.test",
       "",
+      ...VARIANTS,
     ]) {
       expect(isTestEmail(email), email).toBe(false);
     }
@@ -60,7 +82,7 @@ describe("test sign-in", () => {
 
   /** The Credentials provider's own authorize(), as Auth.js calls it with the form's fields. */
   function signIn(fields: Record<string, string>) {
-    const [provider] = testAuthConfig(db, {} as Adapter, 60).providers as unknown as [
+    const [provider] = testAuthConfig(db, 60).providers as unknown as [
       { options: { authorize(input: Record<string, string>): Promise<{ id: string } | null> } },
     ];
     return provider.options.authorize(fields);
@@ -87,6 +109,40 @@ describe("test sign-in", () => {
     expect(await signIn({ email, name: "Impostor" })).toBeNull();
     const [after] = await db.select().from(users).where(eq(users.id, linked.id));
     expect(after.name).toBe("Real Person");
+  });
+
+  /** The jwt callback as Auth.js calls it right after a test sign-in: it opens the session. */
+  function issueSession(user: { id: string }) {
+    const { jwt } = testAuthConfig(db, 60).callbacks!;
+    const params = { token: {}, user, account: { provider: TEST_PROVIDER_ID } };
+    return jwt!(params as unknown as Parameters<NonNullable<typeof jwt>>[0]);
+  }
+
+  it("opens a database session for a test user", async () => {
+    const user = (await signIn({ email: "ruth@example.test", name: "Ruth" }))!;
+    const token = await issueSession(user);
+    const rows = await db.select().from(sessions);
+    expect(rows).toEqual([expect.objectContaining({ userId: user.id })]);
+    expect(token).toMatchObject({ sessionToken: rows[0].sessionToken });
+  });
+
+  it("issues no session when an account is linked after sign-in but before the session", async () => {
+    const user = (await signIn({ email: DEMO_ADULTS[0].email, name: "Opal" }))!;
+    // A Google sign-in links this address between authorize() and the jwt callback.
+    await db.insert(accounts).values({
+      userId: user.id,
+      type: "oidc",
+      provider: "google",
+      providerAccountId: "1234567890",
+    });
+
+    await expect(issueSession(user)).rejects.toThrow(LinkedAccountError);
+    expect(await db.select().from(sessions)).toEqual([]);
+  });
+
+  it("refuses case and whitespace variants of allowed addresses, writing nothing", async () => {
+    for (const email of VARIANTS) expect(await signIn({ email }), JSON.stringify(email)).toBeNull();
+    expect(await db.select().from(users)).toEqual([]);
   });
 
   it("refuses an address outside the allowlist without writing anything", async () => {

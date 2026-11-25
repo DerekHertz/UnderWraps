@@ -56,15 +56,15 @@ M1 limits: one family per signed-in user, one manager per kid. The Later list is
 
 ## Stack
 
-| Layer      | Choice                                                                                                                             |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| App        | Next.js 16 (App Router, Cache Components), React 19, TypeScript in strict mode                                                     |
-| Styling    | Tailwind CSS 4 over a token file (`src/ui/theme.css`); Tailwind's default palette is cleared                                       |
-| Data       | Postgres through Drizzle ORM: Neon whenever `DATABASE_URL` is set (production requires it), [PGlite](https://pglite.dev) otherwise |
-| Auth       | Auth.js v5 (`next-auth`), Google provider, database sessions                                                                       |
-| Validation | zod 4 for form fields, route ids and the environment; explicit checks for a few inputs (`safeCallbackPath`, `isTestEmail`)         |
-| Tests      | Vitest, Testing Library, Playwright (Chromium), axe-core                                                                           |
-| Tooling    | pnpm, ESLint, Prettier, GitHub Actions                                                                                             |
+| Layer      | Choice                                                                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App        | Next.js 16 (App Router, Cache Components), React 19, TypeScript in strict mode                                                                     |
+| Styling    | Tailwind CSS 4 over a token file (`src/ui/theme.css`); Tailwind's default palette is cleared                                                       |
+| Data       | Postgres through Drizzle ORM: Neon whenever `DATABASE_URL` is set (a Vercel production deploy requires it), [PGlite](https://pglite.dev) otherwise |
+| Auth       | Auth.js v5 (`next-auth`), Google provider, database sessions                                                                                       |
+| Validation | zod 4 for form fields, route ids and the environment; explicit checks for a few inputs (`safeCallbackPath`, `isTestEmail`)                         |
+| Tests      | Vitest, Testing Library, Playwright (Chromium), axe-core                                                                                           |
+| Tooling    | pnpm, ESLint, Prettier, GitHub Actions                                                                                                             |
 
 ## Architecture
 
@@ -110,9 +110,9 @@ erDiagram
 
 ### Request flow
 
-The proxy runs first. With no session cookie it sends you to `/sign-in`. On `/members/[memberId]` it also calls `memberPage`, which reads the session and your membership from the database and can redirect you to `/sign-in` or `/my-list`, or answer 404, before the page starts rendering.
+The proxy runs first. With no session cookie on a protected path it sends you to `/sign-in`. On `/members/[memberId]` it also calls `memberPage`, which answers 404 for a malformed member id before it reads the session, then reads the session and your membership from the database and can redirect you to `/sign-in` or `/my-list`, or answer 404, before the page starts rendering.
 
-Claims reach a browser only through `getListView` (`src/lists/listView.ts`), which `/my-list` and `/members/[memberId]` use. It reads claims only through `claimsVisibleTo`, then `redactForViewer` builds the one object the page renders, as HTML, an RSC payload or the re-render after a server action. The managed-kid editor (`/members/[memberId]/edit`) is the one list page that skips it: it reads wishes through `itemsOnList` (`src/items/store.ts`), which selects only wish fields (`id`, `title`, `url`, `priceCents`, `note`) and no claims. Its viewer is the kid's manager, who may see claims on the kid's list anyway.
+Claims rendered on family wishlist pages come only through `getListView` (`src/lists/listView.ts`), which `/my-list` and `/members/[memberId]` use. It reads claims only through `claimsVisibleTo`, then `redactForViewer` builds the one object the page renders, as HTML, an RSC payload or the re-render after a server action. The managed-kid editor (`/members/[memberId]/edit`) is the one list page that skips it: it reads wishes through `itemsOnList` (`src/items/store.ts`), which selects only wish fields (`id`, `title`, `url`, `priceCents`, `note`) and no claims. Its viewer is the kid's manager, who may see claims on the kid's list anyway.
 
 ```mermaid
 sequenceDiagram
@@ -123,30 +123,24 @@ sequenceDiagram
     participant D as Postgres
 
     B->>X: request
-    alt no session cookie (and not a public path)
+    alt no session cookie, on a protected path
         X-->>B: redirect to /sign-in
-    else /members/[memberId]
-        X->>D: memberPage: session, then membership
-        alt session not found
-            X-->>B: redirect to /sign-in
-        else your own member id
-            X-->>B: redirect to /my-list
-        else not in your family, or not an id
-            X-->>B: 404
-        else someone in your family
-            X->>P: continue
-        end
-    else any other path
+    else /members/[memberId], refused by memberPage
+        X->>D: memberPage: id shape, then session, then membership
+        X-->>B: 404 (malformed id, or not in your family)<br/>or redirect to /sign-in (no session row)<br/>or redirect to /my-list (your own id)
+    else /members/[memberId]/edit, the kid editor
         X->>P: continue
+        P->>D: itemsOnList: wish fields only, no claims
+    else /my-list, or /members/[memberId] allowed by memberPage
+        X->>P: continue
+        P->>D: session cookie to viewer
+        P->>L: getListView(db, viewer, memberId)
+        L->>D: the list's wishes
+        L->>D: claimsVisibleTo(viewer, owner)
+        Note over L: redactForViewer(list, viewer) runs here, on the server,<br/>before anything is rendered or serialized
+        L-->>P: OwnerListView (no claim key) or ViewerListView
+        P-->>B: HTML or RSC payload built from that object only
     end
-    P->>D: session cookie to viewer
-    Note over P: /members/[memberId]/edit reads itemsOnList instead:<br/>wish fields only, no claims
-    P->>L: getListView(db, viewer, memberId)
-    L->>D: the list's wishes
-    L->>D: claimsVisibleTo(viewer, owner)
-    Note over L: redactForViewer(list, viewer) runs here, on the server,<br/>before anything is rendered or serialized
-    L-->>P: OwnerListView (no claim key) or ViewerListView
-    P-->>B: HTML or RSC payload built from that object only
 ```
 
 ## Claim redaction design
@@ -155,9 +149,11 @@ sequenceDiagram
 
 The list's owner is a legitimate user with a browser. They can open developer tools and read the page's HTML, the RSC payload that Next.js streams on navigation, and the response of every server action. The goal: nothing in any of those tells the owner whether a wish of theirs is claimed, or by whom. It covers a curious owner, not a compromised server or database.
 
+The guarantee is about claims rendered on family wishlist pages (`/my-list` and `/members/[memberId]`). Two other responses carry claim facts. Claim actions return outcomes such as `already_claimed` to the person acting; an owner acting on their own wish always gets `own_item`. The test-only `/test/my-claims` page (dev test mode only, 404 in production) shows the signed-in claimer their own claim ids, for `e2e/claim-redaction.spec.ts`.
+
 ### Why the server does it
 
-Hiding a claim in the UI (a CSS class, a conditional in a client component) still ships the claim to the browser. The RSC payload serializes the props that reach client components, so a hidden value is still readable. The only safe place to remove a claim is before the data is built into a response. Here that is one function, `redactForViewer` (`src/claims/redaction.ts`), and every claim a page renders has passed through it. The kid editor renders a list without it, but loads no claims (see [Request flow](#request-flow)).
+Hiding a claim in the UI (a CSS class, a conditional in a client component) still ships the claim to the browser. The RSC payload serializes the props that reach client components, so a hidden value is still readable. The only safe place to remove a claim is before the data is built into a response. Here that is one function, `redactForViewer` (`src/claims/redaction.ts`), and every claim a family wishlist page renders has passed through it. The kid editor renders a list without it, but loads no claims (see [Request flow](#request-flow)).
 
 ### How it works
 
@@ -227,11 +223,12 @@ Stop `pnpm dev` before you run `pnpm db:seed` again. Two processes on one PGlite
 
 - It goes through the app's own store functions and zod schemas (`kidNameInput`, `itemInput`) and the real migrations, so the database rules apply to it. Wishes are written in order, so `items.seq` matches the file.
 - It is idempotent. A second run changes nothing, and a run after a partial failure adds only what is missing. It never overwrites a row, so a seed adult who signed in first keeps their own name.
-- It refuses, before writing anything, when a seed adult's email already belongs to a family other than the demo family.
+- The demo family is the row with the reserved id `DEMO_FAMILY_ID` (`src/seed/data.ts`); families the app creates get random ids. The seed creates or resumes exactly that row, so a run that stopped partway picks up where it left off. It never recognizes the demo family by name or members: a family someone named Marigold is just another family.
+- It refuses, before writing anything, when a seed adult's email already belongs to any other family.
 - It refuses to run when `NODE_ENV=production` unless `SEED_DEMO=1` is set.
 - It targets Neon when `DATABASE_URL` is set, and otherwise PGlite at `PGLITE_DATA_DIR` (default `./.pglite`, the same default as `pnpm db:migrate`).
 
-The test sign-in form accepts any `@example.test` address (the e2e users) and the six seed adults' `@example.com` addresses, and refuses any user with a linked Google account. It exists only when `AUTH_TEST_MODE=1` and this is neither a production build nor `NODE_ENV=production`.
+The test sign-in form accepts exactly a lowercase `@example.test` address (the e2e users) or one of the six seed adults' `@example.com` addresses, as typed: case and whitespace variants are refused. It issues a session only if the user has no linked account (no `accounts` row) when the session is created. It exists only when `AUTH_TEST_MODE=1` and this is neither a production build nor `NODE_ENV=production`.
 
 ## Developer notes
 
@@ -285,7 +282,7 @@ Auth.js v5 (`next-auth`) with Google sign-in and database sessions (a `sessions`
 - Ask "who is signed in" only through `getCurrentUser()` and "who am I in this family" only through `getCurrentMember(familyId)` (`src/auth/current.ts`, server-only). Both read the session at request time and return `null` when signed out or not a member. Nothing takes a user id from the client.
 - `src/proxy.ts` sends visitors with no session cookie to `/sign-in` (except `/sign-in`, `/join/*`, `/dev/*`, `/api/auth/*` and static files). That check is optimistic and reads no database, so pages still call `getCurrentUser()`. On `/members/[memberId]` the proxy also calls `memberPage` (`src/lists/queries.ts`), which reads the session and membership from the database and redirects to `/sign-in` or `/my-list`, or answers 404, before rendering starts. With Cache Components the page would otherwise send its prerendered shell, and a 200, first.
 - Env: `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (see `.env.example`). Google redirect URI: `<origin>/api/auth/callback/google`.
-- Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in, without Google, any `@example.test` address or one of the six demo-seed adults (`<name>.marigold@example.com`). It refuses a user who has a linked account (any `accounts` row), so it can't sign in as someone who used Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested), and a production build or `next start` with `AUTH_TEST_MODE` set refuses to start (`src/env.ts`). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
+- Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in, without Google, a lowercase `@example.test` address or one of the six demo-seed adults (`<name>.marigold@example.com`). The address must match exactly, as submitted: no trimming or lowercasing, so case and whitespace variants are refused. It issues a session only if the user has zero `accounts` rows at session creation (`createTestSession` locks the user row, then checks, then inserts the session, in one transaction), so it can't sign in as someone who used Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested), and a production build or `next start` with `AUTH_TEST_MODE` set refuses to start (`src/env.ts`). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
 
 ### Environment and deploy
 
@@ -319,9 +316,9 @@ Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setu
 
 ### Claims
 
-`src/claims/`: "I'll get this". Everyone in a family sees who is getting each wish, except the wish's owner, whose browser never receives anything about claims: not in the HTML, the RSC payload or an action response.
+`src/claims/`: "I'll get this". Everyone in a family sees who is getting each wish, except the wish's owner: no family wishlist page sends the owner anything about claims on their wishes, not in the HTML, the RSC payload or an action response. Claim actions return outcomes such as `already_claimed` to the person acting, and the test-only `/test/my-claims` page (dev test mode only, 404 in production) shows the signed-in claimer their own claim ids.
 
-- Every claim a page renders comes through `getListView` (`src/lists/listView.ts`), which `/my-list` and `/members/[memberId]` use. It reads claims only through `claimsVisibleTo` (its one caller) and passes the list to `redactForViewer` (`src/claims/redaction.ts`), the one redaction step. The kid editor reads wishes through `itemsOnList`, which selects no claim fields; its viewer is the kid's manager, who may see those claims anyway. The owner gets an `OwnerListView`, whose type has no claim field and whose items carry no claim key at all; anyone else gets a `ViewerListView` with `claim: { byMe, claimerName } | null` per wish. A kid never signs in, so the adults who manage a kid see claims on the kid's list like everyone else.
+- Every claim a family wishlist page renders comes through `getListView` (`src/lists/listView.ts`), which `/my-list` and `/members/[memberId]` use. It reads claims only through `claimsVisibleTo` (its one caller) and passes the list to `redactForViewer` (`src/claims/redaction.ts`), the one redaction step. The kid editor reads wishes through `itemsOnList`, which selects no claim fields; its viewer is the kid's manager, who may see those claims anyway. The owner gets an `OwnerListView`, whose type has no claim field and whose items carry no claim key at all; anyone else gets a `ViewerListView` with `claim: { byMe, claimerName } | null` per wish. A kid never signs in, so the adults who manage a kid see claims on the kid's list like everyone else.
 - `claimItem` / `unclaimItem` (`actions.ts`, rules in `store.ts`) take the actor from the session. You can't claim your own wish; a manager may claim their kid's (parents buy for their kids); only the claimer can unclaim. Results are `{ ok: true }` or `{ ok: false, reason }` and never name a claimer; an owner always gets `own_item` for their own wish, whether or not it is claimed.
 - The `claims_item_unique` constraint decides races: the insert does nothing on conflict, so of any number of concurrent claims exactly one lands and the rest get `already_claimed` (`src/claims/claims.postgres.test.ts` runs it on a real server).
 - No list read is cached (`"use cache"`): list pages read the session, so they render per request inside Suspense and only the claim-free shell is prerendered. `e2e/claim-redaction.spec.ts` records every HTML, RSC and action response the owner receives and checks none carries the claim.

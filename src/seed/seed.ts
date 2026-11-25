@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { AdultMember } from "@/auth/current";
 import type { FamilyId, MemberId } from "@/db/ids";
@@ -17,6 +17,7 @@ import { kidNameInput } from "@/kids/input";
 import {
   DEMO_ADULTS,
   DEMO_CLAIMS,
+  DEMO_FAMILY_ID,
   DEMO_FAMILY_NAME,
   DEMO_KIDS,
   demoProductUrl,
@@ -27,8 +28,10 @@ import {
 // `pnpm db:seed`: the fictional Marigold family (./data.ts) built through the same store functions
 // the app calls (family, kids, items, claims), so every database invariant and every zod rule
 // applies to the demo data exactly as it does to a real family's. Re-running adds only what is
-// missing; it never duplicates a row and never overwrites one. It refuses, before writing anything,
-// if a demo address already belongs to a family that isn't the demo family.
+// missing; it never duplicates a row and never overwrites one. The demo family is the one with the
+// reserved DEMO_FAMILY_ID, never one recognized by its name or members (anyone can create a family
+// called Marigold). The seed refuses, before writing anything, if a demo address already belongs to
+// any other family.
 
 export type SeedEnv = { NODE_ENV?: string; SEED_DEMO?: string };
 
@@ -101,7 +104,7 @@ export async function seedDemoFamily(db: Db): Promise<SeedSummary> {
   // same single membership for each adult.
   const { family, created } = demo
     ? { family: demo, created: false }
-    : await createFamilyWithOwner(db, account(DEMO_ADULTS[0]), DEMO_FAMILY_NAME);
+    : await createFamilyWithOwner(db, account(DEMO_ADULTS[0]), DEMO_FAMILY_NAME, DEMO_FAMILY_ID);
   const token = await activeInviteToken(db, family.id);
   if (!token) throw new Error("The demo family has no working invite link; reset it in Settings.");
   for (const adult of DEMO_ADULTS) {
@@ -174,33 +177,24 @@ export async function seedDemoFamily(db: Db): Promise<SeedSummary> {
 }
 
 /**
- * The demo family, if an earlier run made it, or null if no demo adult has a family yet. Throws
- * SeedConflictError when a demo adult belongs to any other family: one with another name, one
- * with an adult who isn't in the demo, or a second "demo" family. Reads only.
+ * The demo family (the row with DEMO_FAMILY_ID), or null before the first run. Throws
+ * SeedConflictError when any demo adult belongs to another family. Reads only.
  */
 async function demoFamilyIn(db: Db): Promise<FamilySummary | null> {
-  const emails = new Set(DEMO_ADULTS.map((a) => a.email));
-  const memberships = await db
-    .select({ email: users.email, id: families.id, name: families.name })
+  const emails = DEMO_ADULTS.map((a) => a.email);
+  const [other] = await db
+    .select({ email: users.email, name: families.name })
     .from(users)
     .innerJoin(members, eq(members.userId, users.id))
     .innerJoin(families, eq(families.id, members.familyId))
-    .where(inArray(users.email, [...emails]));
-  // One row per family (any demo adult's address names it in an error).
-  const found = [...new Map(memberships.map((m) => [m.id, m])).values()];
-  for (const m of found) {
-    const adults = await db
-      .select({ email: users.email })
-      .from(members)
-      .innerJoin(users, eq(users.id, members.userId))
-      .where(eq(members.familyId, m.id));
-    const onlyDemoAdults = adults.every((a) => a.email !== null && emails.has(a.email));
-    if (m.name !== DEMO_FAMILY_NAME || !onlyDemoAdults)
-      throw new SeedConflictError(m.email!, m.name);
-  }
-  // Two families that each pass for the demo: joining either would split the demo adults.
-  if (found.length > 1) throw new SeedConflictError(found[1].email!, found[1].name);
-  return found[0] ? { id: found[0].id, name: found[0].name } : null;
+    .where(and(inArray(users.email, emails), ne(families.id, DEMO_FAMILY_ID)))
+    .limit(1);
+  if (other) throw new SeedConflictError(other.email!, other.name);
+  const [demo] = await db
+    .select({ id: families.id, name: families.name })
+    .from(families)
+    .where(eq(families.id, DEMO_FAMILY_ID));
+  return demo ?? null;
 }
 
 /** A wish through the app's own `itemInput`, as the form would submit it. */

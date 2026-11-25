@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
 import { families, items, kidManagers, lists, members, users, invites } from "@/db/schema";
 import { getListView } from "@/lists/listView";
-import { DEMO_ADULTS, DEMO_CLAIMS, DEMO_KIDS, DEMO_FAMILY_NAME } from "./data";
+import { DEMO_ADULTS, DEMO_CLAIMS, DEMO_FAMILY_ID, DEMO_KIDS, DEMO_FAMILY_NAME } from "./data";
 import { createFamilyWithOwner } from "@/family/store";
 import { SeedConflictError, SeedRefusedError, runSeed, seedDemoFamily } from "./seed";
 
@@ -88,6 +88,36 @@ describe("demo seed", () => {
     await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
     await expect(seedDemoFamily(db)).rejects.toThrow(/opal\.marigold@example\.com.*"Sandbox"/);
     expect(await snapshot()).toEqual(before);
+  });
+
+  it("refuses a user-made family named Marigold, and writes nothing", async () => {
+    // Exactly what an interrupted first run would leave behind, except that a person made it: same
+    // name, Opal its only member. Only the reserved id says which one the seed made.
+    const [opal] = await db
+      .insert(users)
+      .values({ name: "Opal", email: DEMO_ADULTS[0].email })
+      .returning();
+    await createFamilyWithOwner(db, opal, DEMO_FAMILY_NAME);
+    const before = await snapshot();
+
+    await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
+    await expect(seedDemoFamily(db)).rejects.toThrow(/opal\.marigold@example\.com.*"Marigold"/);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("resumes a run that stopped right after creating the family", async () => {
+    const [opal] = await db
+      .insert(users)
+      .values({ name: "Opal Marigold", email: DEMO_ADULTS[0].email })
+      .returning();
+    await createFamilyWithOwner(db, opal, DEMO_FAMILY_NAME, DEMO_FAMILY_ID);
+
+    const resumed = await seedDemoFamily(db);
+    expect(resumed).toMatchObject({ familyId: DEMO_FAMILY_ID, familyCreated: false });
+    const after = await snapshot();
+    expect(after.families).toEqual([{ id: DEMO_FAMILY_ID }]);
+    expect(after.members).toHaveLength(9);
+    expect(after.claims).toHaveLength(DEMO_CLAIMS.length);
   });
 
   it("refuses when any seed adult, not just the first, is in another family", async () => {

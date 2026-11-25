@@ -3,7 +3,15 @@
 // product link is an example.com placeholder. Wishes are written the way the editor's form
 // delivers them (raw strings), so seeding runs them through the same `itemInput` the app does.
 
+import type { FamilyId } from "@/db/ids";
+
 export const DEMO_FAMILY_NAME = "Marigold";
+/**
+ * The demo family's id, reserved for the seed. The app's families get random v4 ids
+ * (`gen_random_uuid()`), which never come out this all-zero shape, so a family with this id is the
+ * one an earlier seed run made, and no other family is, whatever its name or members.
+ */
+export const DEMO_FAMILY_ID = "00000000-0000-4000-8000-000000000001" as FamilyId;
 export const DEMO_EMAIL_DOMAIN = "example.com";
 
 export type DemoWish = { title: string; slug: string; price: string; note?: string };
