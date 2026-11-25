@@ -1,7 +1,7 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
-import { getCurrentMember, getCurrentUser } from "@/auth/current";
+import { getCurrentMember, getCurrentUser, memberOfUser } from "@/auth/current";
 import { SIGN_IN_PATH } from "@/auth/paths";
 import { getDb } from "@/db";
 import type { MemberId } from "@/db/ids";
@@ -54,7 +54,7 @@ export async function memberPage(rawMemberId: string): Promise<MemberPage> {
   if (!user) return { to: "sign-in" };
   const db = await getDb();
   const family = await familyOfUser(db, user.id);
-  const viewer = family && (await getCurrentMember(family.id));
+  const viewer = family && (await memberOfUser(family.id, user.id));
   if (!viewer) return { to: "not-found" };
   if (memberId.data === viewer.id) return { to: "my-list" };
   if (!(await isFamilyMember(db, viewer.familyId, memberId.data))) return { to: "not-found" };

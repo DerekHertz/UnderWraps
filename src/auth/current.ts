@@ -40,11 +40,21 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
  */
 export const getCurrentMember = cache(async (familyId: FamilyId): Promise<CurrentMember | null> => {
   const user = await getCurrentUser();
-  if (!user) return null;
+  return user && memberOfUser(familyId, user.id);
+});
+
+/**
+ * getCurrentMember() for a user the caller already read from the session. React's cache() does
+ * not dedupe inside Proxy, so Proxy passes its user here instead of reading the session twice.
+ */
+export async function memberOfUser(
+  familyId: FamilyId,
+  userId: CurrentUser["id"],
+): Promise<CurrentMember | null> {
   const db = await getDb();
   const [member] = await db
     .select()
     .from(members)
-    .where(and(eq(members.familyId, familyId), eq(members.userId, user.id)));
+    .where(and(eq(members.familyId, familyId), eq(members.userId, userId)));
   return member ?? null;
-});
+}

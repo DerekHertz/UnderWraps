@@ -45,6 +45,10 @@ async function memberPageResponse(request: NextRequest, rawMemberId: string) {
 }
 
 export const config = {
-  // Everything except build output, image optimization and files with an extension (public/).
-  matcher: ["/((?!_next/static|_next/image|.*\\.[A-Za-z0-9]+$).*)"],
+  matcher: [
+    // Everything except build output, image optimization and files with an extension (public/).
+    "/((?!_next/static|_next/image|.*\\.[A-Za-z0-9]+$).*)",
+    // Member pages too when the id looks like a file name: the route still answers those.
+    "/members/:memberId",
+  ],
 };
