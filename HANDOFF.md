@@ -1,8 +1,8 @@
 # Gift App — Coordinator HANDOFF
 
-Snapshot: Tuesday, Nov 24, 2026, 4:59 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
+Snapshot: Tuesday, Nov 24, 2026, 6:38 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
 
-main HEAD: 7651e27, the squash merge of #23. Branch protection on main is off.
+main HEAD: 536a7a9, the squash merge of #26. Branch protection on main is off.
 
 ## Goal
 
@@ -29,16 +29,18 @@ Final direction: A + furoshiki. Present Pile palette (cobalt, butter, tomato on 
 - #21 merged Nov 24 as 0b450e7. Smoke test matches the h1 exactly. Codex APPROVED on 7aa8a12, all four checks green. Closed #19.
 - #22 merged Nov 24. HANDOFF update.
 - #23 merged Nov 24, ~4:58 PM PT as 7651e27, with Derek's explicit OK. Auth.js Google sign-in, database sessions, `getCurrentUser()` / `getCurrentMember(familyId)`, test-only Credentials (AUTH_TEST_MODE=1 and not production), `safeCallbackPath`, placeholder `/join/[token]`. Two Codex fix rounds (test DB isolation, callback validation, no-JS invite callback); APPROVED on 451fb66. Closed #4. Derek still needs to create the Google OAuth client and set `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (never `AUTH_TEST_MODE` in Vercel).
+- #24 merged Nov 24. HANDOFF update.
+- #25 merged Nov 24, ~6:05 PM PT as a795688, with Derek's explicit OK (stores member personal data). Create family, invite link with reset, `/join/[token]` flow, zod on every action, membership checks on every family read. One fix round: join/reset deadlock (reset now locks the family row `FOR NO KEY UPDATE`), proven on real Postgres. Closed #5.
+- #26 merged Nov 24, ~6:35 PM PT as 536a7a9. `/my-list` editor, shared `itemInput` zod schema, http(s)-only normalized URLs, integer `priceCents`, owner-only `canEditList` (src/items/can-edit-list.ts) with a seam for #6. One fix round: a slow save closed a newer sheet and lost its draft. Closed #7.
 
 ## Open work and next tickets
 
 In order:
 
-1. #5 Create family + invite link + join flow. Deps #3, #4. In progress.
-2. Then, inside the 3-Claude cap:
-   - #6 Kid profiles managed by a parent. Deps #3, #4, #5 (can land before #7 with the editor link stubbed).
-   - #7 My list editor (URL validation, price). Deps #3, #4, #5.
-   - #8 Family home + view a member's list. Deps #3, #4, #5; tiles from #10.
+1. #8 Family home + view a member's list. PR #27, in fix round 1 (denied member URLs return 200 instead of 404; uppercase own-UUID skips the /my-list redirect).
+2. #28 Local dev: route handlers and pages open separate PGlite instances, so `/api/auth/session` loses the user locally and local Google sign-in breaks. Filed Nov 24 from the #27 review. In progress.
+3. #6 Kid profiles managed by a parent. In progress, branched from 536a7a9. It extends `canEditList` and reuses the #7 editor. Removing a kid deletes data, so the merge needs Derek's OK.
+4. Then, inside the 3-Claude cap:
    - #9 Claim/unclaim with server-side claim redaction. Deps #3, #4, #6, #8.
    - #11 Verification skill at phone and laptop sizes. Deps #4–#10.
    - #12 Deploy: Vercel + Neon production. needs-derek-ok. Deps #2, #3, #4; final deploy after #9. Derek links Vercel, Neon, and OAuth and enters secrets himself.
@@ -55,7 +57,7 @@ GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board
 ## Process
 
 - Claude implements in T3 Code on Derek's PC: claude-opus-5-5 effort high for features, claude-sonnet-5-5 effort high for chores, claude-haiku-5-5 effort low for watchers.
-- Codex reviews with gpt-6.2-astra, reasoningEffort high. (gpt-6.2-sol crashed ChatGPT sharing.)
+- Codex reviews with gpt-6.2-astra, reasoningEffort high. (gpt-6.2-sol crashed ChatGPT sharing.) Since Nov 24 ~5:50 PM PT (Derek's call), reviews run through the `codex` CLI, not T3 Codex delegates. Use a dedicated worktree `C:\Users\Derek\source\repos\gift-app-review`, detached at the PR head with `pnpm install --frozen-lockfile` done. Run `codex exec -m gpt-6.2-astra -c model_reasoning_effort=high -c features.multi_agent=false --dangerously-bypass-approvals-and-sandbox -o <out.md> - < <brief.md>` in the background. Full access is approved by Derek for that worktree only; the workspace-write sandbox rejected every command on Windows. The brief forbids commits, pushes and GitHub posts. The coordinator posts the final message as the one VERDICT comment.
 - Max 3 parallel Claude threads. Codex threads do not count.
 - Each PR: Claude opens the PR with a proof comment (tests shown failing on a broken variant, then passing). Codex posts exactly one comment starting `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`, with blockers backed by failing runs.
 - Fix rounds go to a fresh thread with the original brief plus all findings. Branch `fix/N-rX` from `origin/<pr-branch>`, push with `git push origin HEAD:<pr-branch>`. Reusing an existing branch name fails in T3.
@@ -69,7 +71,9 @@ GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board
 - Write multi-step PowerShell to .ps1 files and run with -File. Never -EncodedCommand. Bitdefender flagged Codex review scripts that used -EncodedCommand + hidden Start-Process + curl to localhost as Heur.BZC.Boxter (Nov 24, ~1:49 PM PT). Those were build-and-check steps, not malware.
 - After a merge, open PRs may conflict on package.json. Merge main in with a merge commit, no force-push, and regenerate pnpm-lock.yaml (`pnpm install --no-frozen-lockfile`, then confirm `--frozen-lockfile` passes). Do not hand-merge the lockfile.
 - AGENTS.md is the Next.js-generated agent rules file. There is no CLAUDE.md on main.
-- T3 Codex delegates failing with HTTP 400 "Bad Request" on every prompt (even a one-word ping) while `codex exec` works: the shared T3 `codex.exe app-server` (command line has `openai_token_sharing`) went stale. Killing that one process (a PC change, so ask Derek first) fixes it; T3 respawns it on the next Codex task. Seen Nov 24, ~3:58 PM PT. Ping before re-dispatching a review.
+- T3 Codex delegates failing with HTTP 400 "Bad Request" on every prompt (even a one-word ping) while `codex exec` works: the shared T3 `codex.exe app-server` (command line has `openai_token_sharing`) went stale. Killing that one process (a PC change, so ask Derek first) fixes it; T3 respawns it on the next Codex task. Seen Nov 24, ~3:58 PM PT, and again ~5:15 PM PT, about an hour after a restart. That's why reviews moved to the CLI.
+- Stacked PRs: when the base PR squash-merges, merge origin/main into the stacked branch with a merge commit so its diff shows only its own change. Expect add/add conflicts in README.md; keep both sections.
+- Codex's final message can include made-up links (e.g. `#issuecomment-new`). Check links before posting the verdict.
 
 ## Merge policy
 
@@ -95,6 +99,8 @@ Never store API keys or secrets in the repo, and never print them.
 
 Claude Chief of Staff session (Derek) owns these. Grok Bot won't launch #4 or later tickets while it runs.
 
-| Item               | Owner                 | Started            | PR  | State        |
-| ------------------ | --------------------- | ------------------ | --- | ------------ |
-| #5 family + invite | Claude, opus-5-5 high | Nov 24, 4:59 PM PT | —   | implementing |
+| Item                   | Owner                   | Started            | PR  | State        |
+| ---------------------- | ----------------------- | ------------------ | --- | ------------ |
+| #8 family home         | Claude, opus-5-5 high   | Nov 24, 5:45 PM PT | #27 | fix round 1  |
+| #28 local PGlite split | Claude, sonnet-5-5 high | Nov 24, 6:20 PM PT | —   | implementing |
+| #6 kids                | Claude, opus-5-5 high   | Nov 24, 6:37 PM PT | —   | implementing |
