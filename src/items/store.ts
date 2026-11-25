@@ -60,7 +60,7 @@ export function itemsOnList(db: Db, list: EditableList): Promise<EditorItem[]> {
     .select(editorColumns)
     .from(items)
     .where(eq(items.listId, list.id))
-    .orderBy(asc(items.createdAt), asc(items.id));
+    .orderBy(asc(items.seq));
 }
 
 export async function addItem(db: Db, list: EditableList, input: ItemInput): Promise<EditorItem> {

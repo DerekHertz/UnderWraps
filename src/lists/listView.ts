@@ -56,7 +56,7 @@ export async function getListView(
     })
     .from(items)
     .where(and(eq(items.ownerMemberId, owner.id), eq(items.familyId, viewer.familyId)))
-    .orderBy(asc(items.createdAt), asc(items.id));
+    .orderBy(asc(items.seq));
   return { owner, items: rows };
 }
 

@@ -8,7 +8,7 @@ import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db";
-import type { MemberId } from "@/db/ids";
+import type { ItemId, MemberId } from "@/db/ids";
 import type { PgliteDb } from "@/db/pglite";
 import { members, sessions } from "@/db/schema";
 import {
@@ -19,6 +19,7 @@ import {
   createFamily,
   type TestMember,
 } from "@/db/test-fixtures";
+import { itemsOnList } from "@/items/store";
 import { getFamilyHomeView, getListView } from "./listView";
 import { getHome, getMemberList } from "./queries";
 
@@ -131,6 +132,32 @@ describe("getListView", () => {
       },
       expect.objectContaining({ title: "Gel pens", priceCents: null, note: null }),
     ]);
+  });
+
+  it("lists items in the order they were added even when their timestamps tie", async () => {
+    const { ann, ben } = await whitfields();
+    // Same createdAt, and ids that sort the opposite way to insertion: only insertion order can win.
+    const sameInstant = new Date("2026-11-24T12:00:00.000Z");
+    const ids = [
+      "ffffffff-0000-4000-8000-000000000000",
+      "88888888-0000-4000-8000-000000000000",
+      "00000000-0000-4000-8000-000000000000",
+    ] as ItemId[];
+    for (const [i, id] of ids.entries()) {
+      await addItem(db, ben, { id, title: `Wish ${i + 1}`, createdAt: sameInstant });
+    }
+
+    const view = await getListView(db, ann, ben.id);
+
+    expect(view?.items.map((i) => i.title)).toEqual(["Wish 1", "Wish 2", "Wish 3"]);
+    // The owner's editor (#7) shows the same order as everyone else's view of the list.
+    const editor = await itemsOnList(db, {
+      id: ben.listId,
+      memberId: ben.id,
+      ownerKind: "adult",
+      familyId: ben.familyId,
+    });
+    expect(editor.map((i) => i.title)).toEqual(["Wish 1", "Wish 2", "Wish 3"]);
   });
 
   it("carries no claim info, even for an item someone claimed", async () => {
