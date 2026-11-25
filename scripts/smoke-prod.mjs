@@ -44,7 +44,9 @@ const CHECKS = [
     verdict: async (res, origin) => {
       if (res.status === 404) return null;
       const location = res.headers.get("location") ?? "";
-      const target = new URL(location, origin);
+      // Resolve as a browser does: against the URL requested, so `Location: sign-in` from
+      // /test/seed-list means /test/sign-in.
+      const target = new URL(location, res.url);
       if (
         res.status >= 300 &&
         res.status < 400 &&

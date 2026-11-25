@@ -46,4 +46,10 @@ describe("smoke", () => {
     vi.stubGlobal("fetch", fakeSite("https://elsewhere.example.test/sign-in"));
     expect(await smoke(SITE)).toBe(false);
   });
+
+  it("fails a relative seed redirect that a browser would resolve to /test/sign-in", async () => {
+    // Review of #40: `Location: sign-in` was resolved against the origin, not the request URL.
+    vi.stubGlobal("fetch", fakeSite("sign-in"));
+    expect(await smoke(SITE)).toBe(false);
+  });
 });

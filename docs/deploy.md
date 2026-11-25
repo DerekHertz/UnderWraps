@@ -85,9 +85,9 @@ The message names the variable, never its value. The check is `src/env.ts`, run 
 
 ## 6. Deploy
 
-1. Click **Deploy**.
-2. Watch the build log. On a production deploy it ends with `Applying migrations (VERCEL_ENV=production)` and the drizzle-kit migrate output. The first deploy creates every table.
-3. Open **Settings > Environment Variables**. Confirm that **Automatically expose System Environment Variables** is checked. It is on for new projects. The build reads `VERCEL_ENV` from it, and without it every deploy fails with `VERCEL_ENV must be one of production, preview, development`.
+1. Before you click **Deploy**, check the system variables setting. On the import screen, or later under **Settings > Environment Variables**, confirm that **Automatically expose System Environment Variables** is checked. Vercel also calls it **Enable access to System Environment Variables**. It is on for new projects. The build reads `VERCEL_ENV` from it.
+2. Click **Deploy**.
+3. Watch the build log. On a production deploy it ends with `Applying migrations (VERCEL_ENV=production)` and the drizzle-kit migrate output. The first deploy creates every table. If the first build fails with `VERCEL_ENV must be one of production, preview, development`, system environment variables are not exposed: enable **Automatically expose System Environment Variables** (Vercel also calls it **Enable access to System Environment Variables**) and redeploy.
 4. When the build finishes, open **Settings > Domains**. Confirm that the production domain is the one Vercel assigned, and write it down. This is `<domain>` from here on. Sign-in with Google fails until step 7.
 
 How migrations run:
