@@ -19,15 +19,13 @@ export function selectDriver(env: DbEnv): DbDriver {
   return "pglite";
 }
 
-let dbPromise: Promise<Db> | undefined;
-
-/** The app's database, created on first use (never at import or build time). */
+/**
+ * The app's database, created on first use (never at import or build time). Each call resolves the
+ * current environment; the Neon and PGlite registries hold the per-database caches, so a changed
+ * DATABASE_URL or PGLITE_DATA_DIR reaches its own database instead of a stale one.
+ */
 export function getDb(): Promise<Db> {
-  dbPromise ??= openDb(process.env).catch((error: unknown) => {
-    dbPromise = undefined;
-    throw error;
-  });
-  return dbPromise;
+  return openDb(process.env);
 }
 
 async function openDb(env: NodeJS.ProcessEnv): Promise<Db> {
@@ -38,23 +36,30 @@ async function openDb(env: NodeJS.ProcessEnv): Promise<Db> {
   return openSharedPglite(env.PGLITE_DATA_DIR);
 }
 
-const NEON_KEY = Symbol.for("gift-app.db.neon");
+const NEON_KEY = Symbol.for("gift-app.db.neon-pools");
+type NeonRegistry = Map<string, Promise<Db>>;
+
+function neonRegistry(): NeonRegistry {
+  const holder = globalThis as { [NEON_KEY]?: NeonRegistry };
+  return (holder[NEON_KEY] ??= new Map());
+}
 
 /**
- * The process-wide Neon database, opened on first use. Next bundles route handlers, pages and the
- * proxy with separate copies of this module, so a module-level variable would give each copy its
- * own pool, each with its own connection limit. globalThis is shared by all of them. A failed open
- * is dropped, so the next request retries.
+ * The process-wide Neon database for `connectionString`, opened on first use: one pool per URL.
+ * Next bundles route handlers, pages and the proxy with separate copies of this module, so a
+ * module-level variable would give each copy its own pool, each with its own connection limit.
+ * globalThis is shared by all of them, and keying by URL means a copy configured for another
+ * database never receives this one's pool. A failed open is dropped, so the next request retries.
  */
 function sharedNeonDb(connectionString: string): Promise<Db> {
-  const holder = globalThis as { [NEON_KEY]?: Promise<Db> };
-  const existing = holder[NEON_KEY];
+  const registry = neonRegistry();
+  const existing = registry.get(connectionString);
   if (existing) return existing;
   const entry: Promise<Db> = openNeonDb(connectionString).catch((error: unknown) => {
-    if (holder[NEON_KEY] === entry) delete holder[NEON_KEY];
+    if (registry.get(connectionString) === entry) registry.delete(connectionString);
     throw error;
   });
-  holder[NEON_KEY] = entry;
+  registry.set(connectionString, entry);
   return entry;
 }
 
