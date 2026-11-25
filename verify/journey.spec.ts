@@ -96,7 +96,8 @@ async function closeGift(page: Page) {
 
 /** Adds `wish` through the editor sheet (My list, or a kid's list) the page is on. */
 async function addWish(page: Page, wish: Wish, submit: string, listName: string) {
-  await page.getByRole("button", { name: /^Add a (first )?wish$/ }).click();
+  // By test id, not copy: the empty list says "Add a first wish", a filled one "Add a wish".
+  await page.getByTestId("add-wish").click();
   const sheet = page.getByRole("dialog");
   await sheet.getByLabel("Product link").fill(wish.url);
   await sheet.getByLabel("What is it?").fill(wish.title);
