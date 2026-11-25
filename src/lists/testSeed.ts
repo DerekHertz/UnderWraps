@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db";
 import { items, kidManagers, lists, members } from "@/db/schema";
-import { isTestAuthEnabled } from "@/auth/test-mode";
+import { isTestAuthEnabled, processAuthEnv } from "@/auth/test-mode";
 import type { Viewer } from "./listView";
 
 // Test mode only (e2e): put wishes on the signed-in member's list, and add kids they manage, before
@@ -11,10 +11,7 @@ import type { Viewer } from "./listView";
 
 /** Whether the seed page and action exist: exactly when test sign-in does. */
 export function isSeedEnabled(): boolean {
-  return isTestAuthEnabled({
-    NODE_ENV: process.env.NODE_ENV,
-    AUTH_TEST_MODE: process.env.AUTH_TEST_MODE,
-  });
+  return isTestAuthEnabled(processAuthEnv());
 }
 
 const itemInput = z.object({

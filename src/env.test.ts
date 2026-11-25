@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertValidEnv, type RawEnv } from "./env";
+import { assertValidEnv, type EnvOptions, type RawEnv } from "./env";
 
 // Shaped like real values; none is a real credential.
 const PRODUCTION: RawEnv = {
@@ -7,14 +7,16 @@ const PRODUCTION: RawEnv = {
   VERCEL_ENV: "production",
   DATABASE_URL:
     "postgresql://app_owner:not-a-real-password@ep-calm-sky-a1b2c3-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require",
+  DATABASE_URL_UNPOOLED:
+    "postgresql://app_owner:not-a-real-password@ep-calm-sky-a1b2c3.us-east-2.aws.neon.tech/neondb?sslmode=require",
   AUTH_SECRET: "not-a-real-secret-but-it-is-long-enough-0123456789",
   AUTH_GOOGLE_ID: "1234567890-fake.apps.googleusercontent.com",
   AUTH_GOOGLE_SECRET: "GOCSPX-not-a-real-secret",
 };
 
-function errorFor(env: RawEnv): string {
+function errorFor(env: RawEnv, options?: EnvOptions): string {
   try {
-    assertValidEnv(env);
+    assertValidEnv(env, options);
   } catch (error) {
     return (error as Error).message;
   }
@@ -36,12 +38,37 @@ describe("assertValidEnv", () => {
     );
   });
 
-  it("AUTH_TEST_MODE is rejected when NODE_ENV=production", () => {
-    // Any production server: a Vercel deploy, CI's e2e build, a local `next start`.
-    for (const env of [PRODUCTION, { NODE_ENV: "production" }]) {
-      expect(errorFor({ ...env, AUTH_TEST_MODE: "1" })).toContain(
-        "- AUTH_TEST_MODE must not be set when NODE_ENV=production",
+  it("AUTH_TEST_MODE is rejected in a production build, whatever NODE_ENV says", () => {
+    // Any production build or server: a Vercel deploy, CI's e2e build, a local `next start`.
+    for (const env of [PRODUCTION, { NODE_ENV: "production" }, { NODE_ENV: "test" }, {}]) {
+      expect(errorFor({ ...env, AUTH_TEST_MODE: "1" }, { productionBuild: true })).toContain(
+        "- AUTH_TEST_MODE must not be set in a production build (next build, next start)",
       );
+    }
+  });
+
+  it("AUTH_TEST_MODE is allowed outside a production build (test-mode `next dev`)", () => {
+    for (const NODE_ENV of ["development", "test", undefined]) {
+      expect(() =>
+        assertValidEnv({ NODE_ENV, AUTH_TEST_MODE: "1" }, { productionBuild: false }),
+      ).not.toThrow();
+    }
+  });
+
+  it("rejects a production database URL with no host or no database name", () => {
+    // Review of #40: `postgresql://` alone passed, so the app could deploy with no database.
+    for (const name of ["DATABASE_URL", "DATABASE_URL_UNPOOLED"]) {
+      for (const url of [
+        "postgresql://",
+        "postgresql://app_owner:not-a-real-password@ep-calm-sky.neon.tech",
+        "postgresql://app_owner:not-a-real-password@ep-calm-sky.neon.tech/",
+      ]) {
+        const message = errorFor({ ...PRODUCTION, [name]: url });
+        expect(message, `${name}=${url}`).toContain(
+          `- ${name} must name a host and a database (postgresql://user:password@host/dbname)`,
+        );
+        expect(message).not.toContain("not-a-real-password");
+      }
     }
   });
 
@@ -60,6 +87,7 @@ describe("assertValidEnv", () => {
     });
     expect(message.split("\n").slice(1)).toEqual([
       "- DATABASE_URL must be a postgresql:// connection string",
+      "- DATABASE_URL_UNPOOLED is required in production (VERCEL_ENV=production)",
       "- AUTH_SECRET must be at least 32 characters (docs/deploy.md shows how to generate one)",
       "- AUTH_GOOGLE_ID is required in production (VERCEL_ENV=production)",
       "- AUTH_GOOGLE_SECRET is required in production (VERCEL_ENV=production)",

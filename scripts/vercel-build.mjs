@@ -1,5 +1,6 @@
 // Vercel's build command (vercel.json): `next build`, then, on a production deploy only, apply
-// pending migrations to Neon over its direct (unpooled) connection. See docs/deploy.md.
+// pending migrations to Neon over its direct (unpooled) connection. See docs/deploy.md. Vercel
+// only: a local build is `pnpm build`.
 //
 // A migration failure fails the build, so Vercel keeps serving the previous deployment. drizzle
 // applies all pending migrations in one transaction, so a failure also leaves the schema as it was.
@@ -7,11 +8,19 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
+const VERCEL_ENVS = ["production", "preview", "development"];
+
 /**
  * The database URL to migrate, or null to skip. Only a production deploy migrates: a preview
- * returns null before it looks at any URL, whatever its environment holds.
+ * returns null before it looks at any URL, whatever its environment holds. A missing or unknown
+ * VERCEL_ENV fails, so a production deploy can never skip its checks and migrations by losing it.
  */
 export function migrationUrl(env) {
+  if (!VERCEL_ENVS.includes(env.VERCEL_ENV)) {
+    throw new Error(
+      `VERCEL_ENV must be one of ${VERCEL_ENVS.join(", ")}. This build command runs only on Vercel, with "Automatically expose System Environment Variables" on (docs/deploy.md). Build locally with \`pnpm build\`.`,
+    );
+  }
   if (env.VERCEL_ENV !== "production") return null;
   if (!env.DATABASE_URL_UNPOOLED) {
     throw new Error(
@@ -48,8 +57,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       "Migrations failed, so this deploy stops and the previous one keeps serving. Check DATABASE_URL_UNPOOLED (docs/deploy.md).",
     );
   } else {
-    console.log(
-      `Skipping migrations: VERCEL_ENV is ${process.env.VERCEL_ENV ?? "unset"}, not production`,
-    );
+    console.log(`Skipping migrations: VERCEL_ENV is ${process.env.VERCEL_ENV}, not production`);
   }
 }

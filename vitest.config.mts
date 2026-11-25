@@ -15,6 +15,6 @@ export default defineConfig({
     // Node by default (e.g. src/db). Component tests can opt into a DOM with
     // a `// @vitest-environment jsdom` docblock once jsdom is added (#10).
     environment: "node",
-    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts", "next.config.test.ts"],
   },
 });

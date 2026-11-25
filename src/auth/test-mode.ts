@@ -11,14 +11,33 @@ export const TEST_PROVIDER_ID = "test-credentials";
 /** Fake users only: anything else is refused even in test mode. */
 const TEST_EMAIL = /^[a-z0-9._+-]+@example\.test$/;
 
-export type AuthEnv = { NODE_ENV?: string; AUTH_TEST_MODE?: string };
+export type AuthEnv = {
+  NODE_ENV?: string;
+  AUTH_TEST_MODE?: string;
+  /** "1" in an app built by `next build` (next.config.ts), whatever NODE_ENV was. */
+  GIFT_PRODUCTION_BUILD?: string;
+};
+
+/**
+ * The environment isTestAuthEnabled reads. Each is a literal `process.env.X`, so a production
+ * build inlines its build-time value: NODE_ENV as "production" and GIFT_PRODUCTION_BUILD as "1".
+ */
+export function processAuthEnv(): AuthEnv {
+  return {
+    NODE_ENV: process.env.NODE_ENV,
+    AUTH_TEST_MODE: process.env.AUTH_TEST_MODE,
+    GIFT_PRODUCTION_BUILD: process.env.GIFT_PRODUCTION_BUILD,
+  };
+}
 
 /**
  * Test-only sign-in (Playwright signs in as fake users without Google). On only when
  * AUTH_TEST_MODE=1 and this is not a production build or server, whatever else is set.
  */
 export function isTestAuthEnabled(env: AuthEnv): boolean {
-  return env.AUTH_TEST_MODE === "1" && env.NODE_ENV !== "production";
+  return (
+    env.AUTH_TEST_MODE === "1" && env.GIFT_PRODUCTION_BUILD !== "1" && env.NODE_ENV !== "production"
+  );
 }
 
 /**

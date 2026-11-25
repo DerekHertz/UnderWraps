@@ -4,7 +4,7 @@ This checklist takes the app from the GitHub repo to a live production URL. You 
 
 You can do most steps on a phone. Step 3 needs a laptop with Node installed.
 
-The production URL in these steps is `https://<project>.vercel.app`, where `<project>` is the Vercel project name you pick in step 4. Choose the name now, for example `hertzell-gifts`, and use it everywhere `<project>` appears.
+`<domain>` in these steps is the production domain Vercel assigns on the first deploy (step 6). It is usually `<project>.vercel.app`, where `<project>` is the project name you pick in step 4, but Vercel adds a suffix when that name is taken. Google sign-in only works on a domain registered with Google, so you register it in step 7, after Vercel shows you the real one.
 
 ## 1. Create the Neon database
 
@@ -25,15 +25,10 @@ Why two URLs:
 1. Open [console.cloud.google.com](https://console.cloud.google.com) and create a project, for example `gift-app`.
 2. Open **Google Auth Platform**. Older consoles call it **APIs & Services > OAuth consent screen**.
 3. Under **Branding**, set the app name and your support email.
-4. Under **Audience**, choose **External**. Click **Publish app** so that any family member's Google account can sign in. The app asks only for name, email, and profile photo, so Google does not require a review. If you leave it in **Testing**, add each family member's email under **Test users**.
+4. Under **Audience**, choose **External**. Click **Publish app** so that any family member's Google account can sign in. The app asks only for name, email, and profile photo, so Google does not require a review.
 5. Under **Clients**, click **Create client**. Choose **Web application**.
-6. Under **Authorized JavaScript origins**, add `https://<project>.vercel.app`.
-7. Under **Authorized redirect URIs**, add exactly:
-   - `https://<project>.vercel.app/api/auth/callback/google`
-   - `http://localhost:3000/api/auth/callback/google` (optional, for local sign-in with `pnpm dev`)
-8. Click **Create**. Copy the **Client ID** and the **Client secret**.
-
-Preview deployments get a different URL for every push, so they are not added here. Google sign-in works only on the production URL.
+6. Leave **Authorized JavaScript origins** and **Authorized redirect URIs** empty for now. You add the production domain in step 7, once Vercel has assigned it. The deploy needs this client's ID and secret, so the client comes first.
+7. Click **Create**. Copy the **Client ID** and the **Client secret**.
 
 ## 3. Generate `AUTH_SECRET`
 
@@ -67,8 +62,8 @@ Set every variable except `ENABLE_EXPERIMENTAL_COREPACK` for **Production** only
 | `DATABASE_URL`                 | Neon pooled URL (step 1.3)      | Production   |
 | `DATABASE_URL_UNPOOLED`        | Neon direct URL (step 1.4)      | Production   |
 | `AUTH_SECRET`                  | Output of step 3                | Production   |
-| `AUTH_GOOGLE_ID`               | Google Client ID (step 2.8)     | Production   |
-| `AUTH_GOOGLE_SECRET`           | Google Client secret (step 2.8) | Production   |
+| `AUTH_GOOGLE_ID`               | Google Client ID (step 2.7)     | Production   |
+| `AUTH_GOOGLE_SECRET`           | Google Client secret (step 2.7) | Production   |
 | `ENABLE_EXPERIMENTAL_COREPACK` | `1`                             | All          |
 
 `ENABLE_EXPERIMENTAL_COREPACK=1` makes Vercel install with the pnpm version pinned in `package.json` (`packageManager`).
@@ -92,27 +87,45 @@ The message names the variable, never its value. The check is `src/env.ts`, run 
 
 1. Click **Deploy**.
 2. Watch the build log. On a production deploy it ends with `Applying migrations (VERCEL_ENV=production)` and the drizzle-kit migrate output. The first deploy creates every table.
-3. When the build finishes, open **Settings > Domains**. Confirm that the production domain is `<project>.vercel.app`. If Vercel added a suffix, put the real domain into the Google client (step 2.6 and 2.7).
+3. Open **Settings > Environment Variables**. Confirm that **Automatically expose System Environment Variables** is checked. It is on for new projects. The build reads `VERCEL_ENV` from it, and without it every deploy fails with `VERCEL_ENV must be one of production, preview, development`.
+4. When the build finishes, open **Settings > Domains**. Confirm that the production domain is the one Vercel assigned, and write it down. This is `<domain>` from here on. Sign-in with Google fails until step 7.
 
 How migrations run:
 
 - Every production deploy runs `next build`, then applies pending migrations in `drizzle/` to `DATABASE_URL_UNPOOLED`.
-- Preview deploys skip migrations. `scripts/vercel-build.mjs` checks `VERCEL_ENV` before it reads any URL, and previews have no URL anyway.
+- Preview deploys skip migrations. `scripts/vercel-build.mjs` checks `VERCEL_ENV` before it reads any URL, and previews have no URL anyway. A build with no `VERCEL_ENV` fails instead of skipping.
 - All pending migrations apply in one transaction. If one fails, none apply, the build fails, and the previous deployment keeps serving.
 - A migration lands before the new code goes live, so the old code runs briefly against the new schema. Write migrations that the previous release can still run against: add columns and tables first, and drop them in a later release.
 
-## 7. Check the live site
+## 7. Register the domain with Google
+
+1. Back in [console.cloud.google.com](https://console.cloud.google.com), open **Google Auth Platform > Clients** and open the client from step 2.
+2. Under **Authorized JavaScript origins**, add `https://<domain>`.
+3. Under **Authorized redirect URIs**, add exactly:
+   - `https://<domain>/api/auth/callback/google`
+   - `http://localhost:3000/api/auth/callback/google` (optional, for local sign-in with `pnpm dev`)
+4. Click **Save**. Google says a change can take from 5 minutes to a few hours to apply.
+
+Preview deployments get a different URL for every push, so they are not added here. Google sign-in works only on `<domain>`.
+
+## 8. Check the live site
+
+Use the same `https://<domain>` for every check.
 
 1. On your laptop, from a clone of the repo, run:
 
    ```sh
-   pnpm smoke:prod https://<project>.vercel.app
+   pnpm smoke:prod https://<domain>
    ```
 
-   Every line must say `PASS`. The script checks that `/sign-in` answers 200 with Google sign-in and no test form, that `/api/auth/providers` lists Google only, that `/dev/ui` answers 404, and that `/test/seed-list` is not served. It sends only GET requests.
+   Every line must say `PASS`. It sends only GET requests. The checks:
+   - `/sign-in` answers 200 with Google sign-in and no test form.
+   - `/api/auth/providers` lists Google only. This and the check above prove the test-only sign-in is off.
+   - `/dev/ui` answers 404.
+   - `/test/seed-list` answers 404 or redirects to this site's own `/sign-in`. This proves only that a signed-out visitor never sees the seed form, not that the route is gone.
 
-2. On your phone, open `https://<project>.vercel.app`. Sign in with Google. Create the family, or join it with an invite link.
-3. On your laptop, open the same URL and sign in with Google.
+2. On your phone, open `https://<domain>`. Sign in with Google. Create the family, or join it with an invite link.
+3. On your laptop, open `https://<domain>` and sign in with Google.
 4. Take screenshots of the signed-in app at phone width (390 px) and laptop width (1440 px). Post them on issue #12 with the live URL and the smoke output.
 
 ## Roll back

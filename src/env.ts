@@ -27,6 +27,18 @@ const postgresUrl = z.url({
       : "must be a postgresql:// connection string",
 });
 
+/** False only for a URL with no host or no database name; postgresUrl reports one it can't parse. */
+function namesHostAndDatabase(value: string): boolean {
+  if (!URL.canParse(value)) return true;
+  const { hostname, pathname } = new URL(value);
+  return hostname !== "" && pathname.length > 1;
+}
+
+/** A Neon connection string: postgresql://, with a host and a database name. */
+const neonUrl = postgresUrl.refine(namesHostAndDatabase, {
+  error: "must name a host and a database (postgresql://user:password@host/dbname)",
+});
+
 const base = z.object({
   NODE_ENV: optional(z.enum(["development", "production", "test"])),
   VERCEL_ENV: optional(z.enum(["production", "preview", "development"])),
@@ -34,7 +46,8 @@ const base = z.object({
 });
 
 const production = {
-  DATABASE_URL: required(postgresUrl),
+  DATABASE_URL: required(neonUrl),
+  DATABASE_URL_UNPOOLED: required(neonUrl),
   AUTH_SECRET: required(
     requiredString.min(
       32,
@@ -47,12 +60,22 @@ const production = {
 };
 
 const productionBuild = {
-  AUTH_TEST_MODE: absent("when NODE_ENV=production: it turns on the test-only sign-in"),
+  AUTH_TEST_MODE: absent(
+    "in a production build (next build, next start): it turns on the test-only sign-in",
+  ),
 };
 
-function schemaFor(env: RawEnv) {
+export type EnvOptions = {
+  /**
+   * The app is being built or served as a production build (`next build`, `next start`), whatever
+   * NODE_ENV says. next.config.ts sets it from the Next.js phase.
+   */
+  productionBuild?: boolean;
+};
+
+function schemaFor(env: RawEnv, options: EnvOptions) {
   return base.extend({
-    ...(env.NODE_ENV === "production" ? productionBuild : {}),
+    ...(options.productionBuild ? productionBuild : {}),
     ...(env.VERCEL_ENV === "production" ? production : {}),
   });
 }
@@ -62,8 +85,8 @@ function schemaFor(env: RawEnv) {
  * misconfigured deploy fails at boot instead of on some later request. Messages name variables,
  * never their values: the error goes to deploy logs.
  */
-export function assertValidEnv(env: RawEnv): void {
-  const result = schemaFor(env).safeParse(env);
+export function assertValidEnv(env: RawEnv, options: EnvOptions = {}): void {
+  const result = schemaFor(env, options).safeParse(env);
   if (result.success) return;
   const problems = result.error.issues.map((issue) => `- ${issue.path.join(".")} ${issue.message}`);
   throw new Error(

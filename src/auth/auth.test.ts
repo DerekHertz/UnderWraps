@@ -10,6 +10,7 @@ import { signOutToSignIn } from "./actions";
 import { authAdapter } from "./adapter";
 import { buildAuthConfig } from "./config";
 import { getCurrentMember, getCurrentUser } from "./current";
+import type { AuthEnv } from "./test-mode";
 
 // Every query in this suite, Auth.js's own included, goes to a fresh in-memory database: never the
 // one DATABASE_URL or PGLITE_DATA_DIR points at.
@@ -48,7 +49,7 @@ beforeEach(() => {
 });
 
 /** The kinds of sign-in the config offers: Google is "oidc", the test provider "credentials". */
-function providerTypes(env: { NODE_ENV?: string; AUTH_TEST_MODE?: string }) {
+function providerTypes(env: AuthEnv) {
   return buildAuthConfig({ db, env }).providers.map(
     (p) => (typeof p === "function" ? p() : p).type,
   );
@@ -84,6 +85,15 @@ async function sessionTokensOf(userId: string) {
 describe("test-only credentials provider", () => {
   it("test credentials provider is disabled when NODE_ENV=production", () => {
     expect(providerTypes({ NODE_ENV: "production", AUTH_TEST_MODE: "1" })).toEqual(["oidc"]);
+  });
+
+  it("test credentials provider is disabled in a production build, whatever NODE_ENV is", () => {
+    for (const NODE_ENV of ["test", "development", undefined]) {
+      expect(
+        providerTypes({ NODE_ENV, AUTH_TEST_MODE: "1", GIFT_PRODUCTION_BUILD: "1" }),
+        String(NODE_ENV),
+      ).toEqual(["oidc"]);
+    }
   });
 
   it("test credentials provider is disabled when AUTH_TEST_MODE is unset", () => {

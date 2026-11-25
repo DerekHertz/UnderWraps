@@ -3,7 +3,10 @@
 // and the dev gallery and test-only routes are not served. Sends GET requests only.
 import { pathToFileURL } from "node:url";
 
-/** Each check is a GET and a verdict on its response: null when it passes, else what went wrong. */
+/**
+ * Each check is a GET and a verdict on its response and the site's origin: null when it passes,
+ * else what went wrong.
+ */
 const CHECKS = [
   {
     name: "/sign-in returns 200 and offers Google sign-in, not the test form",
@@ -34,20 +37,23 @@ const CHECKS = [
   },
   {
     // /test/* is not a public path, so a signed-out visitor is sent to /sign-in before the page's
-    // own 404 (src/proxy.ts). Either answer means the seed form is not served.
-    name: "/test/seed-list is not served (404, or a redirect to /sign-in)",
+    // own 404 (src/proxy.ts). Either answer proves only that a signed-out visitor never sees the
+    // seed form; the first two checks are what prove test sign-in is off.
+    name: "/test/seed-list is not shown signed out (404, or a redirect to this site's /sign-in)",
     path: "/test/seed-list",
-    verdict: async (res) => {
+    verdict: async (res, origin) => {
       if (res.status === 404) return null;
       const location = res.headers.get("location") ?? "";
+      const target = new URL(location, origin);
       if (
         res.status >= 300 &&
         res.status < 400 &&
-        new URL(location, res.url).pathname === "/sign-in"
+        target.origin === origin &&
+        target.pathname === "/sign-in"
       ) {
         return null;
       }
-      return `status ${res.status}${location ? ` to ${location}` : ""}, expected 404 or a redirect to /sign-in`;
+      return `status ${res.status}${location ? ` to ${location}` : ""}, expected 404 or a redirect to ${origin}/sign-in`;
     },
   },
 ];
@@ -61,7 +67,7 @@ export async function smoke(baseUrl) {
     let problem;
     try {
       const res = await fetch(new URL(check.path, origin), { redirect: "manual" });
-      problem = await check.verdict(res);
+      problem = await check.verdict(res, origin);
     } catch (error) {
       problem = `request failed: ${error.message}`;
     }
