@@ -3,12 +3,12 @@
 // README). Each run migrates a throwaway database and drops it afterwards.
 import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { Client, Pool } from "pg";
+import type { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Db, MIGRATIONS_FOLDER } from "@/db/client";
+import type { Db } from "@/db/client";
 import { newInviteToken, type FamilyId } from "@/db/ids";
 import { invites, lists, members, users } from "@/db/schema";
+import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
 import {
   activeInviteToken,
   createFamilyWithOwner,
@@ -31,16 +31,12 @@ async function waitFor(condition: () => Promise<boolean>, timeoutMs = 5000) {
 }
 
 describe.skipIf(!serverUrl)("family membership on a real Postgres server", () => {
-  const dbName = `gift_test_${crypto.randomUUID().replaceAll("-", "")}`;
-  let dbUrl: string;
+  let testDb: TestDatabase;
   let pool: Pool;
   let db: Db;
-  const sessions: Client[] = [];
 
   async function session() {
-    const client = new Client({ connectionString: dbUrl });
-    await client.connect();
-    sessions.push(client);
+    const client = await testDb.connect();
     const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0].pid;
     const sessionDb: Db = drizzle({ client });
     return { client, pid, db: sessionDb };
@@ -76,26 +72,12 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
   }
 
   beforeAll(async () => {
-    const admin = new Client({ connectionString: serverUrl });
-    await admin.connect();
-    await admin.query(`create database ${dbName}`);
-    await admin.end();
-    const url = new URL(serverUrl!);
-    url.pathname = `/${dbName}`;
-    dbUrl = url.toString();
-    pool = new Pool({ connectionString: dbUrl, max: 12 });
-    const pgDb = drizzle({ client: pool });
-    await migrate(pgDb, { migrationsFolder: MIGRATIONS_FOLDER });
-    db = pgDb;
+    testDb = await createTestDatabase(serverUrl!, { poolMax: 12 });
+    ({ pool, db } = testDb);
   });
 
   afterAll(async () => {
-    await Promise.all(sessions.map((s) => s.end().catch(() => {})));
-    await pool?.end();
-    const admin = new Client({ connectionString: serverUrl });
-    await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it("concurrent joins by one user end in one membership and one list", async () => {
