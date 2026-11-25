@@ -10,7 +10,7 @@ export const SIGN_IN_PATH = "/sign-in";
 export const SESSION_COOKIES = ["authjs.session-token", "__Secure-authjs.session-token"] as const;
 
 /**
- * Paths a signed-out visitor may open. /join/[token] shows its own sign-in first (#5), /dev is the
+ * Paths a signed-out visitor may open. /join/[token] shows its own sign-in first, /dev is the
  * fake-data design gallery that 404s in production (src/app/dev/gate.ts), and /api/auth is Auth.js
  * itself. Static assets never reach the proxy (see its matcher).
  */
@@ -24,14 +24,31 @@ export function isPublicPath(pathname: string): boolean {
   );
 }
 
+// Stands in for the app's own origin when resolving a callback: only the path part is ever used.
+const CALLBACK_BASE = new URL("http://app.invalid");
+
+/** C0 controls, DEL and backslashes: browsers drop or rewrite these while parsing a URL. */
+const UNSAFE_URL_CHARS = /[\u0000-\u001f\u007f\\]/;
+
 /**
- * Where to send someone after sign-in. Only same-site paths are allowed ("/x", never "//x" or
- * "https://..."), so a crafted link can't bounce a fresh session to another site.
+ * Where to send someone after sign-in, as a same-site path, or "/" for anything else, so a crafted
+ * link can't bounce a fresh session to another site. The value is parsed the way a browser would
+ * and the result is what callers redirect to, never the raw input.
  */
 export function safeCallbackPath(value: unknown): string {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return "/";
-  if (value.includes("\\")) return "/";
-  return value;
+  if (typeof value !== "string" || !value.startsWith("/") || UNSAFE_URL_CHARS.test(value)) {
+    return "/";
+  }
+  let url: URL;
+  try {
+    url = new URL(value, CALLBACK_BASE);
+  } catch {
+    return "/";
+  }
+  const path = url.pathname + url.search + url.hash;
+  // Dot segments can collapse to a leading "//" ("/.//evil"), which a browser reads as a host.
+  if (url.origin !== CALLBACK_BASE.origin || path.startsWith("//")) return "/";
+  return path;
 }
 
 /** The sign-in URL for a signed-out visit to `pathname + search`. */

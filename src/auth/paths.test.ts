@@ -21,16 +21,44 @@ describe("sign-in guard paths", () => {
     );
   });
 
-  it("only returns to same-site paths after sign-in", () => {
+  it("returns to same-site paths after sign-in, normalized", () => {
     expect(safeCallbackPath("/families/1?tab=me")).toBe("/families/1?tab=me");
+    expect(safeCallbackPath("/join/abc123")).toBe("/join/abc123");
+    expect(safeCallbackPath("/families/1#gifts")).toBe("/families/1#gifts");
+    expect(safeCallbackPath("/a/../families/1")).toBe("/families/1");
+    // Percent-encoded slashes and backslashes stay encoded: a path on this site, not a host.
+    expect(safeCallbackPath("/%2F%2Fevil.example")).toBe("/%2F%2Fevil.example");
+    expect(safeCallbackPath("/%5Cevil.example")).toBe("/%5Cevil.example");
+    expect(safeCallbackPath("/%09/evil.example")).toBe("/%09/evil.example");
+  });
+
+  it("refuses anything that could leave the site", () => {
+    const C = String.fromCharCode;
     for (const bad of [
       "https://evil.example",
+      "http://evil.example/families/1",
+      "javascript:alert(1)",
+      "evil.example",
       "//evil.example",
+      "///evil.example",
       "/\\evil.example",
+      "\\/evil.example",
+      "/\\/evil.example",
+      `/${C(9)}/evil.example`,
+      `/${C(10)}/evil.example`,
+      `/${C(13)}/evil.example`,
+      `/family${C(9)}/list`,
+      `/family${C(0)}`,
+      `/family${C(0x7f)}`,
+      "/.//evil.example",
+      "/%2e//evil.example",
+      "/./\\evil.example",
       "",
       undefined,
+      null,
+      ["/families/1"],
     ]) {
-      expect(safeCallbackPath(bad), String(bad)).toBe("/");
+      expect(safeCallbackPath(bad), JSON.stringify(bad)).toBe("/");
     }
   });
 });

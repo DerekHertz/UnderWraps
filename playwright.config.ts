@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { PORT, TEST_AUTH_PORT, TEST_AUTH_URL } from "./e2e/servers";
 
@@ -5,6 +8,15 @@ const baseURL = `http://localhost:${PORT}`;
 
 // Throwaway value so Auth.js can sign cookies in e2e. Not a real secret; never used outside tests.
 const E2E_AUTH_SECRET = "e2e-only-not-a-secret-0123456789abcdef";
+
+// Each run's servers get fresh PGlite databases in a new temp folder, whatever DATABASE_URL or
+// PGLITE_DATA_DIR say in the shell or .env files: the e2e suite writes fake users and sessions.
+// Workers load this config too; they inherit the folder through the environment.
+process.env.E2E_DB_ROOT ??= mkdtempSync(path.join(tmpdir(), "gift-app-e2e-"));
+function disposableDb(name: string) {
+  // Empty, not unset: Next.js never fills a variable that is already set from .env files.
+  return { DATABASE_URL: "", PGLITE_DATA_DIR: path.join(process.env.E2E_DB_ROOT!, name) };
+}
 
 export default defineConfig({
   testDir: "./e2e",
@@ -43,6 +55,7 @@ export default defineConfig({
       url: baseURL,
       reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
       env: {
+        ...disposableDb("start"),
         // Build the /dev design gallery into this production build so e2e can test it (src/app/dev/gate.ts).
         GIFT_DEV_UI: "1",
         AUTH_SECRET: E2E_AUTH_SECRET,
@@ -57,7 +70,7 @@ export default defineConfig({
       command: `pnpm exec next dev --port ${TEST_AUTH_PORT}`,
       url: `${TEST_AUTH_URL}/sign-in`,
       reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
-      env: { AUTH_TEST_MODE: "1", AUTH_SECRET: E2E_AUTH_SECRET },
+      env: { ...disposableDb("dev"), AUTH_TEST_MODE: "1", AUTH_SECRET: E2E_AUTH_SECRET },
       timeout: 180_000,
     },
   ],

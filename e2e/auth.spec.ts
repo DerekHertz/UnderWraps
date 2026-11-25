@@ -21,6 +21,12 @@ test("signed-out user visiting / is redirected to /sign-in", async ({ page }, te
   await testInfo.attach(file, { body, contentType: "image/png" });
 });
 
+test("signed-out invite visitor is asked to sign in, keeping the invite", async ({ page }) => {
+  await page.goto("/join/review-invitation");
+  await expect(page).toHaveURL(/\/sign-in\?callbackUrl=%2Fjoin%2Freview-invitation$/);
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+});
+
 test.describe("with test sign-in (next dev, AUTH_TEST_MODE=1)", () => {
   test.use({ baseURL: TEST_AUTH_URL });
 
@@ -49,5 +55,19 @@ test.describe("with test sign-in (next dev, AUTH_TEST_MODE=1)", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/sign-in$/);
     await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+  });
+
+  test("invite visitor signs in and comes back to the invite", async ({ page }, testInfo) => {
+    await page.goto("/join/abc123");
+    await expect(page).toHaveURL(/\/sign-in\?callbackUrl=%2Fjoin%2Fabc123$/);
+
+    const form = page.getByRole("form", { name: "Test sign-in" });
+    await form
+      .getByLabel("Test email")
+      .fill(`ann-${testInfo.project.name}-${Date.now()}@example.test`);
+    await form.getByRole("button", { name: "Sign in as test user" }).click();
+
+    await expect(page).toHaveURL(`${TEST_AUTH_URL}/join/abc123`);
+    await expect(page.getByRole("heading", { level: 1, name: "You're invited" })).toBeVisible();
   });
 });
