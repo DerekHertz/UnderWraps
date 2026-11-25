@@ -182,7 +182,7 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
 
     // Session A is mid-reset: family locked, old link revoked, its new link inserted, not committed.
     await a.client.query("begin");
-    await a.client.query("select id from families where id = $1 for update", [family.id]);
+    await a.client.query("select id from families where id = $1 for no key update", [family.id]);
     await a.client.query(
       "update invites set revoked_at = now() where family_id = $1 and revoked_at is null",
       [family.id],
@@ -226,4 +226,64 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
     expect(await bJoin).toEqual({ status: "invalid" });
     expect(await memberRows(ben.id)).toEqual([]);
   });
+
+  it("a reset that lands after a join locked the link lets the join finish, then revokes it", async () => {
+    const ann = await person("Ann");
+    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const [owner] = await memberRows(ann.id);
+    const oldToken = (await activeInviteToken(db, family.id))!;
+    const ben = await person("Ben");
+    const [a, b] = [await session(), await session()];
+
+    // Session A is Ben's join, paused right after it share-locks the invite.
+    const lockedInvite = pauseAfter(a.client, /for share/i);
+    const settle = <T>(p: Promise<T>) =>
+      p.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error: String((error as Error).cause ?? error) }),
+      );
+    const aJoin = settle(joinByInvite(a.db, ben, oldToken));
+    await lockedInvite.reached;
+
+    // Session B resets the link and queues behind the join's invite lock.
+    let resetSettled = false;
+    const bReset = settle(rotateInvite(b.db, family.id, owner.id));
+    void bReset.finally(() => (resetSettled = true));
+    await waitFor(async () => resetSettled || (await waitsOnLock(b.pid)));
+
+    // The join now inserts Ben's member row and list, which checks the family row's key.
+    lockedInvite.release();
+    const [joined, reset] = await Promise.all([aJoin, bReset]);
+
+    expect(joined).toEqual({ value: { status: "member", family } });
+    expect(reset).toEqual({ value: expect.any(String) });
+    const rows = await memberRows(ben.id);
+    expect(rows).toHaveLength(1);
+    expect(await db.select().from(lists).where(eq(lists.memberId, rows[0].id))).toHaveLength(1);
+    expect(await activeTokens(family.id)).toEqual([(reset as { value: string }).value]);
+  });
 });
+
+/**
+ * Holds the client's next query matching `pattern` after it returns, until `release()`; the
+ * transaction keeps whatever locks that query took while it waits.
+ */
+function pauseAfter(client: Client, pattern: RegExp) {
+  let reached!: () => void;
+  let release!: () => void;
+  const reachedP = new Promise<void>((resolve) => (reached = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  let armed = true;
+  (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+    const result = await query(...args);
+    const text = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string }).text;
+    if (armed && text && pattern.test(text)) {
+      armed = false;
+      reached();
+      await released;
+    }
+    return result;
+  };
+  return { reached: reachedP, release };
+}
