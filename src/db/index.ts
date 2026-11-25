@@ -19,19 +19,15 @@ export function selectDriver(env: DbEnv): DbDriver {
   return "pglite";
 }
 
-// One database per server process, kept on globalThis: Next.js bundles the proxy (src/proxy.ts)
-// apart from the pages, so each bundle gets its own copy of this module, and a PGlite data
-// directory opened twice would give each copy its own view of the data.
-const DB = Symbol.for("gift-app.db");
-const processGlobal = globalThis as { [DB]?: Promise<Db> };
+let dbPromise: Promise<Db> | undefined;
 
 /** The app's database, created on first use (never at import or build time). */
 export function getDb(): Promise<Db> {
-  processGlobal[DB] ??= openDb(process.env).catch((error: unknown) => {
-    processGlobal[DB] = undefined;
+  dbPromise ??= openDb(process.env).catch((error: unknown) => {
+    dbPromise = undefined;
     throw error;
   });
-  return processGlobal[DB];
+  return dbPromise;
 }
 
 async function openDb(env: NodeJS.ProcessEnv): Promise<Db> {
