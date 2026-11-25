@@ -110,6 +110,15 @@ async function horizontalOverflow(page: Page) {
   );
 }
 
+/** The height of each link and button in the header: 44 each when every one fits on one line. */
+async function headerItemHeights(page: Page) {
+  return page
+    .getByRole("banner")
+    .evaluate((header) =>
+      [...header.querySelectorAll("a, button")].map((el) => el.getBoundingClientRect().height),
+    );
+}
+
 async function shoot(page: Page, testInfo: TestInfo, name: string) {
   await page.evaluate(() => document.fonts.ready);
   const file = `${name}-${testInfo.project.name}.png`;
@@ -221,6 +230,8 @@ test("no horizontal scroll at 390px", async ({ page, browser }, testInfo) => {
   await page.goto("/");
   await expect(memberCards(page)).toHaveCount(3);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  // Wordmark, Family, My list and Sign out all fit on one line.
+  expect(await headerItemHeights(page)).toEqual([44, 44, 44, 44]);
 
   await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
   await expect(page.getByRole("list", { name: "Ben Okafor's wishes" })).toBeVisible();

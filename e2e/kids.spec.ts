@@ -10,7 +10,7 @@ function runId(testInfo: TestInfo) {
   return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** A new fake parent with a family, on the empty Kids screen. */
+/** A new fake parent with a family, on the empty Kids screen, reached from the family home. */
 async function parentOnKids(page: Page, testInfo: TestInfo, name: string) {
   const run = runId(testInfo);
   await page.goto("/");
@@ -23,7 +23,7 @@ async function parentOnKids(page: Page, testInfo: TestInfo, name: string) {
   await expect(
     page.getByRole("heading", { level: 1, name: `The ${name} test family` }),
   ).toBeVisible();
-  await page.goto("/kids");
+  await page.getByRole("link", { name: "Add a kid" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Kids I manage" })).toBeVisible();
 }
 
@@ -71,7 +71,7 @@ test("parent adds kid, adds an item to kid's list, kid appears on family home wi
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "Robin's list" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Nothing on Robin's list yet" })).toBeVisible();
-  await page.getByRole("button", { name: "Add your first wish" }).click();
+  await page.getByRole("button", { name: "Add a first wish" }).click();
   const sheet = page.getByRole("dialog");
   await sheet.getByLabel("Product link").fill("https://www.lego.com/en-us/product/10329");
   await sheet.getByLabel("What is it?").fill("LEGO Tiny Plants");
@@ -100,6 +100,9 @@ test("parent adds kid, adds an item to kid's list, kid appears on family home wi
   await expect(robin).toContainText("Kid");
   await expect(robin).toContainText("Managed by you");
   await shoot(page, testInfo, "home-with-kid");
+  // Once they manage a kid, the way back to the Kids screen says so.
+  await page.getByRole("link", { name: "Kids I manage" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Kids I manage" })).toBeVisible();
 });
 
 test("rename a kid, then remove them after a confirm", async ({ page }, testInfo) => {

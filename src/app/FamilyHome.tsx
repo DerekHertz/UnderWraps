@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { FamilyId, MemberId } from "@/db/ids";
+import { KIDS_PATH } from "@/kids/paths";
 import { managedBy, wishCount } from "@/lists/labels";
 import type { MemberCard } from "@/lists/listView";
 import { MY_LIST_PATH, memberPath } from "@/lists/paths";
@@ -15,6 +16,9 @@ export async function FamilyHome({ familyId }: { familyId: FamilyId }) {
     home.others.length === 0
       ? "Just you so far. Invite the family and their lists show up here."
       : `${home.others.length + 1} people. Open anyone's list to see what they're wishing for.`;
+  const managesKids = home.others.some(
+    (card) => card.kind === "kid" && card.managers.some((m) => m.id === home.me.id),
+  );
   return (
     <main className="mx-auto grid w-full max-w-[1240px] content-start gap-8 px-4 pt-4 pb-16 laptop:grid-cols-[minmax(0,1fr)_340px] laptop:gap-x-14 laptop:px-12 laptop:pt-8 laptop:pb-24">
       <section className="grid gap-2 laptop:col-span-2">
@@ -22,9 +26,19 @@ export async function FamilyHome({ familyId }: { familyId: FamilyId }) {
         <p className="text-lead text-ink-2">{lede}</p>
       </section>
       <section aria-labelledby="members-heading" className="grid content-start gap-2">
-        <h2 id="members-heading" className="font-display text-section">
-          Everyone
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <h2 id="members-heading" className="font-display text-section">
+            Everyone
+          </h2>
+          {/* Kids don't sign in: the adult who adds a kid keeps their list (#6). */}
+          <Link
+            href={KIDS_PATH}
+            className="-mr-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-2 no-underline"
+          >
+            <span>{managesKids ? "Kids I manage" : "Add a kid"}</span>
+            <Icon name={managesKids ? "forward" : "plus"} />
+          </Link>
+        </div>
         <ul aria-label="Family members" className="grid laptop:grid-cols-2 laptop:gap-x-7">
           <MemberRow card={home.me} href={MY_LIST_PATH} viewerId={home.me.id} mine />
           {home.others.map((card) => (

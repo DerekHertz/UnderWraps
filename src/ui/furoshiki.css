@@ -508,6 +508,12 @@
   z-index: 3;
   transform: scale(1.04);
 }
+/* Its corners fall open over the neighbours, so taps on the cloth pass through to the gift
+   underneath: the last tap wins (openGift.ts). A tap on the gift itself still lands on it and keeps
+   its focus. */
+.gift:is([data-state="untying"], [data-state="untied"]) .cloth {
+  pointer-events: none;
+}
 .gift:is([data-state="untying"], [data-state="untied"])::before {
   opacity: 0.3;
 }

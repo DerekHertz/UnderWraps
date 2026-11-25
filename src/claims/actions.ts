@@ -10,7 +10,7 @@ import type { ClaimResult, UnclaimResult } from "./store";
 
 // Claim server actions. Each is a public POST endpoint: the actor comes from the session and the
 // item id from the client only names the item (./store.ts decides). The response is the result
-// below plus, when something changed or the claim was lost to someone else, the caller's own
+// below plus, when something changed or the caller's page was out of date, the caller's own
 // re-rendered page, which goes through getListView and redactForViewer like any other render.
 
 /** `itemId` for the signed-in member: "I'll get this". */
@@ -28,7 +28,8 @@ export async function unclaimItem(itemId: string): Promise<UnclaimResult> {
   const target = await resolve(itemId);
   if (!target) return { ok: false, reason: "not_found" };
   const result = await store.unclaimItem(await getDb(), target.actor, target.itemId);
-  if (result.ok) refresh();
+  // Not (or no longer) theirs, say from a stale tab: the re-render shows where the claim stands.
+  if (result.ok || result.reason === "not_claimer") refresh();
   return result;
 }
 

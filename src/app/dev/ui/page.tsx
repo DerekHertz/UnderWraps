@@ -199,7 +199,7 @@ export default function DevUiPage() {
               action={
                 <Button>
                   <Icon name="plus" />
-                  <span>Add your first wish</span>
+                  <span>Add a first wish</span>
                 </Button>
               }
             >

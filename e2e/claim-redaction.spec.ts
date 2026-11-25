@@ -254,12 +254,28 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   await closeGift(cal);
   await shoot(cal, testInfo, "claimed-by-other");
 
+  // A second tab of Ben's, left open on the list while he still has the claim.
+  const staleTab = await ben.context().newPage();
+  await openList(staleTab, "Ann Whitfield");
+  await expect(tile(staleTab, v60)).toContainText("Claimed by you");
+
   // Ben changes his mind: the wish is open again for Cal.
   const again = await openGift(ben, v60);
   await again.getByRole("button", { name: "Unclaim" }).click();
   await expect(again.getByRole("button", { name: "I'll get this" })).toBeEnabled();
   await closeGift(ben);
   await expect(tile(ben, v60).locator(".claim-tag")).toHaveCount(0);
+  await cal.reload();
+  await expect(tile(cal, v60).locator(".claim-tag")).toHaveCount(0);
+
+  // The stale tab still offers Unclaim. Pressing it changes nothing and catches the tab up.
+  const stale = await openGift(staleTab, v60);
+  await expect(stale.getByText("Claimed by you")).toBeVisible();
+  await stale.getByRole("button", { name: "Unclaim" }).click();
+  await expect(stale.getByText("Only the person who claimed it can unclaim it.")).toBeVisible();
+  await expect(stale.getByRole("button", { name: "I'll get this" })).toBeEnabled();
+  await expect(stale.getByText("Claimed by you")).toHaveCount(0);
+  await shoot(staleTab, testInfo, "stale-unclaim-detail");
   await cal.reload();
   await expect(tile(cal, v60).locator(".claim-tag")).toHaveCount(0);
   await ben.context().close();

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { UNWRAP_MS } from "../src/ui/motion";
 
 const LIST = "/dev/ui/list";
 const GALLERY = "/dev/ui";
@@ -201,13 +202,21 @@ test("two quick gift taps leave exactly one detail open, and closing it returns 
 }) => {
   // Its name starts with the "Claimed by you" chip.
   const creuset = () => page.getByRole("button", { name: /Le Creuset/ });
+  // The page's timers stand still, so Le Creuset's detail can't open before the second tap however
+  // slow the run. CSS animations still play.
+  await page.clock.install();
   await page.goto(LIST);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   await creuset().click();
-  await page.waitForTimeout(100);
+  // Its cloth has fallen fully open: on laptop a corner now lies over Hario V60.
+  await creuset().evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+  );
   await tile(page, "Hario V60").click();
 
+  await page.clock.runFor(UNWRAP_MS);
   await expect(page.getByRole("dialog", { name: /Hario V60/ })).toBeVisible();
-  await page.waitForTimeout(800); // past where Le Creuset's untie would have finished
+  await page.clock.runFor(800); // past where Le Creuset's untie would have finished
   await expect(page.locator("dialog[open]")).toHaveCount(1);
   await expect(creuset()).toHaveAttribute("data-state", "wrapped");
 
@@ -215,6 +224,32 @@ test("two quick gift taps leave exactly one detail open, and closing it returns 
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(tile(page, "Hario V60")).toBeFocused();
   await expect(tile(page, "Hario V60")).toHaveAttribute("data-state", "wrapped");
+});
+
+test("a second tap on the opening gift keeps focus on it", async ({ page }, testInfo) => {
+  const creuset = () => page.getByRole("button", { name: /Le Creuset/ });
+  // A tap at the middle of the gift, as a finger (phone) or the mouse (laptop) would land it.
+  async function tapCreuset() {
+    const box = (await creuset().boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    if (testInfo.project.use.hasTouch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+  }
+  // Timers stand still, so the gift stays mid-untie for the second tap.
+  await page.clock.install();
+  await page.goto(LIST);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await tapCreuset();
+  await creuset().evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+  );
+  await expect(creuset()).toHaveAttribute("data-state", "untying");
+  await tapCreuset();
+  await expect(creuset()).toBeFocused();
+
+  await page.clock.runFor(UNWRAP_MS);
+  await expect(page.getByRole("dialog", { name: /Le Creuset/ })).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
 });
 
 test("'My list' lands on the owner example", async ({ page }) => {
