@@ -84,6 +84,9 @@ test.describe("with test sign-in (next dev, AUTH_TEST_MODE=1)", () => {
     await form.getByRole("button", { name: "Sign in as test user" }).click();
 
     await expect(page).toHaveURL(`${TEST_AUTH_URL}/join/abc123`);
-    await expect(page.getByRole("heading", { level: 1, name: "You're invited" })).toBeVisible();
+    // abc123 was never issued, so the invite page says so (e2e/family.spec.ts covers real links).
+    await expect(
+      page.getByRole("heading", { level: 1, name: "This invite link isn't valid anymore" }),
+    ).toBeVisible();
   });
 });

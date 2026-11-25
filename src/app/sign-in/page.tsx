@@ -7,8 +7,8 @@ import { isTestAuthEnabled } from "@/auth/test-mode";
 import { APP_NAME } from "@/config/app";
 import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
-import { GiftStack } from "@/ui/GiftStack";
 import { GoogleMark } from "@/ui/GoogleMark";
+import { FIELD, WelcomeLayout } from "@/ui/WelcomeLayout";
 
 export const metadata: Metadata = { title: `Sign in · ${APP_NAME}` };
 
@@ -22,27 +22,22 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const callbackPath = safeCallbackPath(params.callbackUrl);
   if (await getCurrentUser()) redirect(callbackPath);
   return (
-    <main className="mx-auto grid w-full flex-1 content-start justify-items-center gap-2 px-4 pt-3 pb-10 laptop:max-w-[1120px] laptop:grid-cols-[minmax(0,1fr)_460px] laptop:content-center laptop:items-center laptop:gap-[72px] laptop:px-12 laptop:pt-6 laptop:pb-12">
-      <div className="grid h-[250px] w-full items-end justify-items-center overflow-x-clip laptop:h-[520px] laptop:overflow-x-visible">
-        <GiftStack />
-      </div>
-      <section className="grid w-full max-w-[460px] gap-4 rounded-xl bg-card px-[22px] py-[26px] shadow-card laptop:p-9">
-        <h1 className="text-cobalt">{APP_NAME}</h1>
-        <p className="text-lead text-ink-2">Wishlists for the whole family, no duplicate gifts.</p>
-        <SignInForms
-          callbackPath={callbackPath}
-          failed={params.error !== undefined}
-          testMode={isTestAuthEnabled({
-            NODE_ENV: process.env.NODE_ENV,
-            AUTH_TEST_MODE: process.env.AUTH_TEST_MODE,
-          })}
-        />
-        <p className="text-label text-ink-2">
-          We only keep your name, email and Google profile photo. Kids don&apos;t need an account; a
-          parent adds them.
-        </p>
-      </section>
-    </main>
+    <WelcomeLayout>
+      <h1 className="text-cobalt">{APP_NAME}</h1>
+      <p className="text-lead text-ink-2">Wishlists for the whole family, no duplicate gifts.</p>
+      <SignInForms
+        callbackPath={callbackPath}
+        failed={params.error !== undefined}
+        testMode={isTestAuthEnabled({
+          NODE_ENV: process.env.NODE_ENV,
+          AUTH_TEST_MODE: process.env.AUTH_TEST_MODE,
+        })}
+      />
+      <p className="text-label text-ink-2">
+        We only keep your name, email and Google profile photo. Kids don&apos;t need an account; a
+        parent adds them.
+      </p>
+    </WelcomeLayout>
   );
 }
 
@@ -79,8 +74,6 @@ function SignInForms({
     </>
   );
 }
-
-const FIELD = "min-h-12 w-full rounded-md border-2 border-line-2 bg-card px-3";
 
 /** Only rendered with AUTH_TEST_MODE=1 outside production: signs in fake @example.test users. */
 function TestSignInForm({ callbackPath }: { callbackPath: string }) {
