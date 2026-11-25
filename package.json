@@ -17,6 +17,7 @@
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
     "db:generate": "node scripts/drizzle-kit.mjs generate",
     "db:migrate": "node scripts/drizzle-kit.mjs migrate",
+    "db:seed": "node scripts/seed.mjs",
     "verify": "node scripts/verify.mjs"
   },
   "packageManager": "pnpm@12.23.0",
@@ -55,6 +56,7 @@
     "pg": "^8.23.1",
     "prettier": "^3.10.1",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^8.3.8",
     "vitest": "^5.1.1"

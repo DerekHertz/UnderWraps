@@ -10,7 +10,7 @@ A signed-in member keeps their own list at My list: each wish has a product link
 ## How to get to it (user POV)
 
 - `My list` in the header, or the `My list` card on the family home: `/my-list`.
-- `Add a wish` (or `Add your first wish` on an empty list) opens the editor sheet.
+- `Add a wish` (or `Add a first wish` on an empty list) opens the editor sheet.
 
 ## Driving it with Playwright (`verify/journey.spec.ts`)
 

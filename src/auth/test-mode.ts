@@ -8,8 +8,16 @@ import { users } from "@/db/schema";
 
 export const TEST_PROVIDER_ID = "test-credentials";
 
-/** Fake users only: anything else is refused even in test mode. */
-const TEST_EMAIL = /^[a-z0-9._+-]+@example\.test$/;
+/**
+ * Fake users only: anything else is refused even in test mode. `@example.test` is for e2e users;
+ * `@example.com` lets a developer sign in as someone from the demo seed (`pnpm db:seed`). Both
+ * domains are reserved (RFC 2606), so neither is a real mailbox.
+ */
+const TEST_EMAIL = /^[a-z0-9._+-]+@example\.(?:test|com)$/;
+
+export function isTestEmail(email: string): boolean {
+  return TEST_EMAIL.test(email);
+}
 
 export type AuthEnv = { NODE_ENV?: string; AUTH_TEST_MODE?: string };
 
@@ -23,7 +31,7 @@ export function isTestAuthEnabled(env: AuthEnv): boolean {
 
 /**
  * Config added in test mode: a Credentials provider that signs in (and creates on first use) any
- * `@example.test` user. Auth.js issues a JWT for credentials sign-ins, so the jwt callback opens a
+ * fake user. Auth.js issues a JWT for credentials sign-ins, so the jwt callback opens a
  * real database session and `encode` hands its token to the cookie instead: test users then go
  * through exactly the same session lookup as Google users.
  */
@@ -40,7 +48,7 @@ export function testAuthConfig(
         credentials: { email: { label: "Email", type: "email" }, name: { label: "Name" } },
         async authorize(input) {
           const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
-          if (!TEST_EMAIL.test(email)) return null;
+          if (!isTestEmail(email)) return null;
           const name =
             typeof input.name === "string" && input.name.trim()
               ? input.name.trim()

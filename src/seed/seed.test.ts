@@ -1,0 +1,143 @@
+import { eq, sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createTestDb, type PgliteDb } from "@/db/pglite";
+import { families, items, kidManagers, lists, members, users, invites } from "@/db/schema";
+import { getListView } from "@/lists/listView";
+import { DEMO_ADULTS, DEMO_CLAIMS, DEMO_KIDS, DEMO_FAMILY_NAME } from "./data";
+import { SeedRefusedError, runSeed, seedDemoFamily } from "./seed";
+
+let db: PgliteDb;
+beforeEach(async () => {
+  db = await createTestDb();
+});
+afterEach(async () => {
+  await db.$client.close();
+});
+
+/** Every row the seed writes, by identity, so "nothing changed" can't hide a delete-and-reinsert. */
+async function snapshot() {
+  const claimIds = await db.execute<{ id: string }>(sql`select id from claims order by id`);
+  return {
+    users: await db.select({ id: users.id, email: users.email }).from(users).orderBy(users.id),
+    families: await db.select({ id: families.id }).from(families).orderBy(families.id),
+    members: await db.select({ id: members.id }).from(members).orderBy(members.id),
+    kidManagers: await db
+      .select({ kid: kidManagers.kidMemberId, manager: kidManagers.managerMemberId })
+      .from(kidManagers)
+      .orderBy(kidManagers.kidMemberId),
+    lists: await db.select({ id: lists.id }).from(lists).orderBy(lists.id),
+    items: await db.select({ id: items.id, seq: items.seq }).from(items).orderBy(items.id),
+    invites: await db
+      .select({ id: invites.id, token: invites.token, revokedAt: invites.revokedAt })
+      .from(invites)
+      .orderBy(invites.id),
+    claims: claimIds.rows.map((r) => r.id),
+  };
+}
+
+describe("demo seed", () => {
+  it("seed is idempotent", async () => {
+    const first = await seedDemoFamily(db);
+    expect(first.familyCreated).toBe(true);
+    const afterFirst = await snapshot();
+
+    // The family is what ./data.ts says: 6 adults, 3 kids, every wish and claim.
+    const wishCount = [...DEMO_ADULTS, ...DEMO_KIDS].reduce((n, p) => n + p.wishes.length, 0);
+    expect(afterFirst.families).toHaveLength(1);
+    expect(afterFirst.users).toHaveLength(6);
+    expect(afterFirst.members).toHaveLength(9);
+    expect(afterFirst.kidManagers).toHaveLength(3);
+    expect(afterFirst.lists).toHaveLength(9);
+    expect(afterFirst.items).toHaveLength(wishCount);
+    expect(afterFirst.invites).toHaveLength(1);
+    expect(afterFirst.claims).toHaveLength(DEMO_CLAIMS.length);
+
+    // Running it again, and again, changes nothing: same rows, same ids, same invite link.
+    const second = await seedDemoFamily(db);
+    await seedDemoFamily(db);
+    expect(second.familyCreated).toBe(false);
+    expect(await snapshot()).toEqual(afterFirst);
+  });
+
+  it("completes a partly seeded family without duplicating the rest", async () => {
+    await seedDemoFamily(db);
+    const whole = await snapshot();
+    // Lose a wish and its claim, as if the first run had been interrupted before it.
+    await db.delete(items).where(eq(items.title, "Pour-over coffee kit"));
+    await seedDemoFamily(db);
+    const repaired = await snapshot();
+    expect(repaired.items).toHaveLength(whole.items.length);
+    expect(repaired.claims).toHaveLength(whole.claims.length);
+    expect(repaired.members).toEqual(whole.members);
+    expect(repaired.invites).toEqual(whole.invites);
+  });
+
+  it("all seed emails end with @example.com", async () => {
+    const declared = DEMO_ADULTS.map((a) => a.email);
+    expect(declared).toHaveLength(6);
+    for (const email of declared) expect(email).toMatch(/^[a-z.]+@example\.com$/);
+
+    await seedDemoFamily(db);
+    const stored = await db.select({ email: users.email }).from(users);
+    expect(stored).toHaveLength(6);
+    for (const { email } of stored) expect(email?.endsWith("@example.com")).toBe(true);
+  });
+
+  it("uses only example.com product links", async () => {
+    await seedDemoFamily(db);
+    const rows = await db.select({ url: items.url, title: items.title }).from(items);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const { url } of rows) expect(url).toMatch(/^https:\/\/example\.com\//);
+  });
+
+  it("gives every kid a manager and the family its name", async () => {
+    await seedDemoFamily(db);
+    const [family] = await db.select({ name: families.name }).from(families);
+    expect(family.name).toBe(DEMO_FAMILY_NAME);
+    const kids = await db.select({ id: members.id }).from(members).where(eq(members.kind, "kid"));
+    const managed = new Set((await snapshot()).kidManagers.map((k) => k.kid));
+    expect(kids).toHaveLength(3);
+    for (const kid of kids) expect(managed.has(kid.id)).toBe(true);
+  });
+
+  it("keeps the seeded claims out of the list owner's view", async () => {
+    const { familyId } = await seedDemoFamily(db);
+    const everyone = await db
+      .select({ id: members.id, name: members.displayName })
+      .from(members)
+      .where(eq(members.familyId, familyId));
+    const opal = everyone.find((m) => m.name === "Opal Marigold")!;
+    const basil = everyone.find((m) => m.name === "Basil Marigold")!;
+
+    // Basil claimed two of Opal's wishes. Opal's own view has no trace of it ...
+    const own = await getListView(db, { id: opal.id, familyId }, opal.id);
+    expect(own?.viewerIs).toBe("owner");
+    expect(JSON.stringify(own)).not.toMatch(/claim|Basil/i);
+    // ... while Basil, and everyone else, see the claims.
+    const seenByBasil = await getListView(db, { id: basil.id, familyId }, opal.id);
+    expect(seenByBasil?.viewerIs).toBe("family");
+    if (seenByBasil?.viewerIs !== "family") throw new Error("unreachable");
+    expect(seenByBasil.items.filter((i) => i.claim)).toHaveLength(2);
+  });
+
+  it("seed refuses in production without SEED_DEMO=1", async () => {
+    await expect(runSeed({ NODE_ENV: "production" }, db)).rejects.toThrow(SeedRefusedError);
+    // Only the exact value 1 counts as intent.
+    await expect(runSeed({ NODE_ENV: "production", SEED_DEMO: "true" }, db)).rejects.toThrow(
+      SeedRefusedError,
+    );
+    await expect(runSeed({ NODE_ENV: "production", SEED_DEMO: "" }, db)).rejects.toThrow(
+      SeedRefusedError,
+    );
+    expect(await db.select({ id: users.id }).from(users)).toEqual([]);
+
+    // Explicit opt-in works; so does any non-production environment.
+    await expect(runSeed({ NODE_ENV: "production", SEED_DEMO: "1" }, db)).resolves.toMatchObject({
+      familyCreated: true,
+    });
+    await expect(runSeed({ NODE_ENV: "development" }, db)).resolves.toMatchObject({
+      familyCreated: false,
+    });
+    await expect(runSeed({}, db)).resolves.toMatchObject({ familyCreated: false });
+  });
+});

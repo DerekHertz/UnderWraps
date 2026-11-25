@@ -75,7 +75,7 @@ function SignInForms({
   );
 }
 
-/** Only rendered with AUTH_TEST_MODE=1 outside production: signs in fake @example.test users. */
+/** Only rendered with AUTH_TEST_MODE=1 outside production: signs in fake @example.test (and demo-seed @example.com) users. */
 function TestSignInForm({ callbackPath }: { callbackPath: string }) {
   return (
     <form
