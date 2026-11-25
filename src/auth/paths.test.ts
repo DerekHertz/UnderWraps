@@ -41,6 +41,10 @@ describe("sign-in guard paths", () => {
       "evil.example",
       "//evil.example",
       "///evil.example",
+      // The validator's own stand-in host: only the raw leading "//" gives these away.
+      "//app.invalid/join/review",
+      "//app.invalid",
+      "/\\app.invalid/join/review",
       "/\\evil.example",
       "\\/evil.example",
       "/\\/evil.example",
@@ -60,5 +64,60 @@ describe("sign-in guard paths", () => {
     ]) {
       expect(safeCallbackPath(bad), JSON.stringify(bad)).toBe("/");
     }
+  });
+
+  // The guarantee, checked on every output instead of on hand-picked cases: the result is "/" or a
+  // path on this site that starts with exactly one "/", whatever origin the app runs on, and it
+  // passes validation again unchanged.
+  it("only ever returns a same-site path, for any mix of hostile pieces", () => {
+    const C = String.fromCharCode;
+    const pieces = [
+      "/",
+      "//",
+      "\\",
+      "/\\",
+      ".",
+      "..",
+      "./",
+      "%2e",
+      "%2F",
+      "%5C",
+      "@",
+      ":",
+      "?",
+      "#",
+      "app.invalid",
+      "evil.example",
+      "/join",
+      "https:",
+      "javascript:",
+      " ",
+      C(9),
+      C(10),
+      C(0),
+    ];
+    const origins = ["https://gifts.example", "http://app.invalid", "http://localhost:3000"];
+    let accepted = 0;
+    for (const a of pieces) {
+      for (const b of pieces) {
+        for (const c of pieces) {
+          const input = a + b + c;
+          const out = safeCallbackPath(input);
+          if (out === "/") continue;
+          accepted++;
+          const label = JSON.stringify(input);
+          // Two leading slashes or backslashes name a host, never a path here.
+          expect(/^[/\\]{2}/.test(input), label).toBe(false);
+          expect(out.startsWith("/") && !/^\/[/\\]/.test(out), label).toBe(true);
+          expect(/[\u0000- \u007f\\]/.test(out), label).toBe(false);
+          for (const origin of origins) {
+            expect(new URL(out, origin).origin, `${label} on ${origin}`).toBe(origin);
+          }
+          expect(safeCallbackPath(out), label).toBe(out);
+        }
+      }
+    }
+    // The table must exercise the accepting branch too, or the loop proves nothing.
+    expect(accepted).toBeGreaterThan(100);
   });
 });

@@ -30,13 +30,16 @@ const CALLBACK_BASE = new URL("http://app.invalid");
 /** C0 controls, DEL and backslashes: browsers drop or rewrite these while parsing a URL. */
 const UNSAFE_URL_CHARS = /[\u0000-\u001f\u007f\\]/;
 
+/** Exactly one leading slash. "//host" names a host, and it can name CALLBACK_BASE's own. */
+const ONE_LEADING_SLASH = /^\/(?!\/)/;
+
 /**
- * Where to send someone after sign-in, as a same-site path, or "/" for anything else, so a crafted
- * link can't bounce a fresh session to another site. The value is parsed the way a browser would
- * and the result is what callers redirect to, never the raw input.
+ * Where to send someone after sign-in: "/" or a same-site path starting with exactly one "/", so a
+ * crafted link can't bounce a fresh session to another site. The value is parsed the way a browser
+ * would and the result is what callers redirect to, never the raw input.
  */
 export function safeCallbackPath(value: unknown): string {
-  if (typeof value !== "string" || !value.startsWith("/") || UNSAFE_URL_CHARS.test(value)) {
+  if (typeof value !== "string" || !ONE_LEADING_SLASH.test(value) || UNSAFE_URL_CHARS.test(value)) {
     return "/";
   }
   let url: URL;

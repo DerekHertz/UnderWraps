@@ -27,6 +27,22 @@ test("signed-out invite visitor is asked to sign in, keeping the invite", async 
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
 });
 
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  // The server-rendered form is all there is: it must already carry the invite, never "/".
+  test("Google form keeps the invitation", async ({ page }) => {
+    await page.goto("/join/review-invitation");
+    await expect(page).toHaveURL(/\/sign-in\?callbackUrl=%2Fjoin%2Freview-invitation$/);
+    const button = page.getByRole("button", { name: "Continue with Google" });
+    await expect(button).toBeVisible();
+    const callback = await button.evaluate(
+      (el: HTMLButtonElement) => el.form && new FormData(el.form).get("callbackUrl"),
+    );
+    expect(callback).toBe("/join/review-invitation");
+  });
+});
+
 test.describe("with test sign-in (next dev, AUTH_TEST_MODE=1)", () => {
   test.use({ baseURL: TEST_AUTH_URL });
 
