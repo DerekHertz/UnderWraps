@@ -56,6 +56,8 @@ export default defineConfig({
       reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
       env: {
         ...disposableDb("start"),
+        // A production build refuses AUTH_TEST_MODE (src/env.ts), even one from .env.local.
+        AUTH_TEST_MODE: "",
         // Build the /dev design gallery into this production build so e2e can test it (src/app/dev/gate.ts).
         GIFT_DEV_UI: "1",
         AUTH_SECRET: E2E_AUTH_SECRET,

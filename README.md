@@ -11,14 +11,16 @@ pnpm install
 pnpm dev            # http://localhost:3000
 ```
 
-| Command             | What it does                                                                                                                                                               |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm lint`         | ESLint (next/core-web-vitals + typescript)                                                                                                                                 |
-| `pnpm format:check` | Prettier check (`pnpm format` to fix)                                                                                                                                      |
-| `pnpm typecheck`    | `next typegen && tsc --noEmit`                                                                                                                                             |
-| `pnpm test`         | Vitest unit tests (`src/**/*.test.ts(x)`)                                                                                                                                  |
-| `pnpm test:e2e`     | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias |
-| `pnpm check`        | lint + format check + typecheck + unit tests                                                                                                                               |
+| Command                 | What it does                                                                                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm lint`             | ESLint (next/core-web-vitals + typescript)                                                                                                                                 |
+| `pnpm format:check`     | Prettier check (`pnpm format` to fix)                                                                                                                                      |
+| `pnpm typecheck`        | `next typegen && tsc --noEmit`                                                                                                                                             |
+| `pnpm test`             | Vitest unit tests (`src/**/*.test.ts(x)`)                                                                                                                                  |
+| `pnpm test:e2e`         | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias |
+| `pnpm check`            | lint + format check + typecheck + unit tests                                                                                                                               |
+| `pnpm smoke:prod <url>` | Read-only checks that a deployed URL is a production build: sign-in offers Google only, `/dev/ui` and `/test/*` are not served                                             |
+| `pnpm smoke:local`      | `next build` + `next start` on a free port with a throwaway PGlite database, then the same checks                                                                          |
 
 ## Database
 
@@ -48,7 +50,13 @@ Auth.js v5 (`next-auth`) with Google sign-in and database sessions (a `sessions`
 - Ask "who is signed in" only through `getCurrentUser()` and "who am I in this family" only through `getCurrentMember(familyId)` (`src/auth/current.ts`, server-only). Both read the session at request time and return `null` when signed out or not a member. Nothing takes a user id from the client.
 - `src/proxy.ts` sends visitors with no session cookie to `/sign-in` (except `/sign-in`, `/join/*`, `/dev/*`, `/api/auth/*` and static files). It is an optimistic check that never touches the database; pages still call `getCurrentUser()`.
 - Env: `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (see `.env.example`). Google redirect URI: `<origin>/api/auth/callback/google`.
-- Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in any `@example.test` user without Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
+- Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in any `@example.test` user without Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested), and a production build or `next start` with `AUTH_TEST_MODE` set refuses to start (`src/env.ts`). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
+
+## Environment and deploy
+
+`src/env.ts` checks the environment from `next.config.ts`, so `next build`, `next start` and `next dev` stop with a message that names every bad variable (never its value). A Vercel production deploy (`VERCEL_ENV=production`) must have `DATABASE_URL`, `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`, and must not have `GIFT_DEV_UI`. Any production build refuses `AUTH_TEST_MODE`. Local dev, tests and CI need none of them.
+
+Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setup checklist. Vercel builds with `scripts/vercel-build.mjs` (`vercel.json`): `next build`, then on a production deploy only, `pnpm db:migrate` over Neon's direct connection (`DATABASE_URL_UNPOOLED`). Preview deploys never migrate.
 
 ## Families and invites
 
