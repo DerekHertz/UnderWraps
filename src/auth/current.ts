@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import { getDb } from "@/db";
-import type { FamilyId } from "@/db/ids";
+import type { FamilyId, MemberId } from "@/db/ids";
 import { members } from "@/db/schema";
 import { auth } from "./index";
 
@@ -16,6 +16,12 @@ export type CurrentUser = {
 };
 
 export type CurrentMember = typeof members.$inferSelect;
+
+/**
+ * A member who may act in their family: always an adult, as the session resolved them. Kids never
+ * sign in, so a kid can't be one, and the type keeps a kid's row from being passed as an actor.
+ */
+export type AdultMember = { id: MemberId; familyId: FamilyId; kind: "adult" };
 
 /**
  * Who is signed in, from the database session behind the request's cookie; null when signed out

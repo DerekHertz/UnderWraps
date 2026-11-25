@@ -15,10 +15,17 @@ import { claim } from "@/db/test-fixtures";
 import { createFamily, joinFamily } from "@/family/actions";
 import { getInviteSettings, getMyFamily } from "@/family/queries";
 import { removeItem, saveItem } from "@/items/actions";
-import { canEditList, type ListEditor } from "@/items/can-edit-list";
-import { getKidListEditor, getMyListEditor } from "@/items/editor";
+import type { AdultMember } from "@/auth/current";
+import { canEditList } from "@/items/can-edit-list";
+import {
+  getKidListEditor,
+  getMyListEditor,
+  requireListOfItem,
+  requireListOfMember,
+} from "@/items/editor";
 import { listOfMember } from "@/items/store";
 import { addKidAction, removeKidAction, renameKidAction } from "./actions";
+import { memberIdInput } from "./input";
 import { getKidsIManage } from "./queries";
 
 // Drives the kids and wish server actions the way a request does: only the session cookie is faked
@@ -54,7 +61,7 @@ beforeEach(() => {
   requestCookie = "";
 });
 
-type Adult = { userId: string; member: ListEditor };
+type Adult = { userId: string; member: AdultMember };
 
 async function signInAs(userId: string) {
   const sessionToken = randomUUID();
@@ -91,12 +98,12 @@ async function newUser(name: string) {
   return user.id;
 }
 
-async function memberOf(userId: string): Promise<ListEditor> {
+async function memberOf(userId: string): Promise<AdultMember> {
   const [member] = await db
     .select({ id: members.id, familyId: members.familyId })
     .from(members)
     .where(eq(members.userId, userId));
-  return member;
+  return { ...member, kind: "adult" };
 }
 
 /** A signed-in adult with a new family (left signed in), and the family's invite token. */
@@ -229,6 +236,51 @@ describe("kid profiles", () => {
 
     // The manager's own id goes to their own editor.
     expect(await outcome(getKidListEditor(ann.member.id))).toEqual({ redirect: "/my-list" });
+  });
+
+  it("an id from the URL is the same id in any letter case", async () => {
+    const ann = await founder("Ann");
+    const robinId = await addKidNamed("Robin");
+
+    // Parsed once at the boundary into the stored (lowercase) spelling.
+    const annUpper = memberIdInput.parse(ann.member.id.toUpperCase());
+    expect.soft(annUpper).toBe(ann.member.id);
+    expect.soft(await outcome(getKidListEditor(annUpper))).toEqual({ redirect: "/my-list" });
+
+    const robinUpper = memberIdInput.parse(robinId.toUpperCase());
+    expect((await getKidListEditor(robinUpper)).kid).toEqual({ id: robinId, displayName: "Robin" });
+  });
+
+  it("canEditList: a kid cannot edit their own list", async () => {
+    const ann = await founder("Ann");
+    const robinId = await addKidNamed("Robin");
+    await saveItem({ status: "idle" }, form({ ...WISH, kidId: robinId }));
+    const robinsList = (await listOfMember(db, robinId))!;
+    const [robinsWish] = (await getKidListEditor(robinId)).items;
+
+    // Robin's own member row as the actor: the type rules it out, and so does the helper.
+    const robin = (await memberRow(robinId))!;
+    // @ts-expect-error a kid is not an adult member
+    expect.soft(await canEditList(robin, robinsList)).toBe(false);
+    // A kid's id dressed up as an adult is still not the list's adult owner.
+    const disguised: AdultMember = { id: robinId, familyId: ann.member.familyId, kind: "adult" };
+    expect.soft(await canEditList(disguised, robinsList)).toBe(false);
+
+    // Each wish lookup: add names Robin's list, edit and delete name Robin's wish.
+    const lookups = {
+      add: (actor: AdultMember) => requireListOfMember(actor, robinId),
+      edit: (actor: AdultMember) => requireListOfItem(actor, robinsWish.id),
+      delete: (actor: AdultMember) => requireListOfItem(actor, robinsWish.id),
+    };
+    for (const [action, lookup] of Object.entries(lookups)) {
+      for (const actor of [robin as unknown as AdultMember, disguised]) {
+        expect.soft(await outcome(lookup(actor)), action).toEqual({ status: 404 });
+      }
+      // Her manager still gets through.
+      expect(await outcome(lookup(ann.member)), action).toMatchObject({
+        value: { id: robinsList.id },
+      });
+    }
   });
 
   it("canEditList: other adult cannot edit kid list", async () => {

@@ -1,6 +1,7 @@
 import { and, asc, count, eq, inArray } from "drizzle-orm";
+import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
-import type { FamilyId, MemberId } from "@/db/ids";
+import type { MemberId } from "@/db/ids";
 import { items, kidManagers, lists, members } from "@/db/schema";
 
 // Kid profiles on any database handle (the app's, or a test's). A kid is a `members` row of kind
@@ -12,7 +13,7 @@ import { items, kidManagers, lists, members } from "@/db/schema";
 // matches no row, so callers answer 404.
 
 /** The adult acting, as the session resolved them. Never a client-sent id. */
-export type KidManager = { id: MemberId; familyId: FamilyId };
+export type KidManager = AdultMember;
 
 export type Kid = { id: MemberId; displayName: string };
 

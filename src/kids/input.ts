@@ -13,5 +13,8 @@ export const kidNameInput = z
   .min(1, "Give them a name.")
   .max(KID_NAME_MAX, `Keep the name under ${KID_NAME_MAX} characters.`);
 
-/** A member id from a form field or URL. Anything that isn't a uuid is nobody. */
-export const memberIdInput = z.uuid().transform((id) => id as MemberId);
+/**
+ * A member id from a form field or URL, in the lowercase spelling Postgres stores and returns, so
+ * it compares equal to an id from the session. Anything that isn't a uuid is nobody.
+ */
+export const memberIdInput = z.uuid().transform((id) => id.toLowerCase() as MemberId);

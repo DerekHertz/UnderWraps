@@ -1,13 +1,13 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
-import { getCurrentMember, getCurrentUser } from "@/auth/current";
+import { getCurrentMember, getCurrentUser, type AdultMember } from "@/auth/current";
 import { signInRedirectPath } from "@/auth/paths";
 import { getDb } from "@/db";
 import type { ItemId, MemberId } from "@/db/ids";
 import { getMyFamily } from "@/family/queries";
 import { kidListPath } from "@/kids/paths";
 import { managedKidById, type Kid } from "@/kids/store";
-import { canEditList, type EditableList, type ListEditor } from "./can-edit-list";
+import { canEditList, type EditableList } from "./can-edit-list";
 import { itemsOnList, listOfItem, listOfMember, type EditorItem } from "./store";
 
 // Where every editor request starts: the signed-in member, from the session alone. Signed out goes
@@ -16,20 +16,20 @@ import { itemsOnList, listOfItem, listOfMember, type EditorItem } from "./store"
 export const MY_LIST_PATH = "/my-list";
 
 /**
- * The signed-in member, or a redirect to sign-in (back to `returnTo`) / a 404 when there is none.
- * Kids never sign in, so this is always an adult.
+ * The signed-in adult, or a redirect to sign-in (back to `returnTo`) / a 404 when there is none.
+ * Kids never sign in, so a signed-in member is an adult; the kind check makes that hold here too.
  */
-export async function requireEditor(returnTo = MY_LIST_PATH): Promise<ListEditor> {
+export async function requireEditor(returnTo = MY_LIST_PATH): Promise<AdultMember> {
   if (!(await getCurrentUser())) redirect(signInRedirectPath(returnTo, ""));
   const family = await getMyFamily();
   const me = family && (await getCurrentMember(family.id));
-  if (!me) notFound();
-  return { id: me.id, familyId: me.familyId };
+  if (me?.kind !== "adult") notFound();
+  return { id: me.id, familyId: me.familyId, kind: "adult" };
 }
 
 /** `memberId`'s list, if the editor may edit it (their own, or a kid's they manage); else a 404. */
 export async function requireListOfMember(
-  editor: ListEditor,
+  editor: AdultMember,
   memberId: MemberId,
 ): Promise<EditableList> {
   const list = await listOfMember(await getDb(), memberId);
@@ -38,7 +38,10 @@ export async function requireListOfMember(
 }
 
 /** The list `itemId` is on, if the editor may edit it; a 404 for unknown items and other lists. */
-export async function requireListOfItem(editor: ListEditor, itemId: ItemId): Promise<EditableList> {
+export async function requireListOfItem(
+  editor: AdultMember,
+  itemId: ItemId,
+): Promise<EditableList> {
   const list = await listOfItem(await getDb(), itemId);
   if (!list || !(await canEditList(editor, list))) notFound();
   return list;
@@ -54,6 +57,7 @@ export async function getMyListEditor(): Promise<{ items: EditorItem[] }> {
 /**
  * What `/members/[memberId]/edit` shows: a kid's wishes, for the adult who manages them. Your own
  * id goes to `/my-list`; anyone else (another adult, someone else's kid, a stranger) is a 404.
+ * `kidId` comes from `memberIdInput`, so it is in the stored lowercase spelling and compares equal.
  */
 export async function getKidListEditor(
   kidId: MemberId,
