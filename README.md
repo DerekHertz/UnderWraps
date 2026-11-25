@@ -41,6 +41,15 @@ E2E never reuses a running server by default: if something already listens on th
 
 The app name is a placeholder that lives only in `src/config/app.ts` (`APP_NAME`). Copy `.env.example` to `.env.local` for local secrets.
 
+## Auth
+
+Auth.js v5 (`next-auth`) with Google sign-in and database sessions (a `sessions` row; the cookie holds only an opaque token). Config is `src/auth/config.ts`. We store only the Google account id (`accounts.provider_account_id`) and the profile's name, email and image (`users`); OAuth tokens are dropped before they reach the database (`src/auth/adapter.ts`).
+
+- Ask "who is signed in" only through `getCurrentUser()` and "who am I in this family" only through `getCurrentMember(familyId)` (`src/auth/current.ts`, server-only). Both read the session at request time and return `null` when signed out or not a member. Nothing takes a user id from the client.
+- `src/proxy.ts` sends visitors with no session cookie to `/sign-in` (except `/sign-in`, `/join/*`, `/dev/*`, `/api/auth/*` and static files). It is an optimistic check that never touches the database; pages still call `getCurrentUser()`.
+- Env: `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (see `.env.example`). Google redirect URI: `<origin>/api/auth/callback/google`.
+- Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in any `@example.test` user without Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
+
 ## Design system
 
 Tokens live in `src/ui/theme.css` (from design brief #1); components in `src/ui/`. Tailwind's default palette, radii and shadows are cleared, so only the tokens exist. Run `pnpm dev` and open `/dev/ui` for a gallery of every component and state, and `/dev/ui/list` for a member list built from the same fake data. Add `?season=off` to turn the Christmas layer off. The `/dev` pages 404 in production builds unless `GIFT_DEV_UI=1` is set at build time (the e2e suite sets it).
