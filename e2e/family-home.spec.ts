@@ -243,7 +243,7 @@ async function bensListUrl(ann: Page) {
   return ann.url();
 }
 
-test("a member of another family, an unknown id and a malformed id are a real 404", async ({
+test("a member of another family, an unknown id and malformed ids are a real 404", async ({
   page,
   browser,
   request,
@@ -261,9 +261,14 @@ test("a member of another family, an unknown id and a malformed id are a real 40
   await expect(
     cal.getByRole("heading", { level: 1, name: "The Castillo family", exact: true }),
   ).toBeVisible();
-  // Someone else's member, an id that is no member, and a malformed id: each is a real 404 that
-  // tells the outsider nothing about Ben.
-  for (const url of [bensList, `/members/${randomUUID()}`, "/members/not-a-member-id"]) {
+  // Someone else's member, an id that is no member, and malformed ids (one that looks like a file
+  // name): each is a real 404 that tells the outsider nothing about Ben.
+  for (const url of [
+    bensList,
+    `/members/${randomUUID()}`,
+    "/members/not-a-member-id",
+    "/members/not-a-member.txt",
+  ]) {
     const response = await cal.goto(url);
     expect(response!.status(), url).toBe(404);
     await expect(cal.getByText("This page could not be found.")).toBeVisible();
