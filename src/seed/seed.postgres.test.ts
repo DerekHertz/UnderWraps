@@ -14,7 +14,7 @@ import { families, members, users } from "@/db/schema";
 import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
 import { activeInviteToken, createFamilyWithOwner, joinByInvite } from "@/family/store";
 import { addKid } from "@/kids/store";
-import { DEMO_ADULTS, DEMO_FAMILY_ID, DEMO_FAMILY_NAME } from "./data";
+import { DEMO_ADULTS, DEMO_FAMILY_ID, DEMO_FAMILY_NAME, DEMO_KIDS } from "./data";
 import { SeedConflictError, seedDemoFamily } from "./seed";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
@@ -101,6 +101,28 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     expect(await db.select({ id: families.id }).from(families)).toEqual([{ id: DEMO_FAMILY_ID }]);
     const emails = await db.select({ email: users.email }).from(users).orderBy(users.email);
     expect(emails.map((u) => u.email)).toEqual(DEMO_ADULTS.map((a) => a.email).sort());
+    expect(await memberNames()).toEqual({
+      adults: DEMO_ADULTS.map((a) => a.email).sort(),
+      kids: DEMO_KIDS.map((k) => k.name).sort(),
+    });
+  }
+
+  /** Who the family rows are: adults by email, kids by name. */
+  async function memberNames() {
+    const rows = await db
+      .select({ kind: members.kind, name: members.displayName, email: users.email })
+      .from(members)
+      .leftJoin(users, eq(users.id, members.userId));
+    return {
+      adults: rows
+        .filter((r) => r.kind === "adult")
+        .map((r) => r.email)
+        .sort(),
+      kids: rows
+        .filter((r) => r.kind === "kid")
+        .map((r) => r.name)
+        .sort(),
+    };
   }
 
   it("seeds nothing when Opal creates her own family while the seed starts", async () => {
@@ -226,7 +248,7 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     expect(order).toEqual(["seed", "ruth"]);
   });
 
-  it("doesn't deadlock with a kid being added to the demo family during the seed", async () => {
+  it("refuses, without deadlocking, when a non-seed kid is added to the demo family during the seed", async () => {
     // Adding a kid inserts into members, then checks the family row (a foreign key). The seed is
     // held at its lock on families when the kid insert starts.
     const opal = await signIn(db, OPAL);
@@ -244,8 +266,12 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     await waitFor(() => waitsOnLock(kidSession.pid));
     await release();
 
+    // Moss's insert holds a write lock on members, so the seed waits for it to commit. Kids have
+    // no user row, so only the member rows show the seed that the demo family isn't demo-only.
     expect(await adding).toMatchObject({ displayName: "Moss" });
-    expect(await seeding).toBe("seeded");
-    await expectDemoOnly();
+    expect(await seeding).toBeInstanceOf(SeedConflictError);
+    // The seed rolled back whole and Moss stays: Opal and her family, one kid, nothing else.
+    expect(await memberNames()).toEqual({ adults: [OPAL.email], kids: ["Moss"] });
+    expect(await db.select({ email: users.email }).from(users)).toEqual([{ email: OPAL.email }]);
   });
 });

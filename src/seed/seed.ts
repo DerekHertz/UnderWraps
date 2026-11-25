@@ -33,8 +33,9 @@ import {
 // called Marigold).
 //
 // The seed is for a fresh or demo-only database. It runs in one transaction that first locks out
-// every sign-in and membership write, then refuses if the database holds any other family or any user who isn't
-// a seed adult. A refusal, or any failure later on, rolls the whole run back.
+// every sign-in and membership write, then refuses if the database holds any other family, any user
+// who isn't a seed adult, or any kid the seed doesn't define. A refusal, or any failure later on,
+// rolls the whole run back.
 
 export type SeedEnv = { NODE_ENV?: string; SEED_DEMO?: string };
 
@@ -202,7 +203,8 @@ async function seedLocked(db: Db, demo: FamilySummary | null): Promise<SeedSumma
 
 /**
  * The demo family (the row with DEMO_FAMILY_ID), or null before the first run. Throws
- * SeedConflictError when the database has any other family, or any user who isn't a seed adult.
+ * SeedConflictError when the database has any other family, any user who isn't a seed adult, or
+ * any kid who isn't one of DEMO_KIDS (or is a second of the same name).
  */
 async function demoFamilyIn(db: Db): Promise<FamilySummary | null> {
   const [other] = await db
@@ -218,6 +220,19 @@ async function demoFamilyIn(db: Db): Promise<FamilySummary | null> {
     .where(or(isNull(users.email), notInArray(users.email, emails)))
     .limit(1);
   if (stranger) throw new SeedConflictError(`the user ${stranger.email ?? "(no email)"}`);
+  // Kids have no user row, so the user check can't see them. Every adult member is a seed adult
+  // (the check above covers every user, and families holds only the demo family), so what is left
+  // is the kids: each must be one of DEMO_KIDS, once. Seed kids already there are a resumed run.
+  const kids = await db
+    .select({ name: members.displayName })
+    .from(members)
+    .where(eq(members.kind, "kid"));
+  const known = new Set<string>(DEMO_KIDS.map((k) => kidNameInput.parse(k.name)));
+  const seen = new Set<string>();
+  for (const { name } of kids) {
+    if (!known.has(name) || seen.has(name)) throw new SeedConflictError(`the kid "${name}"`);
+    seen.add(name);
+  }
   const [demo] = await db
     .select({ id: families.id, name: families.name })
     .from(families)

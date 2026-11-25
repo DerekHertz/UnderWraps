@@ -5,6 +5,7 @@ import { families, items, kidManagers, lists, members, users, invites } from "@/
 import { getListView } from "@/lists/listView";
 import { DEMO_ADULTS, DEMO_CLAIMS, DEMO_FAMILY_ID, DEMO_KIDS, DEMO_FAMILY_NAME } from "./data";
 import { createFamilyWithOwner } from "@/family/store";
+import { addKid } from "@/kids/store";
 import { SeedConflictError, SeedRefusedError, runSeed, seedDemoFamily } from "./seed";
 
 let db: PgliteDb;
@@ -139,6 +140,35 @@ describe("demo seed", () => {
 
     await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
     await expect(seedDemoFamily(db)).rejects.toThrow(/ruth@example\.test/);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("refuses a demo family that holds a kid the seed doesn't know, and writes nothing", async () => {
+    // A kid has no user row, so only the member rows show it. Moss is not in DEMO_KIDS.
+    const [opal] = await db
+      .insert(users)
+      .values({ name: "Opal Marigold", email: DEMO_ADULTS[0].email })
+      .returning();
+    const { family } = await createFamilyWithOwner(db, opal, DEMO_FAMILY_NAME, DEMO_FAMILY_ID);
+    const [manager] = await db.select({ id: members.id }).from(members);
+    await addKid(db, { id: manager.id, familyId: family.id, kind: "adult" }, "Moss");
+    const before = await snapshot();
+
+    await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
+    await expect(seedDemoFamily(db)).rejects.toThrow(/"Moss"/);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("refuses a second kid with a seed kid's name", async () => {
+    await seedDemoFamily(db);
+    const [opal] = await db
+      .select({ id: members.id })
+      .from(members)
+      .where(eq(members.displayName, "Opal Marigold"));
+    await addKid(db, { id: opal.id, familyId: DEMO_FAMILY_ID, kind: "adult" }, "Pip");
+    const before = await snapshot();
+
+    await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
     expect(await snapshot()).toEqual(before);
   });
 
