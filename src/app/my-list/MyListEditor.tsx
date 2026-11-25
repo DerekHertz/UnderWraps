@@ -4,6 +4,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { removeItem } from "@/items/actions";
 import type { EditorItem } from "@/items/store";
+import type { Kid } from "@/kids/store";
 import { Button, buttonClasses } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { cx } from "@/ui/cx";
@@ -12,14 +13,19 @@ import { clothFor, formatPrice } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
 import { ItemForm } from "./ItemForm";
+import { listWords, type ListWords } from "./listWords";
 
 type Content =
   { kind: "add" } | { kind: "edit"; item: EditorItem } | { kind: "remove"; item: EditorItem };
 /** One showing of the sheet. A new showing gets a new id, even for the same item. */
 type Open = Content & { id: number };
 
-/** The owner's wishes as plain cards (never wrapped), with add, edit and remove-with-confirm. */
-export function MyListEditor({ items }: { items: EditorItem[] }) {
+/**
+ * A list's wishes as plain cards (never wrapped), with add, edit and remove-with-confirm: the
+ * signed-in member's own (`kid` absent), or a kid's they manage.
+ */
+export function MyListEditor({ items, kid }: { items: EditorItem[]; kid?: Kid }) {
+  const words = listWords(kid);
   const [open, setOpen] = useState<Open | null>(null);
   // The showing on screen now, read by saves and removes that finish after the user moved on.
   const showing = useRef<number | null>(null);
@@ -50,10 +56,10 @@ export function MyListEditor({ items }: { items: EditorItem[] }) {
     <>
       <section className="mt-2 mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div>
-          <h1>My list</h1>
+          <h1 className="break-words">{words.heading}</h1>
           <p className="mt-1 max-w-[46ch] text-lead text-ink-2">
-            {items.length > 0 && `${count} `}Whatever your family picks stays a surprise, even from
-            you.
+            {items.length > 0 && `${count} `}
+            {words.lead}
           </p>
         </div>
         {items.length > 0 && (
@@ -71,7 +77,7 @@ export function MyListEditor({ items }: { items: EditorItem[] }) {
 
       {items.length === 0 ? (
         <EmptyState
-          title="Nothing on your list yet"
+          title={words.emptyTitle}
           cloth="lattice"
           action={
             <button
@@ -85,11 +91,11 @@ export function MyListEditor({ items }: { items: EditorItem[] }) {
             </button>
           }
         >
-          Paste a link to something you&apos;d love. Your family will see it wrapped up.
+          {words.emptyBody}
         </EmptyState>
       ) : (
         <ul
-          aria-label="My wishes"
+          aria-label={words.listLabel}
           className="grid gap-3 laptop:grid-cols-2 laptop:gap-x-[22px] laptop:gap-y-[18px]"
         >
           {items.map((item) => (
@@ -109,6 +115,7 @@ export function MyListEditor({ items }: { items: EditorItem[] }) {
           <RemoveConfirm
             key={open.id}
             item={open.item}
+            words={words}
             titleId={sheetTitle}
             onDone={() => close(open.id)}
           />
@@ -116,6 +123,8 @@ export function MyListEditor({ items }: { items: EditorItem[] }) {
           <ItemForm
             key={open.id}
             item={open.kind === "edit" ? open.item : null}
+            kid={kid}
+            words={words}
             titleId={sheetTitle}
             onDone={() => close(open.id)}
           />
@@ -178,10 +187,12 @@ function WishCard({
 
 function RemoveConfirm({
   item,
+  words,
   titleId,
   onDone,
 }: {
   item: EditorItem;
+  words: ListWords;
   titleId: string;
   onDone: () => void;
 }) {
@@ -198,7 +209,7 @@ function RemoveConfirm({
         Remove this wish?
       </h2>
       <p className="text-ink-2">
-        <b className="text-ink">{item.title}</b> comes off your list for everyone.
+        <b className="text-ink">{item.title}</b> comes off {words.whose} list for everyone.
       </p>
       <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
         <Button variant="ghost" onClick={onDone} data-autofocus>

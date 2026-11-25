@@ -1,18 +1,26 @@
 import "server-only";
+import { getDb } from "@/db";
+import type { AdultMember } from "@/auth/current";
 import type { FamilyId, ListId, MemberId } from "@/db/ids";
+import type { MemberKind } from "@/db/schema";
+import { managesKid } from "@/kids/store";
 
-/** The member doing the edit, as the session resolved them (never a client-sent id). */
-export type ListEditor = { id: MemberId; familyId: FamilyId };
-
-/** A wishlist as stored: whose it is and which family it lives in. */
-export type EditableList = { id: ListId; memberId: MemberId; familyId: FamilyId };
+/** A wishlist as stored: whose it is, what kind of member they are, and which family it is in. */
+export type EditableList = {
+  id: ListId;
+  memberId: MemberId;
+  ownerKind: MemberKind;
+  familyId: FamilyId;
+};
 
 /**
- * Who may add, change or remove wishes on `list`. Every item mutation asks this first.
- *
- * M1 (#7): the list's owner, inside their own family. #6 adds the second case here, an adult who
- * manages the kid that owns the list (`kid_managers`); it is async so that lookup fits.
+ * Who may add, change or remove wishes on `list`, inside the list's own family: an adult's list
+ * only by that adult, a kid's list only by the adult who manages the kid (`kid_managers`, #6).
+ * The owner's kind comes from the database, so a kid's id posing as the actor is never the owner.
+ * Every item mutation asks this first.
  */
-export async function canEditList(actor: ListEditor, list: EditableList): Promise<boolean> {
-  return actor.familyId === list.familyId && actor.id === list.memberId;
+export async function canEditList(actor: AdultMember, list: EditableList): Promise<boolean> {
+  if (actor.familyId !== list.familyId) return false;
+  if (list.ownerKind === "adult") return actor.id === list.memberId;
+  return managesKid(await getDb(), actor, list.memberId);
 }

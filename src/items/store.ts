@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { ItemId, MemberId } from "@/db/ids";
-import { items, lists } from "@/db/schema";
+import { items, lists, members } from "@/db/schema";
 import type { EditableList } from "./can-edit-list";
 import type { ItemInput } from "./input";
 
@@ -26,11 +26,20 @@ const editorColumns = {
   note: items.note,
 };
 
-const listColumns = { id: lists.id, memberId: lists.memberId, familyId: lists.familyId };
+const listColumns = {
+  id: lists.id,
+  memberId: lists.memberId,
+  ownerKind: members.kind,
+  familyId: lists.familyId,
+};
 
 /** The member's own list (every member has exactly one), or null if they have none. */
 export async function listOfMember(db: Db, memberId: MemberId): Promise<EditableList | null> {
-  const [list] = await db.select(listColumns).from(lists).where(eq(lists.memberId, memberId));
+  const [list] = await db
+    .select(listColumns)
+    .from(lists)
+    .innerJoin(members, eq(members.id, lists.memberId))
+    .where(eq(lists.memberId, memberId));
   return list ?? null;
 }
 
@@ -40,6 +49,7 @@ export async function listOfItem(db: Db, itemId: ItemId): Promise<EditableList |
     .select(listColumns)
     .from(items)
     .innerJoin(lists, eq(lists.id, items.listId))
+    .innerJoin(members, eq(members.id, lists.memberId))
     .where(eq(items.id, itemId));
   return list ?? null;
 }

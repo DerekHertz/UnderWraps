@@ -63,8 +63,16 @@ Auth.js v5 (`next-auth`) with Google sign-in and database sessions (a `sessions`
 `src/items/`: `input.ts` holds `itemInput`, the one zod schema for a wish, used by both the editor form (`src/app/my-list/ItemForm.tsx`, for instant inline errors) and the server actions (`actions.ts`, the check that counts). Links must be http(s) and are stored normalized (a bare `rei.com/x` gets `https://`); prices are typed in dollars and stored as integer `priceCents`, parsed without floating point.
 
 - Every mutation takes the actor from the session (`editor.ts`), loads the target list from the database (the item's own list, or the actor's for an add) and asks `canEditList(actor, list)` (`can-edit-list.ts`) before writing. Anything else is a 404. A client-sent item id only names the target.
-- `canEditList` allows only the list's owner for now; #6 adds kid managers there.
+- `canEditList` allows the list's owner, or the adult who manages the kid that owns it (a `kid_managers` row in the same family). It is the one check for every list mutation.
 - The editor never reads claims.
+
+## Kids
+
+`src/kids/`: kids don't sign in. A kid is a `members` row of kind `kid` with no `userId`, one `kid_managers` link to the adult who added them, and their own list, created in one transaction (`store.ts` `addKid`). M1 has one manager per kid; co-managers and handing a kid to another adult are on the Later list (#15).
+
+- `/kids` ("Kids I manage") adds, renames and removes kids. "Edit {kid}'s list" opens `/members/[memberId]/edit`, which is the My list editor on the kid's list; adds there name the kid (`kidId`) and `canEditList` decides.
+- Every kids action takes the adult from the session, parses its fields with zod (`input.ts`) and only matches a kid that adult manages, in their family; anything else (an adult, someone else's kid, another family) is a 404 and changes nothing.
+- Removing a kid is one `DELETE` of the kid's `members` row, after a confirm. Foreign-key cascades delete their list, its items, any claims on those items and the manager link inside that statement, so it all goes or none of it does. It can't be undone.
 
 ## Design system
 
