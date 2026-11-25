@@ -3,14 +3,13 @@
 // that may CREATE DATABASE (CI runs a postgres service for this; see README).
 // Each run migrates a throwaway database and drops it afterwards.
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { Client, Pool } from "pg";
+import type { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Db, MIGRATIONS_FOLDER } from "./client";
+import type { Db } from "./client";
 import type { MemberId } from "./ids";
 import { kidManagers, members } from "./schema";
 import { addAdult, addKid, createFamily, pgError, PG } from "./test-fixtures";
+import { createTestDatabase, type TestDatabase } from "./test-postgres";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -35,18 +34,11 @@ async function waitFor(condition: () => Promise<boolean>, timeoutMs = 5000) {
 }
 
 describe.skipIf(!serverUrl)("kid_has_manager on a real Postgres server", () => {
-  const dbName = `gift_test_${crypto.randomUUID().replaceAll("-", "")}`;
-  let dbUrl: string;
+  let testDb: TestDatabase;
   let pool: Pool;
   let db: Db;
-  const sessions: Client[] = [];
 
-  async function session() {
-    const client = new Client({ connectionString: dbUrl });
-    await client.connect();
-    sessions.push(client);
-    return client;
-  }
+  const session = () => testDb.connect();
 
   async function managerCount(kidId: MemberId) {
     const rows = await db.select().from(kidManagers).where(eq(kidManagers.kidMemberId, kidId));
@@ -54,26 +46,12 @@ describe.skipIf(!serverUrl)("kid_has_manager on a real Postgres server", () => {
   }
 
   beforeAll(async () => {
-    const admin = new Client({ connectionString: serverUrl });
-    await admin.connect();
-    await admin.query(`create database ${dbName}`);
-    await admin.end();
-    const url = new URL(serverUrl!);
-    url.pathname = `/${dbName}`;
-    dbUrl = url.toString();
-    pool = new Pool({ connectionString: dbUrl });
-    const pgDb = drizzle({ client: pool });
-    await migrate(pgDb, { migrationsFolder: MIGRATIONS_FOLDER });
-    db = pgDb;
+    testDb = await createTestDatabase(serverUrl!);
+    ({ pool, db } = testDb);
   });
 
   afterAll(async () => {
-    await Promise.all(sessions.map((s) => s.end().catch(() => {})));
-    await pool?.end();
-    const admin = new Client({ connectionString: serverUrl });
-    await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it("runs at the server's default READ COMMITTED isolation", async () => {

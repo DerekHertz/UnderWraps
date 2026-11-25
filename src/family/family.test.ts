@@ -11,8 +11,9 @@ import { getDb } from "@/db";
 import type { FamilyId, InviteToken } from "@/db/ids";
 import type { PgliteDb } from "@/db/pglite";
 import { invites, lists, members, sessions, users } from "@/db/schema";
+import { getHome } from "@/lists/queries";
 import { createFamily, joinFamily, resetInvite } from "./actions";
-import { getFamilyHome, getInviteSettings, getJoinDecision, getMyFamily } from "./queries";
+import { getInviteSettings, getJoinDecision, getMyFamily } from "./queries";
 
 // Drives the family server actions and reads the way a request does: the session cookie is the
 // only thing faked (as in src/auth/auth.test.ts), and every query goes to a fresh PGlite database.
@@ -109,8 +110,10 @@ async function listsOf(who: Person) {
     .where(eq(members.userId, who.userId));
 }
 
+/** The family home's names as the signed-in member sees it: their own first, then everyone else. */
 async function homeNames(familyId: FamilyId) {
-  return (await getFamilyHome(familyId)).members.map((m) => m.displayName);
+  const { me, others } = (await getHome(familyId)).home;
+  return [me, ...others].map((m) => m.displayName);
 }
 
 describe("family membership and invites", () => {
@@ -125,10 +128,9 @@ describe("family membership and invites", () => {
 
     const family = await getMyFamily();
     expect(family).toMatchObject({ name: "Whitfield" });
-    const home = await getFamilyHome(family!.id);
-    expect(home.members).toEqual([
-      { id: home.viewerId, displayName: "Ann Whitfield", kind: "adult" },
-    ]);
+    const { home } = await getHome(family!.id);
+    expect(home.me).toMatchObject({ displayName: "Ann Whitfield", kind: "adult" });
+    expect(home.others).toEqual([]);
     expect(await listsOf(ann)).toHaveLength(1);
     expect((await getInviteSettings(family!.id)).token).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
@@ -171,7 +173,7 @@ describe("family membership and invites", () => {
     expect(await outcome(joinFamily(form({ token })))).toEqual({ redirect: "/" });
 
     expect(await getMyFamily()).toEqual(family);
-    expect(await homeNames(family.id)).toEqual(["Ann", "Ben"]);
+    expect(await homeNames(family.id)).toEqual(["Ben", "Ann"]);
     expect(await listsOf(ben)).toHaveLength(1);
     expect(await getJoinDecision(token)).toEqual({ status: "member", family });
   });
@@ -194,7 +196,7 @@ describe("family membership and invites", () => {
     expect(await membershipsOf(ann)).toHaveLength(1);
     expect(await membershipsOf(ben)).toHaveLength(1);
     expect(await listsOf(ben)).toHaveLength(1);
-    expect(await homeNames(family.id)).toEqual(["Ann", "Ben"]);
+    expect(await homeNames(family.id)).toEqual(["Ben", "Ann"]);
   });
 
   it("joinFamily rejects a revoked token", async () => {
@@ -270,19 +272,19 @@ describe("family membership and invites", () => {
 
     const mallory = await person("Mallory");
     await signInAs(mallory);
-    expect(await outcome(getFamilyHome(family.id))).toEqual({ status: 404 });
+    expect(await outcome(getHome(family.id))).toEqual({ status: 404 });
     expect(await outcome(getInviteSettings(family.id))).toEqual({ status: 404 });
     expect(await outcome(resetInvite(form({ familyId: family.id })))).toEqual({ status: 404 });
     expect(await outcome(resetInvite(form({ familyId: "not-a-uuid" })))).toEqual({ status: 404 });
 
     // A member of another family is no closer.
     await familyOf(mallory, "Mallory's");
-    expect(await outcome(getFamilyHome(family.id))).toEqual({ status: 404 });
+    expect(await outcome(getHome(family.id))).toEqual({ status: 404 });
     expect(await outcome(getInviteSettings(family.id))).toEqual({ status: 404 });
 
     // Signed out, the same.
     requestCookie = "";
-    expect(await outcome(getFamilyHome(family.id))).toEqual({ status: 404 });
+    expect(await outcome(getHome(family.id))).toEqual({ status: 404 });
     expect(await outcome(getInviteSettings(family.id))).toEqual({ status: 404 });
     expect(await getJoinDecision(token)).toBeNull();
     expect(await getMyFamily()).toBeNull();

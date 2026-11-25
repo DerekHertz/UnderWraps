@@ -1,41 +1,38 @@
 import Link from "next/link";
-import type { FamilyId } from "@/db/ids";
-import { getFamilyHome } from "@/family/queries";
+import type { FamilyId, MemberId } from "@/db/ids";
+import { managedBy, wishCount } from "@/lists/labels";
+import type { MemberCard } from "@/lists/listView";
+import { MY_LIST_PATH, memberPath } from "@/lists/paths";
+import { getHome } from "@/lists/queries";
 import { buttonClasses } from "@/ui/Button";
 import { Icon } from "@/ui/icons";
 import { MiniBundle } from "@/ui/MiniBundle";
 
-/**
- * Minimal family home for #5: the family name, who is in it, and the way to invite more people.
- * #8 replaces the member list with the real home (tiles, open counts, kids first).
- */
+/** The family home: your own list first, then everyone else's, and the way to invite more people. */
 export async function FamilyHome({ familyId }: { familyId: FamilyId }) {
-  const { family, viewerId, members } = await getFamilyHome(familyId);
-  const count = members.length === 1 ? "Just you so far." : `${members.length} people so far.`;
+  const { family, home } = await getHome(familyId);
+  const lede =
+    home.others.length === 0
+      ? "Just you so far. Invite the family and their lists show up here."
+      : `${home.others.length + 1} people. Open anyone's list to see what they're wishing for.`;
   return (
-    <main className="mx-auto grid w-full max-w-[880px] gap-8 px-4 pt-4 pb-16 laptop:px-12 laptop:pt-8">
-      <section className="grid gap-2">
+    <main className="mx-auto grid w-full max-w-[1240px] content-start gap-8 px-4 pt-4 pb-16 laptop:grid-cols-[minmax(0,1fr)_340px] laptop:gap-x-14 laptop:px-12 laptop:pt-8 laptop:pb-24">
+      <section className="grid gap-2 laptop:col-span-2">
         <h1>The {family.name} family</h1>
-        <p className="text-lead text-ink-2">{count}</p>
+        <p className="text-lead text-ink-2">{lede}</p>
       </section>
-      <section aria-labelledby="members-heading" className="grid gap-2">
+      <section aria-labelledby="members-heading" className="grid content-start gap-2">
         <h2 id="members-heading" className="font-display text-section">
           Everyone
         </h2>
-        <ul aria-label="Family members" className="grid">
-          {members.map((member) => (
-            <li
-              key={member.id}
-              className="flex min-h-[72px] items-center gap-4 border-b-2 border-line py-2"
-            >
-              <MiniBundle personId={member.id} name={member.displayName} />
-              <span className="font-bold">{member.displayName}</span>
-              {member.id === viewerId && <span className="text-ink-2">You</span>}
-            </li>
+        <ul aria-label="Family members" className="grid laptop:grid-cols-2 laptop:gap-x-7">
+          <MemberRow card={home.me} href={MY_LIST_PATH} viewerId={home.me.id} mine />
+          {home.others.map((card) => (
+            <MemberRow key={card.id} card={card} href={memberPath(card.id)} viewerId={home.me.id} />
           ))}
         </ul>
       </section>
-      <section className="grid gap-3 rounded-lg bg-cobalt-pale p-[18px] laptop:grid-cols-[1fr_auto] laptop:items-center">
+      <section className="grid content-start gap-3 self-start rounded-lg bg-cobalt-pale p-[18px]">
         <div>
           <h2 className="font-display text-section">Someone missing?</h2>
           <p className="mt-0.5 text-label text-ink-2">
@@ -48,5 +45,48 @@ export async function FamilyHome({ familyId }: { familyId: FamilyId }) {
         </Link>
       </section>
     </main>
+  );
+}
+
+/** One person: avatar, name (yours reads "My list"), kid badge, and how many wishes they have. */
+function MemberRow({
+  card,
+  href,
+  viewerId,
+  mine = false,
+}: {
+  card: MemberCard;
+  href: string;
+  viewerId: MemberId;
+  mine?: boolean;
+}) {
+  const kid = card.kind === "kid";
+  return (
+    <li className="border-b-2 border-line">
+      <Link
+        href={href}
+        className="flex min-h-[72px] items-center gap-4 py-2 text-ink no-underline"
+        data-member={mine ? "me" : kid ? "kid" : "adult"}
+      >
+        <MiniBundle personId={card.id} name={card.displayName} />
+        <span className="grid min-w-0 flex-1">
+          <span className="truncate font-bold">{mine ? "My list" : card.displayName}</span>
+          {(mine || kid) && (
+            <span className="flex min-w-0 items-center gap-1.5 text-aside text-ink-2">
+              {kid && (
+                <span className="rounded-pill bg-new-bg px-[7px] text-meta font-bold text-new-ink">
+                  Kid
+                </span>
+              )}
+              <span className="truncate">
+                {mine ? card.displayName : managedBy(card.managers, viewerId)}
+              </span>
+            </span>
+          )}
+        </span>
+        <span className="shrink-0 text-aside text-ink-2">{wishCount(card.itemCount)}</span>
+        <Icon name="forward" />
+      </Link>
+    </li>
   );
 }
