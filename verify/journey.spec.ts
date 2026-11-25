@@ -110,7 +110,7 @@ async function addWish(page: Page, wish: Wish, submit: string, listName: string)
   ).toHaveAttribute("href", wish.url);
 }
 
-test("M1 user flow", async ({ page: ann, browser, context }, testInfo) => {
+test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) => {
   const { step, finish } = recorder(testInfo);
   const run = `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -140,7 +140,11 @@ test("M1 user flow", async ({ page: ann, browser, context }, testInfo) => {
       await ann.getByRole("button", { name: "Copy invite link" }).click();
       await expect(ann.getByRole("status")).toHaveText("Copied. Paste it in the family chat.");
       invite = await ann.evaluate(() => navigator.clipboard.readText());
-      expect(invite).toMatch(/\/join\/[A-Za-z0-9_-]{43}$/);
+      // Ben's browser will open this exact link: it must point at the server under test.
+      const link = new URL(invite);
+      expect(link.origin, "invite link origin").toBe(new URL(baseURL!).origin);
+      expect(link.pathname).toMatch(/^\/join\/[A-Za-z0-9_-]{43}$/);
+      expect(link.search + link.hash, "invite link carries only the token").toBe("");
     });
 
     await step("second-user-joins", "Ben opens the invite, signs in and joins", ben, async () => {
@@ -237,14 +241,15 @@ test("M1 user flow", async ({ page: ann, browser, context }, testInfo) => {
         await expect(ann.getByText(/getting it|Claimed/)).toHaveCount(0);
 
         const all = await responses();
-        const kinds = new Set(all.map((r) => `${r.method} ${r.kind}`));
-        expect([...kinds], "every channel was exercised").toEqual(
+        // Ann's own list, however it was reached. The family home also came down and carries no
+        // wishes, so only these responses count as evidence that the claimed wish was rendered.
+        const ownList = all.filter((r) => new URL(r.url).pathname === "/my-list");
+        const withWish = ownList
+          .filter((r) => r.body.includes(v60.title))
+          .map((r) => `${r.method} ${r.kind}`);
+        expect(withWish, "owner-list responses that carried the claimed wish").toEqual(
           expect.arrayContaining(["GET html", "GET rsc", "POST rsc"]),
         );
-        expect(
-          all.filter((r) => r.body.includes(v60.title)).length,
-          "responses that carried Ann's wishes",
-        ).toBeGreaterThan(0);
         for (const r of all) {
           const where = `${r.method} ${r.kind} ${r.url}`;
           // The family home rightly names Ben as a member; Ann's own list never names a claimer.
@@ -260,14 +265,21 @@ test("M1 user flow", async ({ page: ann, browser, context }, testInfo) => {
       { blocking: false },
     );
 
-    await step("unclaim", "Ben unclaims it", ben, async () => {
-      await openList(ben, "Ann Whitfield");
-      const detail = await openGift(ben, v60.title);
-      await detail.getByRole("button", { name: "Unclaim" }).click();
-      await expect(detail.getByRole("button", { name: "I'll get this" })).toBeEnabled();
-      await closeGift(ben);
-      await expect(tile(ben, v60.title).locator(".claim-tag")).toHaveCount(0);
-    });
+    // The manager check below claims a different wish on a different list, so it runs either way.
+    await step(
+      "unclaim",
+      "Ben unclaims it",
+      ben,
+      async () => {
+        await openList(ben, "Ann Whitfield");
+        const detail = await openGift(ben, v60.title);
+        await detail.getByRole("button", { name: "Unclaim" }).click();
+        await expect(detail.getByRole("button", { name: "I'll get this" })).toBeEnabled();
+        await closeGift(ben);
+        await expect(tile(ben, v60.title).locator(".claim-tag")).toHaveCount(0);
+      },
+      { blocking: false },
+    );
 
     await step(
       "manager-sees-kid-claims",

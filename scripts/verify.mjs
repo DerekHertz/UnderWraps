@@ -2,7 +2,15 @@
 // local `next dev` with fake data, then prints a pass/fail summary and exits non-zero on any
 // failure. Local and CI only; it never targets a deployed app. See .claude/skills/verify-gift-app.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -34,9 +42,35 @@ if (await portInUse(port)) {
   process.exit(2);
 }
 
-// Evidence of earlier runs is replaced; this run's survives teardown.
-rmSync(artifacts, { recursive: true, force: true });
+// Evidence of earlier runs is replaced; this run's survives teardown. Only what this verifier wrote
+// is removed, and only from a directory it can tell is its own: VERIFY_ARTIFACTS may point at a
+// folder the user keeps other things in.
+const MARKER = ".verify-artifacts";
+const OWNED = ["phone", "laptop", "results", "playwright", MARKER];
+if (existsSync(artifacts)) {
+  const found = readdirSync(artifacts);
+  const ours = found.includes(MARKER) || found.every((f) => OWNED.includes(f));
+  if (!ours) {
+    console.error(
+      `verify: ${artifacts} is not empty and was not made by verify, so it is left untouched.\n` +
+        "Point VERIFY_ARTIFACTS at an empty or new folder (or a previous verify output folder).",
+    );
+    process.exit(2);
+  }
+  for (const f of found.filter((name) => OWNED.includes(name))) {
+    rmSync(path.join(artifacts, f), { recursive: true, force: true });
+  }
+}
+mkdirSync(artifacts, { recursive: true });
+writeFileSync(
+  path.join(artifacts, MARKER),
+  "Made by `pnpm verify`; its outputs here are replaced each run.\n",
+);
 const dbRoot = mkdtempSync(path.join(tmpdir(), "gift-app-verify-"));
+
+// Anything after `pnpm verify` goes to Playwright (`pnpm verify --project phone`, `--list`): the
+// same lifecycle and cleanup, but no journey summary since the run may not cover every step.
+const passthrough = process.argv.slice(2);
 
 let status;
 try {
@@ -47,6 +81,7 @@ try {
       "test",
       "-c",
       "verify/playwright.config.ts",
+      ...passthrough,
     ],
     {
       cwd: root,
@@ -65,6 +100,8 @@ try {
   // Playwright stops the dev server it started; remove only the scratch database.
   rmSync(dbRoot, { recursive: true, force: true });
 }
+
+if (passthrough.length > 0) process.exit(status);
 
 const resultsDir = path.join(artifacts, "results");
 const files = existsSync(resultsDir)

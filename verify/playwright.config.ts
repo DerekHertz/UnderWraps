@@ -1,5 +1,3 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
@@ -12,8 +10,12 @@ const baseURL = `http://localhost:${PORT}`;
 // Throwaway value so Auth.js can sign cookies. Not a real secret; never used outside verification.
 const VERIFY_AUTH_SECRET = "verify-only-not-a-secret-0123456789abcdef";
 
-// The runner creates and removes this folder; a bare `playwright test -c` run makes its own.
-process.env.VERIFY_DB_ROOT ??= mkdtempSync(path.join(tmpdir(), "gift-app-verify-"));
+// The runner creates and removes this folder. A bare `playwright test -c` would leave one behind
+// (even with --list), so this config only loads through `pnpm verify`.
+const DB_ROOT = process.env.VERIFY_DB_ROOT;
+if (!DB_ROOT) {
+  throw new Error("Run this through `pnpm verify` (extra arguments go to Playwright).");
+}
 
 export default defineConfig({
   testDir: ".",
@@ -52,7 +54,7 @@ export default defineConfig({
     env: {
       // Empty, not unset: Next.js never fills a variable that is already set from .env files.
       DATABASE_URL: "",
-      PGLITE_DATA_DIR: path.join(process.env.VERIFY_DB_ROOT, "db"),
+      PGLITE_DATA_DIR: path.join(DB_ROOT, "db"),
       AUTH_TEST_MODE: "1",
       AUTH_SECRET: VERIFY_AUTH_SECRET,
     },
