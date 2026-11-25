@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import type { ItemId, MemberId } from "@/db/ids";
 import { getMyFamily } from "@/family/queries";
 import { kidListPath } from "@/kids/paths";
+import { getListView, type OwnerListView } from "@/lists/listView";
 import { managedKidById, type Kid } from "@/kids/store";
 import { canEditList, type EditableList } from "./can-edit-list";
 import { itemsOnList, listOfItem, listOfMember, type EditorItem } from "./store";
@@ -47,11 +48,15 @@ export async function requireListOfItem(
   return list;
 }
 
-/** What `/my-list` shows: the signed-in member's own wishes. Never any claim. */
-export async function getMyListEditor(): Promise<{ items: EditorItem[] }> {
+/**
+ * What `/my-list` shows: the signed-in member's own wishes, read like every list view through
+ * getListView, whose redaction step leaves no claim key on an owner's items (#9).
+ */
+export async function getMyListEditor(): Promise<{ items: OwnerListView["items"] }> {
   const editor = await requireEditor();
-  const list = await requireListOfMember(editor, editor.id);
-  return { items: await itemsOnList(await getDb(), list) };
+  const view = await getListView(await getDb(), editor, editor.id);
+  if (view?.viewerIs !== "owner") notFound();
+  return { items: view.items };
 }
 
 /**

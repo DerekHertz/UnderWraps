@@ -181,9 +181,9 @@ test("opening a member shows their items", async ({ page, browser }, testInfo) =
     "href",
     BEN_WISHES[0].url,
   );
-  // No claim info on this ticket: no claim tags, no claim control.
+  // Nothing is claimed yet: no claim tags, and the claim control offers it (#9).
   await expect(page.locator(".claim-tag")).toHaveCount(0);
-  await expect(detail.getByRole("button", { name: /get this|claim/i })).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "I'll get this" })).toBeEnabled();
   await ben.context().close();
 });
 

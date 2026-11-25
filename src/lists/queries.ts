@@ -10,8 +10,8 @@ import {
   getFamilyHomeView,
   getListView,
   type FamilyHomeView,
-  type ListView,
   type Viewer,
+  type ViewerListView,
 } from "./listView";
 import { MY_LIST_PATH } from "./paths";
 
@@ -61,15 +61,19 @@ export async function memberPage(rawMemberId: string): Promise<MemberPage> {
   return { to: "list", viewer, memberId: memberId.data };
 }
 
-/** `/members/[memberId]`: that member's list, where memberPage() says the session may see it. */
+/**
+ * `/members/[memberId]`: that member's list, where memberPage() says the session may see it. It is
+ * never the viewer's own (that goes to /my-list), so it always carries each wish's claim.
+ */
 export async function getMemberList(
   rawMemberId: string,
-): Promise<{ viewerId: MemberId; list: ListView }> {
+): Promise<{ viewerId: MemberId; list: ViewerListView }> {
   const page = await memberPage(rawMemberId);
   if (page.to === "sign-in") redirect(SIGN_IN_PATH);
   if (page.to === "my-list") redirect(MY_LIST_PATH);
   if (page.to === "not-found") notFound();
   const view = await getListView(await getDb(), page.viewer, page.memberId);
   if (!view) notFound();
+  if (view.viewerIs === "owner") redirect(MY_LIST_PATH);
   return { viewerId: page.viewer.id, list: view };
 }

@@ -33,7 +33,7 @@ Both commands run drizzle-kit through `scripts/drizzle-kit.mjs`, which loads `.e
 
 `drizzle/0001_kid_has_manager.sql` is hand-written (`pnpm db:generate --custom`): a deferred trigger that keeps every kid profile managed by at least one adult. It locks the kid's `members` row before checking, so concurrent removals of a kid's managers are serialized and the last one is rejected. Tests use `createTestDb()` (`src/db/pglite.ts`) for a fresh migrated database. PGlite has a single connection, so the two-session tests in `src/db/kid-managers.postgres.test.ts` need a real Postgres server: they run when `TEST_POSTGRES_URL` names a role that may `CREATE DATABASE` (CI provides one; locally they are skipped when it's unset), e.g. `TEST_POSTGRES_URL=postgres://postgres@localhost:5432/postgres pnpm test src/db`.
 
-Read claims only through `claimsVisibleTo` (`src/db/claims.ts`), which hides them from the list owner. Outside `src/db/**` and `src/claims/**`, ESLint rejects static imports and re-exports of the `claims` table from the schema module (named or `import * as`, by `@/db/schema` or a relative path, with or without a file extension) in any `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts` or `.cts` file. It does not see dynamic `import()` or `require()`.
+Read claims only through `claimsVisibleTo` (`src/db/claims.ts`), which hides them from the list owner (see Claims below). Outside `src/db/**` and `src/claims/**`, ESLint rejects static imports and re-exports of the `claims` table from the schema module (named or `import * as`, by `@/db/schema` or a relative path, with or without a file extension) in any `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts` or `.cts` file. It does not see dynamic `import()` or `require()`.
 
 First e2e run needs a browser: `pnpm exec playwright install chromium`.
 
@@ -64,7 +64,7 @@ Auth.js v5 (`next-auth`) with Google sign-in and database sessions (a `sessions`
 
 - Every mutation takes the actor from the session (`editor.ts`), loads the target list from the database (the item's own list, or the actor's for an add) and asks `canEditList(actor, list)` (`can-edit-list.ts`) before writing. Anything else is a 404. A client-sent item id only names the target.
 - `canEditList` allows the list's owner, or the adult who manages the kid that owns it (a `kid_managers` row in the same family). It is the one check for every list mutation.
-- The editor never reads claims.
+- `/my-list` reads its wishes through `getListView` (as the list's owner), so it gets the owner's claim-free view (see Claims below). The kid editor reads only wishes.
 
 ## Kids
 
@@ -73,6 +73,15 @@ Auth.js v5 (`next-auth`) with Google sign-in and database sessions (a `sessions`
 - `/kids` ("Kids I manage") adds, renames and removes kids. "Edit {kid}'s list" opens `/members/[memberId]/edit`, which is the My list editor on the kid's list; adds there name the kid (`kidId`) and `canEditList` decides.
 - Every kids action takes the adult from the session, parses its fields with zod (`input.ts`) and only matches a kid that adult manages, in their family; anything else (an adult, someone else's kid, another family) is a 404 and changes nothing.
 - Removing a kid is one `DELETE` of the kid's `members` row, after a confirm. Foreign-key cascades delete their list, its items, any claims on those items and the manager link inside that statement, so it all goes or none of it does. It can't be undone.
+
+## Claims
+
+`src/claims/`: "I'll get this". Everyone in a family sees who is getting each wish, except the wish's owner, whose browser never receives anything about claims: not in the HTML, the RSC payload or an action response.
+
+- Every list render goes through `getListView` (`src/lists/listView.ts`), which reads claims only through `claimsVisibleTo` and passes the list to `redactForViewer` (`src/claims/redaction.ts`), the one redaction step. The owner gets an `OwnerListView`, whose type has no claim field and whose items carry no claim key at all; anyone else gets a `ViewerListView` with `claim: { byMe, claimerName } | null` per wish. A kid never signs in, so the adults who manage a kid see claims on the kid's list like everyone else.
+- `claimItem` / `unclaimItem` (`actions.ts`, rules in `store.ts`) take the actor from the session. You can't claim your own wish; a manager may claim their kid's (parents buy for their kids); only the claimer can unclaim. Results are `{ ok: true }` or `{ ok: false, reason }` and never name a claimer; an owner always gets `own_item` for their own wish, whether or not it is claimed.
+- The `claims_item_unique` constraint decides races: the insert does nothing on conflict, so of any number of concurrent claims exactly one lands and the rest get `already_claimed` (`src/claims/claims.postgres.test.ts` runs it on a real server).
+- No list read is cached (`"use cache"`): list pages read the session, so they render per request inside Suspense and only the claim-free shell is prerendered. `e2e/claim-redaction.spec.ts` records every HTML, RSC and action response the owner receives and checks none carries the claim.
 
 ## Design system
 

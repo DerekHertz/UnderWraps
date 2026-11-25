@@ -1,13 +1,15 @@
 import "server-only";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { redactForViewer } from "@/claims/redaction";
 import type { Db } from "@/db";
+import { claimsVisibleTo } from "@/db/claims";
 import type { FamilyId, ItemId, MemberId } from "@/db/ids";
 import { items, kidManagers, members, type MemberKind } from "@/db/schema";
 
-// What a family member may see of each other's lists. Every list page and the family home render
-// from these DTOs and nothing else. No claim data is read here: #9 adds claims to ListItem through
-// claimsVisibleTo, which already returns nothing to the list's owner.
+// What a family member may see of each other's lists. Every list page, the owner's own list and the
+// family home render from these DTOs and nothing else. getListView reads claims only through
+// claimsVisibleTo and hands them to redactForViewer, the one step that decides what the viewer gets.
 
 /** The person looking, as `getCurrentMember` found them. Never taken from the client. */
 export type Viewer = { id: MemberId; familyId: FamilyId };
@@ -17,6 +19,7 @@ export type Person = { id: MemberId; displayName: string };
 /** A family member as the family sees them. A kid lists the adults who manage their list. */
 export type Member = Person & { kind: MemberKind; managers: Person[] };
 
+/** A wish, as anyone may see it. Never any claim data: see ViewerListItem. */
 export type ListItem = {
   id: ItemId;
   title: string;
@@ -26,8 +29,26 @@ export type ListItem = {
   note: string | null;
 };
 
-/** One member's list, as someone in their family sees it. #9 adds each item's claim here. */
-export type ListView = { owner: Member; items: ListItem[] };
+/** Someone is getting this wish: whether it's the viewer, and who. Never the claimer's id. */
+export type ItemClaim = { byMe: boolean; claimerName: string };
+
+/** A wish with its claim (null: nobody has it yet), for anyone in the family but its owner. */
+export type ViewerListItem = ListItem & { claim: ItemClaim | null };
+
+/**
+ * Your own list. The type has no claim field anywhere, and the items carry no claim key at all
+ * (absent, not null), so an owner's page has nothing to render or serialize about claims.
+ */
+export type OwnerListView = { viewerIs: "owner"; owner: Member; items: ListItem[] };
+
+/**
+ * Someone else's list: every family member, including the adult who manages a kid's list, sees
+ * who is getting each wish.
+ */
+export type ViewerListView = { viewerIs: "family"; owner: Member; items: ViewerListItem[] };
+
+/** One member's list, as `viewer` may see it. Narrow on `viewerIs` before reading claims. */
+export type ListView = OwnerListView | ViewerListView;
 
 /** A member card on the family home. */
 export type MemberCard = Member & { itemCount: number };
@@ -46,7 +67,15 @@ export async function getListView(
 ): Promise<ListView | null> {
   const [owner] = await membersIn(db, viewer.familyId, memberId);
   if (!owner) return null;
-  const rows = await db
+  const [wishes, claims] = await Promise.all([
+    wishesOf(db, viewer.familyId, owner.id),
+    claimsVisibleTo(db, viewer.id, owner.id),
+  ]);
+  return redactForViewer({ owner, items: wishes, claims }, viewer);
+}
+
+function wishesOf(db: Db, familyId: FamilyId, ownerId: MemberId): Promise<ListItem[]> {
+  return db
     .select({
       id: items.id,
       title: items.title,
@@ -55,9 +84,8 @@ export async function getListView(
       note: items.note,
     })
     .from(items)
-    .where(and(eq(items.ownerMemberId, owner.id), eq(items.familyId, viewer.familyId)))
+    .where(and(eq(items.ownerMemberId, ownerId), eq(items.familyId, familyId)))
     .orderBy(asc(items.seq));
-  return { owner, items: rows };
 }
 
 /** Everyone in the viewer's family with their item counts, the viewer's own card first. */
