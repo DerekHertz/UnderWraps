@@ -31,28 +31,60 @@ export function getDb(): Promise<Db> {
 }
 
 async function openDb(env: NodeJS.ProcessEnv): Promise<Db> {
-  if (selectDriver(env) === "neon") {
-    // node-postgres on Vercel Fluid compute, as Neon recommends: one pool per function instance,
-    // shared by the requests it serves. DATABASE_URL is Neon's pooled (PgBouncer) URL, so many
-    // instances don't exhaust Postgres. Interactive transactions (kid + manager link, row locks)
-    // check out one client for their whole span.
-    const { Pool } = await import("pg");
-    const { drizzle } = await import("drizzle-orm/node-postgres");
-    const { attachDatabasePool } = await import("@vercel/functions");
-    const pool = new Pool({
-      connectionString: env.DATABASE_URL,
-      max: 10,
-      // attachDatabasePool keeps the instance alive this long after a client is released, so
-      // idle connections close cleanly before Vercel suspends it instead of leaking.
-      idleTimeoutMillis: 5_000,
-      // A suspended Neon compute takes a few hundred ms to wake; fail a request rather than hang.
-      connectionTimeoutMillis: 10_000,
-    });
-    attachDatabasePool(pool);
-    return drizzle({ client: pool });
-  }
+  if (selectDriver(env) === "neon") return sharedNeonDb(env.DATABASE_URL as string);
   // Local only: migrations are applied on open. PGLITE_DATA_DIR persists data
   // between restarts; unset means in-memory. Shared per process: see openSharedPglite.
   const { openSharedPglite } = await import("./pglite");
   return openSharedPglite(env.PGLITE_DATA_DIR);
+}
+
+const NEON_KEY = Symbol.for("gift-app.db.neon");
+
+/**
+ * The process-wide Neon database, opened on first use. Next bundles route handlers, pages and the
+ * proxy with separate copies of this module, so a module-level variable would give each copy its
+ * own pool, each with its own connection limit. globalThis is shared by all of them. A failed open
+ * is dropped, so the next request retries.
+ */
+function sharedNeonDb(connectionString: string): Promise<Db> {
+  const holder = globalThis as { [NEON_KEY]?: Promise<Db> };
+  const existing = holder[NEON_KEY];
+  if (existing) return existing;
+  const entry: Promise<Db> = openNeonDb(connectionString).catch((error: unknown) => {
+    if (holder[NEON_KEY] === entry) delete holder[NEON_KEY];
+    throw error;
+  });
+  holder[NEON_KEY] = entry;
+  return entry;
+}
+
+async function openNeonDb(connectionString: string): Promise<Db> {
+  // node-postgres on Vercel Fluid compute, as Neon recommends: one pool per function instance,
+  // shared by the requests it serves. DATABASE_URL is Neon's pooled (PgBouncer) URL, so many
+  // instances don't exhaust Postgres. Interactive transactions (kid + manager link, row locks)
+  // check out one client for their whole span.
+  const { Pool } = await import("pg");
+  const { drizzle } = await import("drizzle-orm/node-postgres");
+  const { attachDatabasePool } = await import("@vercel/functions");
+  const pool = new Pool({
+    connectionString,
+    max: 10,
+    // attachDatabasePool keeps the instance alive this long after a client is released, so
+    // idle connections close cleanly before Vercel suspends it instead of leaking.
+    idleTimeoutMillis: 5_000,
+    // A suspended Neon compute takes a few hundred ms to wake; fail a request rather than hang.
+    connectionTimeoutMillis: 10_000,
+  });
+  // pg-pool emits `error` after evicting an idle client whose connection dropped (Neon suspends,
+  // the pooler restarts). With no listener Node throws it and the whole instance goes down.
+  pool.on("error", logIdleClientError);
+  attachDatabasePool(pool);
+  return drizzle({ client: pool });
+}
+
+/** Logs only the error code: pg's messages can name the host. */
+function logIdleClientError(error: Error & { code?: string }): void {
+  console.error(
+    `[db] idle Postgres client dropped (code ${error.code ?? "unknown"}); pool continues`,
+  );
 }

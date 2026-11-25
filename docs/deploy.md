@@ -68,6 +68,8 @@ Set every variable except `ENABLE_EXPERIMENTAL_COREPACK` for **Production** only
 
 `ENABLE_EXPERIMENTAL_COREPACK=1` makes Vercel install with the pnpm version pinned in `package.json` (`packageManager`).
 
+Optional: in both database URLs, replace `sslmode=require` with `sslmode=verify-full`. node-postgres already verifies the certificate and hostname for `require`, but it logs a warning that the meaning will change. `verify-full` silences the warning and keeps both checks.
+
 Never set these on Vercel:
 
 - `AUTH_TEST_MODE`. It turns on the test-only sign-in. The build fails if it is set.
