@@ -277,6 +277,14 @@ test("a member of another family, an unknown id and a malformed id are a real 40
   });
   expect(await prod.text()).toContain("This page could not be found.");
   expect(await prod.text()).not.toContain("Seed JSON");
+
+  // The production build answers a member 404 with a 404 status too (no test sign-in there, so
+  // the malformed id is the case it can reach).
+  const prodMember = await request.get(`http://localhost:${PORT}/members/not-a-member-id`, {
+    headers: { cookie: "authjs.session-token=not-a-session" },
+  });
+  expect(prodMember.status()).toBe(404);
+  expect(await prodMember.text()).toContain("This page could not be found.");
   await cal.context().close();
   await ben.context().close();
 });

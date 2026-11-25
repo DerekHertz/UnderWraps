@@ -215,6 +215,18 @@ describe("list pages for the signed-in member", () => {
     const { ann } = await whitfields();
     await signInAs(ann);
     expect(await outcome(getMemberList(ann.id))).toEqual({ redirect: "/my-list" });
+    expect(await outcome(getMemberList(ann.id.toUpperCase()))).toEqual({ redirect: "/my-list" });
+  });
+
+  it("opens a member's list whatever the letter case of their id", async () => {
+    const { ann, ben } = await whitfields();
+    await signInAs(ann);
+    expect(await outcome(getMemberList(ben.id.toUpperCase()))).toEqual({
+      value: {
+        viewerId: ann.id,
+        list: expect.objectContaining({ owner: expect.objectContaining({ id: ben.id }) }),
+      },
+    });
   });
 
   it("sends a signed-out visitor to sign in", async () => {

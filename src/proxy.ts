@@ -1,15 +1,47 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isPublicPath, SESSION_COOKIES, signInRedirectPath } from "@/auth/paths";
+import { MY_LIST_PATH } from "@/lists/paths";
+import { memberPage } from "@/lists/queries";
+
+const MEMBER_PAGE = /^\/members\/([^/]+)$/;
+
+/** No route answers here, so a rewrite to it renders the app's not-found page with a 404. */
+const NOT_FOUND_PATH = "/_not-found";
 
 /**
  * Optimistic guard: a visitor with no session cookie goes to /sign-in. It never touches the
- * database, so a stale cookie gets through here and is caught by getCurrentUser() on the page.
+ * database for that, so a stale cookie gets through here and is caught by getCurrentUser() on the
+ * page. Member pages are also decided here, see memberPageResponse().
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const hasSession = SESSION_COOKIES.some((name) => request.cookies.has(name));
-  if (hasSession || isPublicPath(pathname)) return NextResponse.next();
-  return NextResponse.redirect(new URL(signInRedirectPath(pathname, search), request.url));
+  if (!hasSession && !isPublicPath(pathname)) {
+    return NextResponse.redirect(new URL(signInRedirectPath(pathname, search), request.url));
+  }
+  const member = MEMBER_PAGE.exec(pathname);
+  if (member) return memberPageResponse(request, member[1]);
+  return NextResponse.next();
+}
+
+/**
+ * With Cache Components a page sends its prerendered shell, and with it a 200, before any check
+ * inside the page runs. So a member page's 404 and its redirect to your own list are decided here,
+ * before rendering starts. The page asks memberPage() again for itself.
+ */
+async function memberPageResponse(request: NextRequest, rawMemberId: string) {
+  const { pathname, search } = request.nextUrl;
+  const page = await memberPage(rawMemberId);
+  switch (page.to) {
+    case "sign-in":
+      return NextResponse.redirect(new URL(signInRedirectPath(pathname, search), request.url));
+    case "my-list":
+      return NextResponse.redirect(new URL(MY_LIST_PATH, request.url));
+    case "not-found":
+      return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url));
+    case "list":
+      return NextResponse.next();
+  }
 }
 
 export const config = {

@@ -5,7 +5,7 @@ import { getCurrentMember, getCurrentUser } from "@/auth/current";
 import { SIGN_IN_PATH } from "@/auth/paths";
 import { getDb } from "@/db";
 import type { MemberId } from "@/db/ids";
-import { familyById, familyOfUser, type FamilySummary } from "@/family/store";
+import { familyById, familyOfUser, isFamilyMember, type FamilySummary } from "@/family/store";
 import {
   getFamilyHomeView,
   getListView,
@@ -18,17 +18,8 @@ import { MY_LIST_PATH } from "./paths";
 // The session-facing shell for list pages: who is looking comes from the session, never the URL,
 // and anything a non-member asks for is a 404.
 
-const memberIdInput = z.uuid().transform((id) => id as MemberId);
-
-/** The signed-in user's member row in their family: sign-in if signed out, 404 if no family. */
-async function currentViewer(): Promise<Viewer> {
-  const user = await getCurrentUser();
-  if (!user) redirect(SIGN_IN_PATH);
-  const family = await familyOfUser(await getDb(), user.id);
-  const viewer = family && (await getCurrentMember(family.id));
-  if (!viewer) notFound();
-  return viewer;
-}
+/** A uuid in any letter case, as the lowercase spelling the database returns for member ids. */
+const memberIdInput = z.uuid().transform((id) => id.toLowerCase() as MemberId);
 
 /** Members only: the family home for `familyId`. */
 export async function getHome(
@@ -44,18 +35,41 @@ export async function getHome(
   return { family, home };
 }
 
+/** Where `/members/[memberId]` takes the signed-in user. */
+export type MemberPage =
+  | { to: "sign-in" }
+  | { to: "not-found" }
+  | { to: "my-list" }
+  | { to: "list"; viewer: Viewer; memberId: MemberId };
+
 /**
- * `/members/[memberId]`: that member's list. Your own id redirects to your editor; an id that isn't
- * a member of your family (or isn't an id at all) is a 404.
+ * Decides `/members/[memberId]` for the session: your own id goes to your editor, and an id that
+ * isn't a member of your family (or isn't an id at all) is not found. src/proxy.ts asks this
+ * before the page renders, so those answers go out as a real redirect and a real 404.
  */
+export async function memberPage(rawMemberId: string): Promise<MemberPage> {
+  const memberId = memberIdInput.safeParse(rawMemberId);
+  if (!memberId.success) return { to: "not-found" };
+  const user = await getCurrentUser();
+  if (!user) return { to: "sign-in" };
+  const db = await getDb();
+  const family = await familyOfUser(db, user.id);
+  const viewer = family && (await getCurrentMember(family.id));
+  if (!viewer) return { to: "not-found" };
+  if (memberId.data === viewer.id) return { to: "my-list" };
+  if (!(await isFamilyMember(db, viewer.familyId, memberId.data))) return { to: "not-found" };
+  return { to: "list", viewer, memberId: memberId.data };
+}
+
+/** `/members/[memberId]`: that member's list, where memberPage() says the session may see it. */
 export async function getMemberList(
   rawMemberId: string,
 ): Promise<{ viewerId: MemberId; list: ListView }> {
-  const memberId = memberIdInput.safeParse(rawMemberId);
-  if (!memberId.success) notFound();
-  const viewer = await currentViewer();
-  if (memberId.data === viewer.id) redirect(MY_LIST_PATH);
-  const view = await getListView(await getDb(), viewer, memberId.data);
+  const page = await memberPage(rawMemberId);
+  if (page.to === "sign-in") redirect(SIGN_IN_PATH);
+  if (page.to === "my-list") redirect(MY_LIST_PATH);
+  if (page.to === "not-found") notFound();
+  const view = await getListView(await getDb(), page.viewer, page.memberId);
   if (!view) notFound();
-  return { viewerId: viewer.id, list: view };
+  return { viewerId: page.viewer.id, list: view };
 }
