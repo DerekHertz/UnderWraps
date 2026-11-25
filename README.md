@@ -50,6 +50,14 @@ Auth.js v5 (`next-auth`) with Google sign-in and database sessions (a `sessions`
 - Env: `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (see `.env.example`). Google redirect URI: `<origin>/api/auth/callback/google`.
 - Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in any `@example.test` user without Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
 
+## Families and invites
+
+`src/family/`: `store.ts` holds the membership rules on any database handle; `actions.ts` (server actions) and `queries.ts` (page reads) are the session-facing shell. Every action parses its form fields with zod (`input.ts`), and every family-scoped read or write checks `getCurrentMember(familyId)` and 404s for non-members.
+
+- M1 allows one family per signed-in user. Create family and join take a per-user transaction lock, so double submits and racing tabs end in one membership with one list.
+- Each family has one working invite link (`/join/<token>`, 256 random bits). "Reset link" (`/settings`) revokes it and issues a new one under a lock on the family row; a join holds a share lock on its invite row, so it either finishes before a reset or sees the link revoked. Revoked, unknown and malformed tokens all show the same page, which names no family.
+- `src/family/family.postgres.test.ts` covers those races on a real Postgres server (`TEST_POSTGRES_URL`, as above).
+
 ## Design system
 
 Tokens live in `src/ui/theme.css` (from design brief #1); components in `src/ui/`. Tailwind's default palette, radii and shadows are cleared, so only the tokens exist. Run `pnpm dev` and open `/dev/ui` for a gallery of every component and state, and `/dev/ui/list` for a member list built from the same fake data. Add `?season=off` to turn the Christmas layer off. The `/dev` pages 404 in production builds unless `GIFT_DEV_UI=1` is set at build time (the e2e suite sets it).
