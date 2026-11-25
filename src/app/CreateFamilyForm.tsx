@@ -31,7 +31,7 @@ export function CreateFamilyForm() {
           className={cx(FIELD, "font-normal")}
         />
       </label>
-      <p id="family-name-hint" className="text-label text-ink-2">
+      <p id="family-name-hint" className="text-label wrap-anywhere text-ink-2">
         {state.error ? (
           <span role="alert" className="font-bold text-new-ink">
             {state.error}

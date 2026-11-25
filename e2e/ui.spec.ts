@@ -226,6 +226,32 @@ test("two quick gift taps leave exactly one detail open, and closing it returns 
   await expect(tile(page, "Hario V60")).toHaveAttribute("data-state", "wrapped");
 });
 
+test("a second tap on the opening gift keeps focus on it", async ({ page }, testInfo) => {
+  const creuset = () => page.getByRole("button", { name: /Le Creuset/ });
+  // A tap at the middle of the gift, as a finger (phone) or the mouse (laptop) would land it.
+  async function tapCreuset() {
+    const box = (await creuset().boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    if (testInfo.project.use.hasTouch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+  }
+  // Timers stand still, so the gift stays mid-untie for the second tap.
+  await page.clock.install();
+  await page.goto(LIST);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await tapCreuset();
+  await creuset().evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+  );
+  await expect(creuset()).toHaveAttribute("data-state", "untying");
+  await tapCreuset();
+  await expect(creuset()).toBeFocused();
+
+  await page.clock.runFor(UNWRAP_MS);
+  await expect(page.getByRole("dialog", { name: /Le Creuset/ })).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+});
+
 test("'My list' lands on the owner example", async ({ page }) => {
   await page.goto(LIST);
   await page

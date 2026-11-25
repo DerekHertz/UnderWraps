@@ -153,3 +153,20 @@ test("revoked invite link shows invalid page", async ({ page, browser }, testInf
   ).toBeVisible();
   await dee.context().close();
 });
+
+test("a long family name wraps in the hint and keeps Create family on screen", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  const run = runId(testInfo);
+  const longName = "W".repeat(80); // the field's maxLength, one unbroken word
+  await page.goto("/");
+  await signInHere(page, `lou-${run}@example.test`, "Lou Long");
+  await expect(page.getByRole("heading", { level: 1, name: "Start your family" })).toBeVisible();
+  await page.getByLabel("Family name").fill(longName);
+  await expect(page.getByText(`Everyone will see it as “the ${longName} family”.`)).toBeVisible();
+
+  const button = await page.getByRole("button", { name: "Create family" }).boundingBox();
+  expect(button!.x + button!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await shoot(page, testInfo, "create-family-long-name");
+});
