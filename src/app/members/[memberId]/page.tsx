@@ -3,9 +3,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { APP_NAME } from "@/config/app";
 import { managedBy, storeOf, wishCount } from "@/lists/labels";
-import type { ListItem } from "@/lists/listView";
+import type { ItemClaim, ViewerListItem } from "@/lists/listView";
 import { getMemberList } from "@/lists/queries";
-import { OPEN } from "@/ui/claim";
+import { CLAIMED_BY_ME, claimedBy, OPEN, type MemberViewer } from "@/ui/claim";
 import { EmptyState } from "@/ui/EmptyState";
 import { GiftPile } from "@/ui/GiftPile";
 import { Icon } from "@/ui/icons";
@@ -14,6 +14,7 @@ import { Skeleton, SkeletonTile } from "@/ui/Skeleton";
 import { WrappedTile, type GiftDisplay } from "@/ui/WrappedTile";
 import { mainNav } from "../../nav";
 import { SignedInHeader } from "../../SignedInHeader";
+import { ClaimControl } from "./ClaimControl";
 
 export const metadata: Metadata = { title: `Family list · ${APP_NAME}` };
 
@@ -76,7 +77,7 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
   );
 }
 
-function Tile({ item, ownerName }: { item: ListItem; ownerName: string }) {
+function Tile({ item, ownerName }: { item: ViewerListItem; ownerName: string }) {
   const gift: GiftDisplay = {
     id: item.id,
     title: item.title,
@@ -85,9 +86,21 @@ function Tile({ item, ownerName }: { item: ListItem; ownerName: string }) {
     note: item.note ?? undefined,
     url: item.url,
   };
-  // Your own list redirects to /my-list, so this is always someone else's wish. #9 replaces OPEN
-  // with the item's claim and adds the claim control.
-  return <WrappedTile item={gift} ownerName={ownerName} viewer={OPEN} />;
+  // Your own list redirects to /my-list, so this is always someone else's wish.
+  const viewer = tileViewer(item.claim);
+  return (
+    <WrappedTile
+      item={gift}
+      ownerName={ownerName}
+      viewer={viewer}
+      claimSlot={<ClaimControl itemId={item.id} claim={viewer.claim} ownerName={ownerName} />}
+    />
+  );
+}
+
+function tileViewer(claim: ItemClaim | null): MemberViewer {
+  if (!claim) return OPEN;
+  return claim.byMe ? CLAIMED_BY_ME : claimedBy(claim.claimerName);
 }
 
 function ListLoading() {

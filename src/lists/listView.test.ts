@@ -11,14 +11,7 @@ import { getDb } from "@/db";
 import type { MemberId } from "@/db/ids";
 import type { PgliteDb } from "@/db/pglite";
 import { members, sessions } from "@/db/schema";
-import {
-  addAdult,
-  addItem,
-  addKid,
-  claim,
-  createFamily,
-  type TestMember,
-} from "@/db/test-fixtures";
+import { addAdult, addItem, addKid, createFamily, type TestMember } from "@/db/test-fixtures";
 import { getFamilyHomeView, getListView } from "./listView";
 import { getHome, getMemberList } from "./queries";
 
@@ -128,22 +121,10 @@ describe("getListView", () => {
         url: "https://www.lecreuset.example.test/saucepan",
         priceCents: 210_00,
         note: "The small one!",
+        claim: null,
       },
       expect.objectContaining({ title: "Gel pens", priceCents: null, note: null }),
     ]);
-  });
-
-  it("carries no claim info, even for an item someone claimed", async () => {
-    const { ann, ben } = await whitfields();
-    const item = await addItem(db, ben);
-    await claim(db, item, ben, ann.id);
-
-    const view = await getListView(db, ann, ben.id);
-
-    expect(view?.items).toHaveLength(1);
-    expect(Object.keys(view!.items[0]).sort()).toEqual(
-      ["id", "note", "priceCents", "title", "url"].sort(),
-    );
   });
 
   it("a kid's list names the kid and their managers", async () => {

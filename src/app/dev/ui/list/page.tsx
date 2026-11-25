@@ -6,7 +6,7 @@ import { Icon } from "@/ui/icons";
 import { MiniBundle } from "@/ui/MiniBundle";
 import { SeasonScript } from "@/ui/season/SeasonScript";
 import { WrappedTile } from "@/ui/WrappedTile";
-import { DemoClaimSlot } from "../DemoClaimSlot";
+import { ClaimSlot } from "@/ui/ClaimSlot";
 import { DEE_WISHES, OWNER_NAME, VIEWER } from "../fixtures";
 
 export const metadata: Metadata = { title: "Aunt Dee's list · dev" };
@@ -50,7 +50,7 @@ export default function DevMemberListPage() {
               item={item}
               ownerName={OWNER_NAME}
               viewer={viewer}
-              claimSlot={<DemoClaimSlot claim={viewer.claim} ownerName={OWNER_NAME} />}
+              claimSlot={<ClaimSlot claim={viewer.claim} ownerName={OWNER_NAME} />}
             />
           ))}
         </GiftPile>

@@ -16,7 +16,7 @@ import { SeasonScript } from "@/ui/season/SeasonScript";
 import { SkeletonTile } from "@/ui/Skeleton";
 import { ClaimTag, NewBadge } from "@/ui/Tag";
 import { WrappedTile } from "@/ui/WrappedTile";
-import { DemoClaimSlot } from "./DemoClaimSlot";
+import { ClaimSlot } from "@/ui/ClaimSlot";
 import { DEE_WISHES, MY_WISHES, OCCASIONS, OWNER_NAME, VIEWER } from "./fixtures";
 
 export const metadata: Metadata = { title: "Design system · dev" };
@@ -57,27 +57,27 @@ export default function DevUiPage() {
               item={wish("d1")}
               ownerName={OWNER_NAME}
               viewer={CLAIMED_BY_ME}
-              claimSlot={<DemoClaimSlot claim={CLAIMED_BY_ME.claim} ownerName={OWNER_NAME} />}
+              claimSlot={<ClaimSlot claim={CLAIMED_BY_ME.claim} ownerName={OWNER_NAME} />}
             />
             <WrappedTile
               item={wish("d2")}
               ownerName={OWNER_NAME}
               viewer={OPEN}
-              claimSlot={<DemoClaimSlot claim={OPEN.claim} ownerName={OWNER_NAME} />}
+              claimSlot={<ClaimSlot claim={OPEN.claim} ownerName={OWNER_NAME} />}
             />
             <WrappedTile
               item={wish("d3")}
               ownerName={OWNER_NAME}
               viewer={claimedBy("Grandma Ruth")}
               claimSlot={
-                <DemoClaimSlot claim={claimedBy("Grandma Ruth").claim} ownerName={OWNER_NAME} />
+                <ClaimSlot claim={claimedBy("Grandma Ruth").claim} ownerName={OWNER_NAME} />
               }
             />
             <WrappedTile
               item={wish("d6")}
               ownerName={OWNER_NAME}
               viewer={OPEN}
-              claimSlot={<DemoClaimSlot claim={OPEN.claim} ownerName={OWNER_NAME} />}
+              claimSlot={<ClaimSlot claim={OPEN.claim} ownerName={OWNER_NAME} />}
             />
           </GiftPile>
         </Section>
