@@ -39,7 +39,7 @@ export function AppHeader({
               href={item.href}
               aria-current={item.current ? "page" : undefined}
               className={cx(
-                "inline-flex min-h-11 items-center rounded-pill px-3 font-bold no-underline",
+                "inline-flex min-h-11 items-center rounded-pill px-2.5 font-bold no-underline laptop:px-3",
                 item.current ? "bg-card text-ink shadow-[0_1px_0_var(--color-line)]" : "text-ink-2",
               )}
             >

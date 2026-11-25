@@ -1,5 +1,7 @@
 import "server-only";
+import { getDb } from "@/db";
 import type { FamilyId, ListId, MemberId } from "@/db/ids";
+import { managesKid } from "@/kids/store";
 
 /** The member doing the edit, as the session resolved them (never a client-sent id). */
 export type ListEditor = { id: MemberId; familyId: FamilyId };
@@ -8,11 +10,11 @@ export type ListEditor = { id: MemberId; familyId: FamilyId };
 export type EditableList = { id: ListId; memberId: MemberId; familyId: FamilyId };
 
 /**
- * Who may add, change or remove wishes on `list`. Every item mutation asks this first.
- *
- * M1 (#7): the list's owner, inside their own family. #6 adds the second case here, an adult who
- * manages the kid that owns the list (`kid_managers`); it is async so that lookup fits.
+ * Who may add, change or remove wishes on `list`, inside the list's own family: its owner, or the
+ * adult who manages the kid that owns it (`kid_managers`, #6). Every item mutation asks this first.
  */
 export async function canEditList(actor: ListEditor, list: EditableList): Promise<boolean> {
-  return actor.familyId === list.familyId && actor.id === list.memberId;
+  if (actor.familyId !== list.familyId) return false;
+  if (actor.id === list.memberId) return true;
+  return managesKid(await getDb(), actor, list.memberId);
 }

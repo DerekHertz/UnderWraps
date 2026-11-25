@@ -14,9 +14,11 @@ import {
   type ItemFormValues,
 } from "@/items/input";
 import type { EditorItem } from "@/items/store";
+import type { Kid } from "@/kids/store";
 import { Button, buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
 import { Icon } from "@/ui/icons";
+import type { ListWords } from "./listWords";
 
 const BOX =
   "flex min-h-12 w-full min-w-0 items-center gap-2 rounded-md border-2 border-line-2 bg-card px-3 focus-within:border-cobalt has-[[aria-invalid]]:border-new-ink";
@@ -30,10 +32,15 @@ const IDLE: ItemFormState = { status: "idle" };
  */
 export function ItemForm({
   item,
+  kid,
+  words,
   titleId,
   onDone,
 }: {
   item: EditorItem | null;
+  /** Whose list an add goes on, when it isn't the signed-in member's own. */
+  kid?: Kid;
+  words: ListWords;
   titleId: string;
   onDone: () => void;
 }) {
@@ -97,6 +104,7 @@ export function ItemForm({
         className="grid gap-4"
       >
         {item && <input type="hidden" name="itemId" value={item.id} />}
+        {!item && kid && <input type="hidden" name="kidId" value={kid.id} />}
         <Field
           label="Product link"
           htmlFor={`${id}-url`}
@@ -179,7 +187,7 @@ export function ItemForm({
             ) : (
               <>
                 <Icon name="plus" />
-                <span>Add to my list</span>
+                <span>Add to {words.whose} list</span>
               </>
             )}
           </button>

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { APP_NAME } from "@/config/app";
 import { getMyFamily } from "@/family/queries";
 import { getMyListEditor } from "@/items/editor";
+import { KIDS_PATH } from "@/kids/paths";
 import { Skeleton } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
 import { MyListEditor } from "./MyListEditor";
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: `My list · ${APP_NAME}` };
 const NAV = [
   { href: "/", label: "Family" },
   { href: "/my-list", label: "My list", current: true },
+  { href: KIDS_PATH, label: "Kids" },
 ];
 
 export default function MyListPage() {

@@ -1,0 +1,135 @@
+import { expect as baseExpect, test, type Page, type TestInfo } from "@playwright/test";
+import { TEST_AUTH_URL } from "./servers";
+
+// Kid profiles, signed in with the test-only sign-in on `next dev` (e2e/servers.ts). The dev server
+// compiles each route on first visit, so waits are longer than the default.
+test.use({ baseURL: TEST_AUTH_URL });
+const expect = baseExpect.configure({ timeout: 20_000 });
+
+function runId(testInfo: TestInfo) {
+  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** A new fake parent with a family, on the empty Kids screen. */
+async function parentOnKids(page: Page, testInfo: TestInfo, name: string) {
+  const run = runId(testInfo);
+  await page.goto("/");
+  const signIn = page.getByRole("form", { name: "Test sign-in" });
+  await signIn.getByLabel("Test email").fill(`${name.toLowerCase()}-${run}@example.test`);
+  await signIn.getByLabel("Test name").fill(name);
+  await signIn.getByRole("button", { name: "Sign in as test user" }).click();
+  await page.getByLabel("Family name").fill(`${name} test`);
+  await page.getByRole("button", { name: "Create family" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: `The ${name} test family` }),
+  ).toBeVisible();
+  await page.goto("/kids");
+  await expect(page.getByRole("heading", { level: 1, name: "Kids I manage" })).toBeVisible();
+}
+
+async function shoot(page: Page, testInfo: TestInfo, name: string) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+  await page.evaluate(() => document.fonts.ready);
+  const file = `${name}-${testInfo.project.name}.png`;
+  const body = await page.screenshot({ path: testInfo.outputPath(file), animations: "disabled" });
+  await testInfo.attach(file, { body, contentType: "image/png" });
+}
+
+function kidRows(page: Page) {
+  return page.getByRole("list", { name: "Kids I manage" }).getByRole("listitem");
+}
+
+async function addKid(page: Page, name: string) {
+  await page.getByLabel("Kid's name").fill(name);
+  await page.getByRole("button", { name: "Add kid" }).click();
+  await expect(kidRows(page).filter({ hasText: name })).toBeVisible();
+}
+
+test("parent adds kid, adds an item to kid's list, kid appears on family home with badge", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  await parentOnKids(page, testInfo, "Dana");
+  await expect(page.getByRole("heading", { name: "No kids yet" })).toBeVisible();
+
+  // A blank name says why and adds nobody.
+  await page.getByRole("button", { name: "Add kid" }).click();
+  await expect(page.getByLabel("Kid's name")).toHaveAccessibleDescription("Give them a name.");
+
+  await addKid(page, "Robin");
+  await addKid(page, "Theo");
+  await expect(kidRows(page)).toHaveCount(2);
+  await expect(page.getByLabel("Kid's name")).toHaveValue("");
+
+  // Robin's list opens in the same editor as My list.
+  await kidRows(page)
+    .filter({ hasText: "Robin" })
+    .getByRole("link", { name: "Edit Robin's list" })
+    .click();
+  await expect(page.getByRole("heading", { level: 1, name: "Robin's list" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nothing on Robin's list yet" })).toBeVisible();
+  await page.getByRole("button", { name: "Add your first wish" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Product link").fill("https://www.lego.com/en-us/product/10329");
+  await sheet.getByLabel("What is it?").fill("LEGO Tiny Plants");
+  await sheet.getByLabel("Price").fill("49.99");
+  await sheet.getByRole("button", { name: "Add to Robin's list" }).click();
+  await expect(sheet).toBeHidden();
+  const wishes = page.getByRole("list", { name: "Robin's wishes" }).getByRole("listitem");
+  await expect(wishes).toHaveCount(1);
+  await expect(wishes.first()).toContainText("LEGO Tiny Plants");
+  await expect(wishes.first()).toContainText("$49.99");
+
+  // It's Robin's, not Dana's.
+  await page.goto("/my-list");
+  await expect(page.getByRole("heading", { name: "Nothing on your list yet" })).toBeVisible();
+
+  await page.goto("/kids");
+  await expect(kidRows(page).filter({ hasText: "Robin" })).toContainText("1 wish");
+  await shoot(page, testInfo, "kids");
+
+  // Robin is on the family home with the kid badge and their manager.
+  await page.goto("/");
+  const robin = page
+    .getByRole("list", { name: "Family members" })
+    .getByRole("listitem")
+    .filter({ hasText: "Robin" });
+  await expect(robin).toContainText("Kid");
+  await expect(robin).toContainText("Managed by you");
+  await shoot(page, testInfo, "home-with-kid");
+});
+
+test("rename a kid, then remove them after a confirm", async ({ page }, testInfo) => {
+  test.slow();
+  await parentOnKids(page, testInfo, "Sam");
+  await addKid(page, "Robbie");
+
+  await page.getByRole("button", { name: "Rename Robbie" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: "Rename Robbie" })).toBeVisible();
+  await sheet.getByLabel("Name").fill("Robin");
+  await sheet.getByRole("button", { name: "Save name" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(kidRows(page)).toHaveCount(1);
+  await expect(kidRows(page).first()).toContainText("Robin");
+  await expect(page.getByRole("link", { name: "Edit Robin's list" })).toBeVisible();
+
+  // Remove asks first; keeping changes nothing.
+  await page.getByRole("button", { name: "Remove Robin" }).click();
+  await expect(sheet.getByRole("heading", { name: "Remove Robin?" })).toBeVisible();
+  await expect(sheet).toContainText("can't be undone");
+  await shoot(page, testInfo, "kids-remove-confirm");
+  await sheet.getByRole("button", { name: "Keep Robin" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(kidRows(page)).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Remove Robin" }).click();
+  await sheet.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("heading", { name: "No kids yet" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "No kids yet" })).toBeVisible();
+});
