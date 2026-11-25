@@ -16,6 +16,8 @@ Next.js 16 App Router, TypeScript strict, Tailwind 4, pnpm, Node ^22.13.0 (.nvmr
 
 Required CI checks (workflow CI, exact job names): Lint, Typecheck, Unit tests (postgres:17 service, `TEST_POSTGRES_URL`), E2E (Playwright, Chromium).
 
+Advisory CI job, not required: `Verify (non-required)` runs `pnpm verify` and uploads `verification-artifacts` (#42). It does not gate merges; making it required is Derek's call once it's stable.
+
 ## Design
 
 Final direction: A + furoshiki. Present Pile palette (cobalt, butter, tomato on oat), compact family home, hanging tags, furoshiki cloth presents that untie on open, switchable Christmas layer. Source of truth: #1 Design brief. Approved mockups live on branch `design/mockups-r3` (c417efb) in `mockups/final-a-furoshiki/`. Leave #1 open as the design reference.

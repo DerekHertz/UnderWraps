@@ -75,3 +75,23 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 14
+
+  # Advisory: shows pass/fail on every PR but is NOT one of the four required checks in HANDOFF.md
+  # (Lint, Typecheck, Unit tests, E2E). #11 broke silently once because nothing ran it (#41).
+  # `pnpm verify` boots its own `next dev` on VERIFY_PORT (default 3200) with a disposable PGlite and
+  # the test-only sign-in, so it needs no secrets and no DATABASE_URL.
+  verify:
+    name: Verify (non-required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm verify
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: verification-artifacts
+          path: verification-artifacts/
+          retention-days: 14
