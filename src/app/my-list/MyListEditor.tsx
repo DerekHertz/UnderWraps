@@ -87,7 +87,7 @@ export function MyListEditor({ items, kid }: { items: EditorItem[]; kid?: Kid })
               onClick={() => show({ kind: "add" })}
             >
               <Icon name="plus" />
-              <span>Add your first wish</span>
+              <span>Add a first wish</span>
             </button>
           }
         >
