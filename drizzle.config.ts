@@ -10,8 +10,12 @@ if (process.env.DRIZZLE_KIT_ENV !== "next") {
 }
 
 // `pnpm db:migrate` targets Neon when DATABASE_URL is set, otherwise a local
-// on-disk PGlite database (PGLITE_DATA_DIR, default ./.pglite).
-const url = process.env.DATABASE_URL;
+// on-disk PGlite database (PGLITE_DATA_DIR, default ./.pglite). Neon recommends
+// the direct connection for migrations, so DATABASE_URL_UNPOOLED (which
+// `neon env pull` writes beside the pooled DATABASE_URL) wins when both are set.
+// Alone it doesn't count: `DATABASE_URL= pnpm db:migrate` still means PGlite.
+const url =
+  process.env.DATABASE_URL && (process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL);
 
 export default defineConfig({
   dialect: "postgresql",

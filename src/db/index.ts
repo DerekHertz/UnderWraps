@@ -32,11 +32,24 @@ export function getDb(): Promise<Db> {
 
 async function openDb(env: NodeJS.ProcessEnv): Promise<Db> {
   if (selectDriver(env) === "neon") {
-    // Pool (WebSocket) rather than HTTP: interactive transactions are needed,
-    // e.g. creating a kid and its manager link together (kid_has_manager).
-    const { Pool } = await import("@neondatabase/serverless");
-    const { drizzle } = await import("drizzle-orm/neon-serverless");
-    return drizzle({ client: new Pool({ connectionString: env.DATABASE_URL }) });
+    // node-postgres on Vercel Fluid compute, as Neon recommends: one pool per function instance,
+    // shared by the requests it serves. DATABASE_URL is Neon's pooled (PgBouncer) URL, so many
+    // instances don't exhaust Postgres. Interactive transactions (kid + manager link, row locks)
+    // check out one client for their whole span.
+    const { Pool } = await import("pg");
+    const { drizzle } = await import("drizzle-orm/node-postgres");
+    const { attachDatabasePool } = await import("@vercel/functions");
+    const pool = new Pool({
+      connectionString: env.DATABASE_URL,
+      max: 10,
+      // attachDatabasePool keeps the instance alive this long after a client is released, so
+      // idle connections close cleanly before Vercel suspends it instead of leaking.
+      idleTimeoutMillis: 5_000,
+      // A suspended Neon compute takes a few hundred ms to wake; fail a request rather than hang.
+      connectionTimeoutMillis: 10_000,
+    });
+    attachDatabasePool(pool);
+    return drizzle({ client: pool });
   }
   // Local only: migrations are applied on open. PGLITE_DATA_DIR persists data
   // between restarts; unset means in-memory. Shared per process: see openSharedPglite.

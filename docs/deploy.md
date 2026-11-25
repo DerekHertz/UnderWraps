@@ -17,7 +17,7 @@ Keep both strings somewhere private until step 5. Don't paste them into chat, an
 
 Why two URLs:
 
-- The app uses the pooled URL (`DATABASE_URL`). Each Vercel function opens its own connection, and the pooler keeps that from exhausting Postgres.
+- The app uses the pooled URL (`DATABASE_URL`) through node-postgres. Each Vercel function instance keeps a small pool of connections, and the pooler keeps many instances from exhausting Postgres. Keep Vercel's **Fluid compute** on (the default for new projects): `attachDatabasePool` relies on it to close idle connections before an instance suspends.
 - Migrations use the direct URL (`DATABASE_URL_UNPOOLED`). Neon recommends a direct connection for schema changes.
 
 ## 2. Create the Google OAuth client
