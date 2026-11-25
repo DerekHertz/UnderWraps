@@ -2,8 +2,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 
-/** Where screenshots and results land. Gitignored; the runner (scripts/verify.mjs) clears it first. */
-export const ARTIFACTS = path.resolve(process.env.VERIFY_ARTIFACTS ?? "verification-artifacts");
+/** This run's own directory, made fresh by the runner (scripts/verify.mjs); screenshots and results land here. */
+if (!process.env.VERIFY_RUN_DIR) throw new Error("Run this through `pnpm verify`.");
+export const ARTIFACTS = path.resolve(process.env.VERIFY_RUN_DIR);
 
 export type StepResult = {
   n: number;

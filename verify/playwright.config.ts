@@ -13,14 +13,15 @@ const VERIFY_AUTH_SECRET = "verify-only-not-a-secret-0123456789abcdef";
 // The runner creates and removes this folder. A bare `playwright test -c` would leave one behind
 // (even with --list), so this config only loads through `pnpm verify`.
 const DB_ROOT = process.env.VERIFY_DB_ROOT;
-if (!DB_ROOT) {
+const RUN_DIR = process.env.VERIFY_RUN_DIR;
+if (!DB_ROOT || !RUN_DIR) {
   throw new Error("Run this through `pnpm verify` (extra arguments go to Playwright).");
 }
 
 export default defineConfig({
   testDir: ".",
   testMatch: "journey.spec.ts",
-  outputDir: path.resolve(process.env.VERIFY_ARTIFACTS ?? "verification-artifacts", "playwright"),
+  outputDir: path.join(RUN_DIR, "playwright"),
   // One worker, phone then laptop: the dev server compiles each route once and both runs share it.
   workers: 1,
   fullyParallel: false,

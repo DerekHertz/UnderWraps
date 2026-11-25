@@ -8,8 +8,8 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmdirSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -17,7 +17,6 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
 const port = Number(process.env.VERIFY_PORT ?? 3200);
-const artifacts = path.resolve(root, process.env.VERIFY_ARTIFACTS ?? "verification-artifacts");
 
 function portInUse(p) {
   return new Promise((resolve) => {
@@ -42,35 +41,48 @@ if (await portInUse(port)) {
   process.exit(2);
 }
 
-// Evidence of earlier runs is replaced; this run's survives teardown. Only what this verifier wrote
-// is removed, and only from a directory it can tell is its own: VERIFY_ARTIFACTS may point at a
-// folder the user keeps other things in.
-const MARKER = ".verify-artifacts";
-const OWNED = ["phone", "laptop", "results", "playwright", MARKER];
-if (existsSync(artifacts)) {
-  const found = readdirSync(artifacts);
-  const ours = found.includes(MARKER) || found.every((f) => OWNED.includes(f));
-  if (!ours) {
+// `pnpm verify --list` and `pnpm verify --project phone|laptop` are the only extra arguments, passed
+// to Playwright: the same lifecycle and cleanup, but no journey summary since the run may not cover
+// every step. Anything else is refused, so no Playwright flag (--output, --reporter, --config, ...)
+// can write outside the run directory.
+const passthrough = [];
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  const project =
+    arg === "--project"
+      ? args[++i]
+      : arg.startsWith("--project=")
+        ? arg.slice("--project=".length)
+        : null;
+  if (arg === "--list") passthrough.push(arg);
+  else if (project === "phone" || project === "laptop") passthrough.push("--project", project);
+  else {
     console.error(
-      `verify: ${artifacts} is not empty and was not made by verify, so it is left untouched.\n` +
-        "Point VERIFY_ARTIFACTS at an empty or new folder (or a previous verify output folder).",
+      `verify: unsupported argument "${arg}". Only --list and --project phone|laptop are accepted; ` +
+        "output always goes to this run's own directory.",
     );
     process.exit(2);
   }
-  for (const f of found.filter((name) => OWNED.includes(name))) {
-    rmSync(path.join(artifacts, f), { recursive: true, force: true });
-  }
 }
-mkdirSync(artifacts, { recursive: true });
-writeFileSync(
-  path.join(artifacts, MARKER),
-  "Made by `pnpm verify`; its outputs here are replaced each run.\n",
-);
-const dbRoot = mkdtempSync(path.join(tmpdir(), "gift-app-verify-"));
 
-// Anything after `pnpm verify` goes to Playwright (`pnpm verify --project phone`, `--list`): the
-// same lifecycle and cleanup, but no journey summary since the run may not cover every step.
-const passthrough = process.argv.slice(2);
+// Every run writes into a fresh directory this script creates itself, verification-artifacts/<UTC
+// timestamp>/. Nothing existing is ever deleted or overwritten (mkdir on the leaf is not recursive,
+// so it fails if the name is taken), and there is deliberately no way to point the output elsewhere.
+// Older runs are not pruned: delete them by hand; the folder is gitignored.
+const runDir = path.join(
+  root,
+  "verification-artifacts",
+  new Date().toISOString().replace(/[:.]/g, "-"),
+);
+try {
+  mkdirSync(path.dirname(runDir), { recursive: true });
+  mkdirSync(runDir);
+} catch (err) {
+  console.error(`verify: cannot create a fresh run directory ${runDir}: ${err.message}`);
+  process.exit(2);
+}
+const dbRoot = mkdtempSync(path.join(tmpdir(), "gift-app-verify-"));
 
 let status;
 try {
@@ -89,7 +101,7 @@ try {
       env: {
         ...process.env,
         VERIFY_PORT: String(port),
-        VERIFY_ARTIFACTS: artifacts,
+        VERIFY_RUN_DIR: runDir,
         VERIFY_DB_ROOT: dbRoot,
         CI: process.env.CI ?? "1",
       },
@@ -101,9 +113,16 @@ try {
   rmSync(dbRoot, { recursive: true, force: true });
 }
 
-if (passthrough.length > 0) process.exit(status);
+if (passthrough.length > 0) {
+  // `--list` writes nothing; drop the run directory we made if it is still empty (rmdir only ever
+  // removes an empty directory).
+  try {
+    rmdirSync(runDir);
+  } catch {}
+  process.exit(status);
+}
 
-const resultsDir = path.join(artifacts, "results");
+const resultsDir = path.join(runDir, "results");
 const files = existsSync(resultsDir)
   ? readdirSync(resultsDir).filter((f) => f.endsWith(".json"))
   : [];
@@ -138,7 +157,7 @@ if (failing.length > 0) {
         .map((l) => `    ${l}`)
         .join("\n"),
     );
-    if (r.screenshot) console.log(`    screenshot: verification-artifacts/${r.screenshot}`);
+    if (r.screenshot) console.log(`    screenshot: ${path.relative(root, runDir)}/${r.screenshot}`);
   }
 }
 const passed = results.filter((r) => r.status === "pass").length;
@@ -147,6 +166,6 @@ console.log(
   `\nverify: ${ok ? "PASS" : "FAIL"} - ${passed}/${results.length} steps passed` +
     (failing.length ? `; failing: ${[...new Set(failing.map((r) => r.id))].join(", ")}` : "") +
     (missing.length ? `; no results for: ${missing.join(", ")}` : "") +
-    `\nscreenshots: ${path.relative(root, artifacts)}/{phone,laptop}/`,
+    `\nrun directory: ${runDir}\nscreenshots: ${path.relative(root, runDir)}/{phone,laptop}/`,
 );
 process.exit(ok ? 0 : 1);

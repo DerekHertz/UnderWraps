@@ -19,9 +19,9 @@ First time on a machine: `pnpm install` and `pnpm exec playwright install chromi
 `scripts/verify.mjs` does the whole lifecycle, so never start a server yourself and never run one in the foreground by hand:
 
 1. Refuses to run if the port is already in use (it never drives a server it didn't start).
-2. Replaces its own outputs in `verification-artifacts/` (only `phone/`, `laptop/`, `results/`, `playwright/` and a `.verify-artifacts` marker; it refuses a non-empty `VERIFY_ARTIFACTS` folder it didn't make and never touches other files) and makes a disposable PGlite folder in the OS temp dir (`PGLITE_DATA_DIR`, with `DATABASE_URL` blanked, so no real database is reachable).
+2. Creates a fresh run directory, `verification-artifacts/<UTC timestamp>/`, and writes everything there. It never deletes or overwrites anything that already exists, never prunes older runs, and has no option to write anywhere else. It also makes a disposable PGlite folder in the OS temp dir (`PGLITE_DATA_DIR`, with `DATABASE_URL` blanked, so no real database is reachable).
 3. Runs Playwright with `verify/playwright.config.ts`, whose `webServer` starts `pnpm exec next dev --port $VERIFY_PORT` with `AUTH_TEST_MODE=1` (the test-only sign-in exists only in `next dev`, never in a production build), migrations applied on first open. Ready means `/sign-in` answers; step 1 then proves the test sign-in form is really there.
-4. Stops that server, deletes the scratch database, prints the summary. Screenshots and results stay.
+4. Stops that server, deletes the scratch database, prints the summary. Screenshots and results stay in the run directory, which the summary prints.
 
 It uses `next dev`, so first visits compile each route; a full run takes a few minutes. Do not run it twice at once in one checkout (two `next dev` servers fight over `.next/dev`).
 
@@ -61,7 +61,7 @@ Selectors are ARIA roles and accessible names (`getByRole("form", { name: "Test 
 
 ## Evidence
 
-Everything lands in `verification-artifacts/` (gitignored, survives teardown):
+Everything lands in this run's own `verification-artifacts/<timestamp>/` (gitignored, survives teardown; the final summary line prints the exact path):
 
 - `phone/NN-<id>.png` and `laptop/NN-<id>.png`: one screenshot per step per viewport, taken after the step's assertions pass, with the Next dev badge hidden. A failing step writes `NN-<id>-FAILED.png` instead.
 - `results/phone.json`, `results/laptop.json`: per-step status, duration and the first lines of the error.
@@ -70,15 +70,20 @@ Everything lands in `verification-artifacts/` (gitignored, survives teardown):
 
 Proof standards: the journey uses the real UI for everything except sign-in (the test-only credentials form) and reading the claim id; each step asserts the resulting state (rendered tile, heading, status text, response bodies), and every step also fails on horizontal scroll at its viewport. No mocks; the only isolated boundary is Google sign-in, replaced by the test form.
 
-After you touch redaction, break it on purpose once and confirm `pnpm verify` exits non-zero naming `owner-view-no-claims`, then restore (`git checkout src`). Returning `viewerView` for the owner does not work: `/my-list` then hits its owner-type guard and step 06 fails instead. The mutation must keep `viewerIs: "owner"` and carry the live claim. In `src/db/claims.ts` drop `, ne(claims.ownerMemberId, viewer)` from the `where` of `claimsVisibleTo`, and in `src/claims/redaction.ts` make `ownerView` carry the claims: change the call to `if (list.owner.id === viewer.id) return ownerView(list, viewer);` and the function to `function ownerView(list: UnredactedList, viewer: Viewer): OwnerListView { return { viewerIs: "owner", owner: list.owner, items: viewerView(list, viewer).items }; }`. That keeps `viewerIs: "owner"` (so `/my-list` renders) while the owner's items carry the live claim. Expected: `FAIL 11 owner-view-no-claims` (`GET html .../my-list names the claimer`), everything else passes, `verify: FAIL - 24/26`.
+After you touch redaction, break it on purpose once and confirm `pnpm verify` exits non-zero naming `owner-view-no-claims`, then undo your two edits. The mutation must keep `viewerIs: "owner"` and carry the live claim (returning `viewerView` for the owner does not work: `/my-list` then hits its owner-type guard and step 06 fails instead). Edit only these two files, and touch nothing else in `src`:
+
+1. Copy `src/db/claims.ts` and `src/claims/redaction.ts` to a temp folder outside the repo (`cp` or `Copy-Item`). Do not edit either file again until step 4.
+2. In `src/db/claims.ts` drop `, ne(claims.ownerMemberId, viewer)` from the `where` of `claimsVisibleTo`. In `src/claims/redaction.ts` change the call to `if (list.owner.id === viewer.id) return ownerView(list, viewer);` and the function to `function ownerView(list: UnredactedList, viewer: Viewer): OwnerListView { return { viewerIs: "owner", owner: list.owner, items: viewerView(list, viewer).items }; }`.
+3. `pnpm verify` must exit non-zero with only `FAIL 11 owner-view-no-claims` (`GET html .../my-list names the claimer`, `24/26`).
+4. Copy the two saved files back over the originals. That reverses exactly your two temporary edits and keeps every other change in the tree, including any unfinished redaction work in those same files; `git checkout` or `git restore` on `src` would throw it away.
 
 ## Cleanup
 
-`pnpm verify` stops the server it started and deletes its scratch database itself, also on failure. After a run killed hard, find the leftover by port (see Doctor) and stop that one process id; never kill by name (`node`, `next`), other servers may be the user's. Leftover `gift-app-verify-*` folders in the OS temp dir are safe to delete. Never delete `verification-artifacts/` as cleanup; the next `pnpm verify` replaces its own outputs there.
+`pnpm verify` stops the server it started and deletes its scratch database itself, also on failure. After a run killed hard, find the leftover by port (see Doctor) and stop that one process id; never kill by name (`node`, `next`), other servers may be the user's. Leftover `gift-app-verify-*` folders in the OS temp dir are safe to delete. `verification-artifacts/` only grows: each run adds a folder and nothing removes old ones. Delete old run folders by hand when you want the space; the verifier never will.
 
 ## Helpers
 
-- `pnpm verify` (`scripts/verify.mjs`): the entry point above. `VERIFY_PORT` (default 3200) and `VERIFY_ARTIFACTS` (default `verification-artifacts`) are the only knobs.
-- `pnpm verify --project phone` (or `--list`): extra arguments go to Playwright through the same runner, so the port check, scratch database cleanup and artifacts rules all apply. No summary table then: read the Playwright output or `verification-artifacts/results/`. The Playwright config refuses to load outside `pnpm verify`, because a bare run would leave a scratch directory behind.
+- `pnpm verify` (`scripts/verify.mjs`): the entry point above. `VERIFY_PORT` (default 3200) is the only knob.
+- `pnpm verify --project phone|laptop` (or `--list`): the only extra arguments, passed to Playwright through the same runner, so the port check, scratch database cleanup and run directory all apply. Any other argument (`--output`, `--reporter`, `--config`, ...) is refused with exit 2, so nothing can write outside the run directory. No summary table then: read the Playwright output or `verification-artifacts/<timestamp>/results/`. The Playwright config refuses to load outside `pnpm verify`, because a bare run would leave a scratch directory behind.
 
 Related but different: `pnpm test:e2e` is the CI regression suite (production build plus a dev server on 3100/3101); `pnpm verify` is the user-journey proof with screenshots. `/maintain-verification-skill` keeps the feature map honest as the app changes.

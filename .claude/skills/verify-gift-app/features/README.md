@@ -12,7 +12,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - Prefer ARIA roles and accessible names over CSS selectors or DOM position. The one CSS handle is `button.gift` for a wish tile.
 - Two people, two browser contexts (own cookies), same viewport. Ann owns the family; Ben joins by invite.
-- Every step asserts the resulting state, then takes one screenshot per viewport into `verification-artifacts/<viewport>/NN-<id>.png`.
+- Every step asserts the resulting state, then takes one screenshot per viewport into `verification-artifacts/<timestamp>/<viewport>/NN-<id>.png`.
 - The dev server compiles each route on first visit, so expectations wait up to 20 seconds.
 
 ## Proof and skip reporting
