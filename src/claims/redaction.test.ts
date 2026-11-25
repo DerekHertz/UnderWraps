@@ -54,7 +54,6 @@ describe("redactForViewer", () => {
 
     const view = await getListView(db, ann, ann.id);
 
-    expect(view?.viewerIs).toBe("owner");
     expect(view?.items.map((i) => i.title)).toEqual(["Hario V60 kit", "Merino socks"]);
     expect(allKeys(view).filter((key) => /claim/i.test(key))).toEqual([]);
     const json = JSON.stringify(view);
@@ -62,6 +61,7 @@ describe("redactForViewer", () => {
     expect(json).not.toContain("Ben Okafor");
     expect(json).not.toContain(ben.id);
     expect(json).not.toContain(claimId);
+    expect(view?.viewerIs).toBe("owner");
   });
 
   it("owner view stays claim-free even when claims were loaded for it", async () => {
@@ -79,9 +79,9 @@ describe("redactForViewer", () => {
       ann,
     );
 
-    expect(view.viewerIs).toBe("owner");
     expect(allKeys(view).filter((key) => /claim/i.test(key))).toEqual([]);
     expect(JSON.stringify(view)).not.toContain("Ben Okafor");
+    expect(view.viewerIs).toBe("owner");
   });
 
   it("manager sees claims on kid list", async () => {
