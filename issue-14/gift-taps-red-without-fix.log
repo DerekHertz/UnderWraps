@@ -1,0 +1,94 @@
+﻿Running 3 tests using 3 workers
+[1/3] [laptop] › e2e\ui.spec.ts:200:1 › two quick gift taps leave exactly one detail open, and closing it returns to the pile
+[2/3] [laptop] › e2e\ui.spec.ts:200:1 › two quick gift taps leave exactly one detail open, and closing it returns to the pile
+[3/3] [laptop] › e2e\ui.spec.ts:200:1 › two quick gift taps leave exactly one detail open, and closing it returns to the pile
+  1) [laptop] › e2e\ui.spec.ts:200:1 › two quick gift taps leave exactly one detail open, and closing it returns to the pile 
+    Test timeout of 30000ms exceeded.
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: /^Hario V60/ })
+        - locator resolved to <button type="button" data-size="m" data-cloth="wave" data-claim="open" data-state="wrapped" data-viewer="member" aria-haspopup="dialog" class="gift cloth-wave">…</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <i class="flap f-r"></i> from <li>…</li> subtree intercepts pointer events
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <i class="flap f-r"></i> from <li>…</li> subtree intercepts pointer events
+        - retrying click action
+          - waiting 100ms
+        53 × waiting for element to be visible, enabled and stable
+           - element is visible, enabled and stable
+           - scrolling into view if needed
+           - done scrolling
+           - <i class="flap f-r"></i> from <li>…</li> subtree intercepts pointer events
+         - retrying click action
+           - waiting 500ms
+        - waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+      213 |     Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+      214 |   );
+    > 215 |   await tile(page, "Hario V60").click();
+          |                                 ^
+      216 |
+      217 |   await page.clock.runFor(UNWRAP_MS);
+      218 |   await expect(page.getByRole("dialog", { name: /Hario V60/ })).toBeVisible();
+        at C:\Users\Derek\.t3\worktrees\gift-app\8a094285-9812eb89a71926e0\e2e\ui.spec.ts:215:33
+    Error Context: test-results\ui-two-quick-gift-taps-lea-92d56-sing-it-returns-to-the-pile-laptop-repeat1\error-context.md
+  2) [laptop] › e2e\ui.spec.ts:200:1 › two quick gift taps leave exactly one detail open, and closing it returns to the pile 
+    Test timeout of 30000ms exceeded.
+    Error Context: test-results\ui-two-quick-gift-taps-lea-92d56-sing-it-returns-to-the-pile-laptop-repeat2\error-context.md
+  3) [laptop] › e2e\ui.spec.ts:200:1 › two quick gift taps leave exactly one detail open, and closing it returns to the pile 
+    Test timeout of 30000ms exceeded.
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: /^Hario V60/ })
+        - locator resolved to <button type="button" data-size="m" data-cloth="wave" data-claim="open" data-state="wrapped" data-viewer="member" aria-haspopup="dialog" class="gift cloth-wave">…</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <i class="flap f-r"></i> from <li>…</li> subtree intercepts pointer events
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <i class="flap f-r"></i> from <li>…</li> subtree intercepts pointer events
+        - retrying click action
+          - waiting 100ms
+        53 × waiting for element to be visible, enabled and stable
+           - element is visible, enabled and stable
+           - scrolling into view if needed
+           - done scrolling
+           - <i class="flap f-r"></i> from <li>…</li> subtree intercepts pointer events
+         - retrying click action
+           - waiting 500ms
+        - waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+      213 |     Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+      214 |   );
+    > 215 |   await tile(page, "Hario V60").click();
+          |                                 ^
+      216 |
+      217 |   await page.clock.runFor(UNWRAP_MS);
+      218 |   await expect(page.getByRole("dialog", { name: /Hario V60/ })).toBeVisible();
+        at C:\Users\Derek\.t3\worktrees\gift-app\8a094285-9812eb89a71926e0\e2e\ui.spec.ts:215:33
+    Error Context: test-results\ui-two-quick-gift-taps-lea-92d56-sing-it-returns-to-the-pile-laptop\error-context.md
+  3 failed
+    [laptop] › e2e\ui.spec.ts:200:1 › two quick gift taps leave exactly one detail open, and closing it returns to the pile 
+    [laptop] › e2e\ui.spec.ts:200:1 › two quick gift taps leave exactly one detail open, and closing it returns to the pile 
+    [laptop] › e2e\ui.spec.ts:200:1 › two quick gift taps leave exactly one detail open, and closing it returns to the pile 
+EXIT 1
