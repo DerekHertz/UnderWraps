@@ -85,7 +85,7 @@ function wishesOf(db: Db, familyId: FamilyId, ownerId: MemberId): Promise<ListIt
     })
     .from(items)
     .where(and(eq(items.ownerMemberId, ownerId), eq(items.familyId, familyId)))
-    .orderBy(asc(items.createdAt), asc(items.id));
+    .orderBy(asc(items.seq));
 }
 
 /** Everyone in the viewer's family with their item counts, the viewer's own card first. */

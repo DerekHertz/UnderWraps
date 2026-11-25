@@ -1,8 +1,8 @@
 # Gift App — Coordinator HANDOFF
 
-Snapshot: Tuesday, Nov 24, 2026, 6:38 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
+Snapshot: Tuesday, Nov 24, 2026, 7:56 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
 
-main HEAD: 536a7a9, the squash merge of #26. Branch protection on main is off.
+main HEAD: eb41fcf, the squash merge of #33. Branch protection on main is off.
 
 ## Goal
 
@@ -32,16 +32,18 @@ Final direction: A + furoshiki. Present Pile palette (cobalt, butter, tomato on 
 - #24 merged Nov 24. HANDOFF update.
 - #25 merged Nov 24, ~6:05 PM PT as a795688, with Derek's explicit OK (stores member personal data). Create family, invite link with reset, `/join/[token]` flow, zod on every action, membership checks on every family read. One fix round: join/reset deadlock (reset now locks the family row `FOR NO KEY UPDATE`), proven on real Postgres. Closed #5.
 - #26 merged Nov 24, ~6:35 PM PT as 536a7a9. `/my-list` editor, shared `itemInput` zod schema, http(s)-only normalized URLs, integer `priceCents`, owner-only `canEditList` (src/items/can-edit-list.ts) with a seam for #6. One fix round: a slow save closed a newer sheet and lost its draft. Closed #7.
+- #29 merged Nov 24. HANDOFF update.
+- #32 merged Nov 24 as 1366bc4. Real-Postgres test teardown waits for every pg client to close before `drop database ... with (force)`, fixing flaky unhandled 57P01 errors in Unit tests. Shared helper src/db/test-postgres.ts. Closed #31.
+- #30 merged Nov 24 as 2c631c3. `openSharedPglite(dataDir)` keeps one PGlite per real filesystem directory per process (registry on globalThis, realpath-canonicalized, evicted on close), so Proxy, pages and route handlers share one local DB under `next dev`. Closed #28.
+- #27 merged Nov 24, ~7:35 PM PT as 38de847. Family home `/` (my card first, kid badge, wish counts, invite link) and `/members/[memberId]` via the single `getListView` DTO (no claims; the #9 seam). Denied member ids get a real 404 through `src/proxy.ts`, because with cacheComponents the page shell commits a 200 before notFound(). Member ids are parsed to lowercase at the boundary. Three fix rounds plus reconciliation onto #30. Closed #8.
+- #33 merged Nov 24, ~7:55 PM PT as eb41fcf, with Derek's explicit OK (removing a kid deletes data). `/kids` add, rename and remove; `/members/[memberId]/edit` reuses the #7 editor; `canEditList` takes only an adult actor (owner or the kid's manager). One fix round plus a follow-up check of the main merge. Closed #6.
 
 ## Open work and next tickets
 
 In order:
 
-1. #8 Family home + view a member's list. PR #27, in fix round 1 (denied member URLs return 200 instead of 404; uppercase own-UUID skips the /my-list redirect).
-2. #28 Local dev: route handlers and pages open separate PGlite instances, so `/api/auth/session` loses the user locally and local Google sign-in breaks. Filed Nov 24 from the #27 review. In progress.
-3. #6 Kid profiles managed by a parent. In progress, branched from 536a7a9. It extends `canEditList` and reuses the #7 editor. Removing a kid deletes data, so the merge needs Derek's OK.
-4. Then, inside the 3-Claude cap:
-   - #9 Claim/unclaim with server-side claim redaction. Deps #3, #4, #6, #8.
+1. #9 Claim/unclaim with server-side claim redaction. In progress, branched from the #6 branch (0361b60, which includes #8). PR not open yet. Core privacy property: the owner's browser never receives claim data.
+2. Then, inside the 3-Claude cap:
    - #11 Verification skill at phone and laptop sizes. Deps #4–#10.
    - #12 Deploy: Vercel + Neon production. needs-derek-ok. Deps #2, #3, #4; final deploy after #9. Derek links Vercel, Neon, and OAuth and enters secrets himself.
    - #13 README (resume-ready) + demo seed data (fake family only). Deps #9, #10, #11, #12.
@@ -99,8 +101,6 @@ Never store API keys or secrets in the repo, and never print them.
 
 Claude Chief of Staff session (Derek) owns these. Grok Bot won't launch #4 or later tickets while it runs.
 
-| Item                   | Owner                   | Started            | PR  | State        |
-| ---------------------- | ----------------------- | ------------------ | --- | ------------ |
-| #8 family home         | Claude, opus-5-5 high   | Nov 24, 5:45 PM PT | #27 | fix round 1  |
-| #28 local PGlite split | Claude, sonnet-5-5 high | Nov 24, 6:20 PM PT | —   | implementing |
-| #6 kids                | Claude, opus-5-5 high   | Nov 24, 6:37 PM PT | —   | implementing |
+| Item      | Owner                 | Started            | PR  | State        |
+| --------- | --------------------- | ------------------ | --- | ------------ |
+| #9 claims | Claude, opus-5-5 high | Nov 24, 7:45 PM PT | —   | implementing |
