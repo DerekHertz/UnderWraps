@@ -1,0 +1,256 @@
+import { expect as baseExpect, test, type Page, type TestInfo } from "@playwright/test";
+import { TEST_AUTH_URL } from "./servers";
+
+// The owner's list editor, signed in with the test-only sign-in on `next dev` (e2e/servers.ts).
+// The dev server compiles each route on first visit, so waits are longer than the default.
+test.use({ baseURL: TEST_AUTH_URL });
+const expect = baseExpect.configure({ timeout: 20_000 });
+
+function runId(testInfo: TestInfo) {
+  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** A new fake user with a family, on their empty My list. */
+async function ownerOnMyList(page: Page, testInfo: TestInfo, name: string) {
+  const run = runId(testInfo);
+  await page.goto("/");
+  const signIn = page.getByRole("form", { name: "Test sign-in" });
+  await signIn.getByLabel("Test email").fill(`${name.toLowerCase()}-${run}@example.test`);
+  await signIn.getByLabel("Test name").fill(name);
+  await signIn.getByRole("button", { name: "Sign in as test user" }).click();
+  await page.getByLabel("Family name").fill(`${name} test`);
+  await page.getByRole("button", { name: "Create family" }).click();
+  // Exact: "Start your family", on screen before the create lands, also ends in "family".
+  await expect(
+    page.getByRole("heading", { level: 1, name: `The ${name} test family` }),
+  ).toBeVisible();
+  await page.goto("/my-list");
+  await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
+}
+
+async function shoot(page: Page, testInfo: TestInfo, name: string) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+  await page.evaluate(() => document.fonts.ready);
+  const file = `${name}-${testInfo.project.name}.png`;
+  const body = await page.screenshot({ path: testInfo.outputPath(file), animations: "disabled" });
+  await testInfo.attach(file, { body, contentType: "image/png" });
+}
+
+function editor(page: Page) {
+  return page.getByRole("dialog");
+}
+
+type Wish = { url: string; title: string; price?: string; note?: string };
+
+async function fillWish(page: Page, wish: Wish) {
+  const sheet = editor(page);
+  await sheet.getByLabel("Product link").fill(wish.url);
+  await sheet.getByLabel("What is it?").fill(wish.title);
+  await sheet.getByLabel("Price").fill(wish.price ?? "");
+  await sheet.getByLabel(/Note for your family/).fill(wish.note ?? "");
+}
+
+async function addWish(page: Page, wish: Wish) {
+  await page.getByRole("button", { name: /^Add (a|your first) wish$/ }).click();
+  await expect(editor(page).getByRole("heading", { name: "Add a wish" })).toBeVisible();
+  await fillWish(page, wish);
+  await editor(page).getByRole("button", { name: "Add to my list" }).click();
+  await expect(editor(page)).toBeHidden();
+}
+
+function wishes(page: Page) {
+  return page.getByRole("list", { name: "My wishes" }).getByRole("listitem");
+}
+
+test("add item with URL and price, edit it, delete it", async ({ page }, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Jordan");
+  await expect(page.getByRole("heading", { name: "Nothing on your list yet" })).toBeVisible();
+  await shoot(page, testInfo, "empty-list");
+
+  await addWish(page, {
+    url: "https://www.rei.com/product/218439/hydro-flask-32-oz",
+    title: "Hydro Flask 32 oz wide mouth bottle",
+    price: "$44.95",
+    note: "Agave or Indigo, not black please.",
+  });
+  await expect(wishes(page)).toHaveCount(1);
+  const card = wishes(page).first();
+  await expect(card).toContainText("Hydro Flask 32 oz wide mouth bottle");
+  await expect(card).toContainText("$44.95");
+  await expect(card).toContainText("Agave or Indigo, not black please.");
+  await expect(card.getByRole("link", { name: "rei.com" })).toHaveAttribute(
+    "href",
+    "https://www.rei.com/product/218439/hydro-flask-32-oz",
+  );
+  await expect(page.getByText("1 wish.", { exact: false })).toBeVisible();
+
+  // Edit: the form opens with the saved values, price back in dollars.
+  await card.getByRole("button", { name: "Edit Hydro Flask 32 oz wide mouth bottle" }).click();
+  const sheet = editor(page);
+  await expect(sheet.getByRole("heading", { name: "Edit wish" })).toBeVisible();
+  await expect(sheet.getByLabel("Price")).toHaveValue("44.95");
+  await sheet.getByLabel("What is it?").fill("Hydro Flask 40 oz");
+  await sheet.getByLabel("Price").fill("49");
+  await sheet.getByLabel("Product link").fill("hydroflask.com/40-oz");
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(wishes(page)).toHaveCount(1);
+  await expect(card).toContainText("Hydro Flask 40 oz");
+  await expect(card).toContainText("$49");
+  await expect(card.getByRole("link", { name: "hydroflask.com" })).toHaveAttribute(
+    "href",
+    "https://hydroflask.com/40-oz",
+  );
+
+  // A filled list for the screenshots, then it survives a reload.
+  await addWish(page, {
+    url: "https://www.patagonia.com/product/mens-better-sweater",
+    title: "Patagonia Better Sweater, men's M, navy",
+    price: "139",
+    note: "Quarter-zip, not the full zip.",
+  });
+  await addWish(page, {
+    url: "https://aeropress.com/products/aeropress-go",
+    title: "AeroPress Go travel coffee press",
+    price: "39.95",
+  });
+  await addWish(page, {
+    url: "https://bookshop.org/p/books/sapiens-a-graphic-history",
+    title: "Sapiens: A Graphic History, vol. 3",
+  });
+  await page.reload();
+  await expect(wishes(page)).toHaveCount(4);
+  await expect(page.getByText("4 wishes.", { exact: false })).toBeVisible();
+  await shoot(page, testInfo, "filled-list");
+
+  // Delete asks first; "Keep it" keeps it.
+  const sweater = wishes(page).filter({ hasText: "Patagonia Better Sweater" });
+  await sweater.getByRole("button", { name: /^Remove / }).click();
+  await expect(editor(page).getByRole("heading", { name: "Remove this wish?" })).toBeVisible();
+  await editor(page).getByRole("button", { name: "Keep it" }).click();
+  await expect(wishes(page)).toHaveCount(4);
+
+  await sweater.getByRole("button", { name: /^Remove / }).click();
+  await editor(page).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(editor(page)).toBeHidden();
+  await expect(wishes(page)).toHaveCount(3);
+  await expect(page.getByText("Patagonia Better Sweater")).toHaveCount(0);
+
+  for (const title of ["Hydro Flask 40 oz", "AeroPress Go", "Sapiens"]) {
+    await wishes(page)
+      .filter({ hasText: title })
+      .getByRole("button", { name: /^Remove / })
+      .click();
+    await editor(page).getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(editor(page)).toBeHidden();
+  }
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Nothing on your list yet" })).toBeVisible();
+});
+
+test("invalid URL shows inline error", async ({ page }, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Maya");
+  await page.getByRole("button", { name: "Add your first wish" }).click();
+  await fillWish(page, {
+    url: "javascript:alert(document.cookie)",
+    title: "Lamp",
+    price: "-5",
+  });
+  await editor(page).getByRole("button", { name: "Add to my list" }).click();
+
+  const url = editor(page).getByLabel("Product link");
+  await expect(url).toHaveAttribute("aria-invalid", "true");
+  await expect(url).toHaveAccessibleDescription("Paste a web link that starts with https://");
+  await expect(url).toBeFocused();
+  await expect(editor(page).getByLabel("Price")).toHaveAccessibleDescription(
+    "Price can't be negative.",
+  );
+  await shoot(page, testInfo, "form-error");
+
+  // Fixing it saves; nothing was saved before.
+  await url.fill("https://www.ikea.com/us/en/p/tertial-work-lamp");
+  await editor(page).getByLabel("Price").fill("19.99");
+  await editor(page).getByRole("button", { name: "Add to my list" }).click();
+  await expect(editor(page)).toBeHidden();
+  await expect(wishes(page)).toHaveCount(1);
+  await expect(wishes(page).first()).toContainText("$19.99");
+});
+
+/** Holds the next server action the page posts until `release()`; `held` settles once it's held. */
+async function holdNextAction(page: Page) {
+  let arrived!: () => void;
+  const held = new Promise<void>((resolve) => (arrived = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let used = false;
+  await page.route(
+    (url) => url.pathname === "/my-list",
+    async (route) => {
+      const request = route.request();
+      if (used || request.method() !== "POST" || !(await request.headerValue("next-action"))) {
+        return route.fallback();
+      }
+      used = true;
+      arrived();
+      await released;
+      await route.continue();
+    },
+  );
+  return { held, release };
+}
+
+/** Opens Add and types a draft that must outlive whatever finishes in the background. */
+async function startDraft(page: Page) {
+  await page.getByRole("button", { name: /^Add (a|your first) wish$/ }).click();
+  await expect(editor(page).getByRole("heading", { name: "Add a wish" })).toBeVisible();
+  await editor(page).getByLabel("What is it?").fill("Second draft");
+}
+
+async function expectDraftKept(page: Page) {
+  await expect(editor(page).getByRole("heading", { name: "Add a wish" })).toBeVisible();
+  await expect(editor(page).getByLabel("What is it?")).toHaveValue("Second draft");
+}
+
+test("a slow add finishing doesn't close the next draft", async ({ page }, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Priya");
+  const save = await holdNextAction(page);
+  await page.getByRole("button", { name: "Add your first wish" }).click();
+  await fillWish(page, { url: "https://www.lego.com/en-us/product/10316", title: "First wish" });
+  await editor(page).getByRole("button", { name: "Add to my list" }).click();
+  await save.held;
+
+  await editor(page).getByRole("button", { name: "Close" }).click();
+  await expect(editor(page)).toBeHidden();
+  await startDraft(page);
+
+  save.release();
+  await expect(wishes(page)).toHaveCount(1);
+  await expect(wishes(page).first()).toContainText("First wish");
+  await expectDraftKept(page);
+});
+
+test("a slow remove finishing doesn't close the next draft", async ({ page }, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Tomas");
+  await addWish(page, { url: "https://www.lego.com/en-us/product/10316", title: "Old wish" });
+  await expect(wishes(page)).toHaveCount(1);
+
+  const removal = await holdNextAction(page);
+  await wishes(page).first().getByRole("button", { name: "Remove Old wish" }).click();
+  await editor(page).getByRole("button", { name: "Remove", exact: true }).click();
+  await removal.held;
+
+  await editor(page).getByRole("button", { name: "Keep it" }).click();
+  await expect(editor(page)).toBeHidden();
+  await startDraft(page);
+
+  removal.release();
+  await expect(wishes(page)).toHaveCount(0);
+  await expectDraftKept(page);
+});
