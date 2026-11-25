@@ -15,6 +15,13 @@
       "when": 1795544045570,
       "tag": "0001_kid_has_manager",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795579303499,
+      "tag": "0002_items_seq",
+      "breakpoints": true
     }
   ]
 }

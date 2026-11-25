@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   check,
   foreignKey,
   index,
@@ -194,6 +195,9 @@ export const items = pgTable(
     priceCents: integer("price_cents"),
     note: text("note"),
     createdAt: createdAt(),
+    // Insertion order, which is the order a list shows. createdAt can't carry that: now() is the
+    // transaction's start time, so items added together share it. The database hands this out.
+    seq: bigint("seq", { mode: "number" }).generatedByDefaultAsIdentity().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow()

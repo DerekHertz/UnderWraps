@@ -58,7 +58,9 @@ async function withList(db: Db, memberId: MemberId, familyId: FamilyId): Promise
 export async function addItem(
   db: Db,
   owner: TestMember,
-  values: Partial<Pick<typeof items.$inferInsert, "title" | "url" | "priceCents" | "note">> = {},
+  values: Partial<
+    Pick<typeof items.$inferInsert, "id" | "title" | "url" | "priceCents" | "note" | "createdAt">
+  > = {},
 ): Promise<ItemId> {
   const [item] = await db
     .insert(items)
