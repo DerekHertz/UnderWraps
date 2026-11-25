@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { FamilyId, InviteToken, MemberId } from "@/db/ids";
-import { families, invites, lists, members, type MemberKind } from "@/db/schema";
+import { families, invites, lists, members } from "@/db/schema";
 
 // Family membership and invite links, on any database handle (the app's, or a test's).
 // Callers pass a user they already authenticated; nothing here reads the request.
@@ -14,8 +14,6 @@ import { families, invites, lists, members, type MemberKind } from "@/db/schema"
 export type FamilyUser = { id: string; name: string | null; email: string | null };
 
 export type FamilySummary = { id: FamilyId; name: string };
-
-export type FamilyMember = { id: MemberId; displayName: string; kind: MemberKind };
 
 /** What opening an invite means for this user. The same rule decides the page and the join. */
 export type JoinDecision =
@@ -57,13 +55,17 @@ export async function familyById(db: Db, familyId: FamilyId): Promise<FamilySumm
   return row;
 }
 
-/** Everyone in the family, oldest member first. Callers check the viewer is a member. */
-export function membersOf(db: Db, familyId: FamilyId): Promise<FamilyMember[]> {
-  return db
-    .select({ id: members.id, displayName: members.displayName, kind: members.kind })
+/** Whether `memberId` is a member (adult or kid) of `familyId`. */
+export async function isFamilyMember(
+  db: Db,
+  familyId: FamilyId,
+  memberId: MemberId,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: members.id })
     .from(members)
-    .where(eq(members.familyId, familyId))
-    .orderBy(asc(members.createdAt), asc(members.id));
+    .where(and(eq(members.familyId, familyId), eq(members.id, memberId)));
+  return row !== undefined;
 }
 
 /** The family's working invite token, or null (e.g. its creator has since left). */
