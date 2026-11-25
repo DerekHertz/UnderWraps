@@ -90,3 +90,51 @@ test.describe("with test sign-in (next dev, AUTH_TEST_MODE=1)", () => {
     ).toBeVisible();
   });
 });
+
+test.describe("one database per process (next dev, AUTH_TEST_MODE=1)", () => {
+  test.use({ baseURL: TEST_AUTH_URL });
+
+  // Pages and route handlers must share one PGlite instance: the session written when a page
+  // signs the user in has to be readable by /api/auth/session, a route handler.
+  test("/api/auth/session returns the user a page signed in", async ({ page }, testInfo) => {
+    const email = `june-${testInfo.project.name}-${Date.now()}@example.test`;
+
+    // Warm the route handlers' database first, as any page that fetches the session would.
+    const before = await page.request.get("/api/auth/session");
+    expect(await before.json()).toBeNull();
+
+    await page.goto("/");
+    const form = page.getByRole("form", { name: "Test sign-in" });
+    await form.getByLabel("Test email").fill(email);
+    await form.getByLabel("Test name").fill("Aunt June");
+    await form.getByRole("button", { name: "Sign in as test user" }).click();
+    await expect(page.getByRole("img", { name: "Signed in as Aunt June" })).toBeVisible();
+
+    const response = await page.request.get("/api/auth/session");
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toMatchObject({ user: { email, name: "Aunt June" } });
+  });
+
+  // The reverse direction: a route handler (the Auth.js callback) writes the session, and a page
+  // rendered afterwards, with the same cookie, has to read it.
+  test("a page shows the user a route handler signed in", async ({ page }, testInfo) => {
+    const email = `route-${testInfo.project.name}-${Date.now()}@example.test`;
+
+    // Warm the pages' database first, as any page render would.
+    await page.goto("/sign-in");
+    await expect(page.getByRole("form", { name: "Test sign-in" })).toBeVisible();
+
+    const csrf = await page.request.get("/api/auth/csrf");
+    const { csrfToken } = (await csrf.json()) as { csrfToken: string };
+    const callback = await page.request.post("/api/auth/callback/test-credentials", {
+      form: { csrfToken, email, name: "Route Writer", callbackUrl: "/" },
+    });
+    expect(callback.ok()).toBe(true);
+
+    const session = await page.request.get("/api/auth/session");
+    expect(await session.json()).toMatchObject({ user: { email, name: "Route Writer" } });
+
+    await page.goto("/");
+    await expect(page.getByRole("img", { name: "Signed in as Route Writer" })).toBeVisible();
+  });
+});

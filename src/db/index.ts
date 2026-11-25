@@ -43,7 +43,7 @@ async function openDb(env: NodeJS.ProcessEnv): Promise<Db> {
     return drizzle({ client: new Pool({ connectionString: env.DATABASE_URL }) });
   }
   // Local only: migrations are applied on open. PGLITE_DATA_DIR persists data
-  // between restarts; unset means in-memory.
-  const { openPglite } = await import("./pglite");
-  return openPglite(env.PGLITE_DATA_DIR);
+  // between restarts; unset means in-memory. Shared per process: see openSharedPglite.
+  const { openSharedPglite } = await import("./pglite");
+  return openSharedPglite(env.PGLITE_DATA_DIR);
 }
