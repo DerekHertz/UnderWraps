@@ -3,9 +3,9 @@ import {
   test,
   type Browser,
   type Page,
-  type Response,
   type TestInfo,
 } from "@playwright/test";
+import { recordResponses } from "./responses";
 import { TEST_AUTH_URL } from "./servers";
 
 // Claims and their redaction (#9), as fake users of one family (test sign-in, next dev). The owner
@@ -132,34 +132,6 @@ async function shoot(page: Page, testInfo: TestInfo, name: string) {
   const file = `${name}-${testInfo.project.name}.png`;
   const body = await page.screenshot({ path: testInfo.outputPath(file), animations: "disabled" });
   await testInfo.attach(file, { body, contentType: "image/png" });
-}
-
-type Captured = { url: string; method: string; kind: "html" | "rsc"; body: string };
-
-/** Records every HTML and RSC response (pages, navigations, prefetches, server actions). */
-function recordResponses(page: Page) {
-  const pending: Promise<Captured | null>[] = [];
-  page.on("response", (response: Response) => {
-    const type = response.headers()["content-type"] ?? "";
-    const kind: Captured["kind"] | null = type.includes("text/html")
-      ? "html"
-      : type.includes("text/x-component")
-        ? "rsc"
-        : null;
-    if (!kind) return;
-    pending.push(
-      response
-        .text()
-        .then((body): Captured => ({
-          url: response.url(),
-          method: response.request().method(),
-          kind,
-          body,
-        }))
-        .catch(() => null),
-    );
-  });
-  return async () => (await Promise.all(pending)).filter((r): r is Captured => r !== null);
 }
 
 test("owner payload has no claim data", async ({ page: ann, browser }, testInfo) => {

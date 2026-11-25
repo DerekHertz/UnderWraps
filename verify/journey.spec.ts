@@ -1,0 +1,293 @@
+import {
+  expect as baseExpect,
+  test,
+  type Browser,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
+import { recordResponses } from "../e2e/responses";
+import { recorder } from "./steps";
+
+// Every M1 flow, driven like a real user: Ann creates the Whitfield family, copies the invite, Ben
+// joins, Ann adds a kid and wishes, Ben browses, unwraps, claims and unclaims, Ann (the list's
+// owner) must never receive a claim, and Ann (Maya's manager) sees Ben's claim on Maya's list.
+// Fake @example.test users only, through the test-only sign-in of a local `next dev`.
+const expect = baseExpect.configure({ timeout: 20_000 });
+
+type Wish = { title: string; url: string; price: string; shown: string };
+
+const ANN_WISHES: Wish[] = [
+  {
+    title: "Hario V60 pour-over kit",
+    url: "https://coffee.example/v60",
+    price: "34",
+    shown: "$34",
+  },
+  {
+    title: "Merino hiking socks",
+    url: "https://socks.example/merino",
+    price: "26.50",
+    shown: "$26.50",
+  },
+  {
+    title: "Songbirds jigsaw puzzle",
+    url: "https://puzzles.example/songbirds",
+    price: "19",
+    shown: "$19",
+  },
+];
+const MAYA_WISHES: Wish[] = [
+  { title: "LEGO treehouse", url: "https://toys.example/treehouse", price: "89", shown: "$89" },
+  { title: "Watercolor paint set", url: "https://art.example/paints", price: "22", shown: "$22" },
+];
+
+async function signInHere(page: Page, email: string, name: string) {
+  const form = page.getByRole("form", { name: "Test sign-in" });
+  await form.getByLabel("Test email").fill(email);
+  await form.getByLabel("Test name").fill(name);
+  await form.getByRole("button", { name: "Sign in as test user" }).click();
+}
+
+/** Another person on the same device size, with their own cookies. */
+async function newPerson(browser: Browser, testInfo: TestInfo) {
+  const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor, baseURL } =
+    testInfo.project.use;
+  const context = await browser.newContext({
+    baseURL,
+    viewport,
+    isMobile,
+    hasTouch,
+    userAgent,
+    deviceScaleFactor,
+  });
+  return context.newPage();
+}
+
+function members(page: Page) {
+  return page.getByRole("list", { name: "Family members" }).getByRole("listitem");
+}
+
+/** Opens `name`'s list from the family home. */
+async function openList(page: Page, name: string) {
+  await page.goto("/");
+  await page
+    .getByRole("list", { name: "Family members" })
+    .getByRole("link", { name: new RegExp(`^${name}`) })
+    .click();
+  await expect(page.getByRole("heading", { level: 1, name: `${name}'s list` })).toBeVisible();
+}
+
+function tile(page: Page, title: string) {
+  return page.locator("button.gift").filter({ hasText: title });
+}
+
+/** Unties `title` and returns its detail. */
+async function openGift(page: Page, title: string) {
+  await tile(page, title).click();
+  const detail = page.getByRole("dialog");
+  await expect(detail.getByRole("heading", { name: title })).toBeVisible();
+  return detail;
+}
+
+async function closeGift(page: Page) {
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+}
+
+/** Adds `wish` through the editor sheet (My list, or a kid's list) the page is on. */
+async function addWish(page: Page, wish: Wish, submit: string, listName: string) {
+  await page.getByRole("button", { name: /^Add (a|your first) wish$/ }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Product link").fill(wish.url);
+  await sheet.getByLabel("What is it?").fill(wish.title);
+  await sheet.getByLabel("Price").fill(wish.price);
+  await sheet.getByRole("button", { name: submit }).click();
+  await expect(sheet).toBeHidden();
+  const card = page.getByRole("list", { name: listName }).getByRole("listitem");
+  await expect(card.filter({ hasText: wish.title })).toContainText(wish.shown);
+  await expect(
+    card.filter({ hasText: wish.title }).getByRole("link", { name: new URL(wish.url).hostname }),
+  ).toHaveAttribute("href", wish.url);
+}
+
+test("M1 user flow", async ({ page: ann, browser, context }, testInfo) => {
+  const { step, finish } = recorder(testInfo);
+  const run = `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const ben = await newPerson(browser, testInfo);
+  let invite = "";
+  let claimId = "";
+
+  try {
+    await step("sign-in", "Ann signs in", ann, async () => {
+      await ann.goto("/");
+      await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
+      await expect(ann.getByRole("heading", { level: 1, name: "Start your family" })).toBeVisible();
+    });
+
+    await step("create-family", "Ann creates the Whitfield family", ann, async () => {
+      await ann.getByLabel("Family name").fill("Whitfield");
+      await ann.getByRole("button", { name: "Create family" }).click();
+      await expect(
+        ann.getByRole("heading", { level: 1, name: "The Whitfield family" }),
+      ).toBeVisible();
+      await expect(members(ann)).toHaveText([/Ann Whitfield/]);
+    });
+
+    await step("copy-invite", "Ann copies the invite link", ann, async () => {
+      await ann.getByRole("link", { name: "Get invite link" }).click();
+      await expect(ann.getByRole("heading", { level: 1, name: "Family settings" })).toBeVisible();
+      await ann.getByRole("button", { name: "Copy invite link" }).click();
+      await expect(ann.getByRole("status")).toHaveText("Copied. Paste it in the family chat.");
+      invite = await ann.evaluate(() => navigator.clipboard.readText());
+      expect(invite).toMatch(/\/join\/[A-Za-z0-9_-]{43}$/);
+    });
+
+    await step("second-user-joins", "Ben opens the invite, signs in and joins", ben, async () => {
+      await ben.goto(invite);
+      await signInHere(ben, `ben-${run}@example.test`, "Ben Okafor");
+      await expect(
+        ben.getByRole("heading", { level: 1, name: "You're invited to the Whitfield family" }),
+      ).toBeVisible();
+      await ben.getByRole("button", { name: "Join the family" }).click();
+      await expect(
+        ben.getByRole("heading", { level: 1, name: "The Whitfield family" }),
+      ).toBeVisible();
+      await expect(members(ben)).toHaveText([/Ben Okafor/, /Ann Whitfield/]);
+    });
+
+    await step("add-kid", "Ann adds Maya, a kid she manages", ann, async () => {
+      await ann.goto("/kids");
+      await expect(ann.getByRole("heading", { level: 1, name: "Kids I manage" })).toBeVisible();
+      await ann.getByLabel("Kid's name").fill("Maya");
+      await ann.getByRole("button", { name: "Add kid" }).click();
+      await expect(
+        ann.getByRole("list", { name: "Kids I manage" }).getByRole("listitem"),
+      ).toContainText("Maya");
+    });
+
+    await step("add-items", "Ann adds wishes with link and price", ann, async () => {
+      await ann.goto("/my-list");
+      await expect(ann.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
+      for (const wish of ANN_WISHES) await addWish(ann, wish, "Add to my list", "My wishes");
+    });
+
+    await step("add-kid-items", "Ann adds wishes to Maya's list", ann, async () => {
+      await ann.goto("/kids");
+      await ann.getByRole("link", { name: "Edit Maya's list" }).click();
+      await expect(ann.getByRole("heading", { level: 1, name: "Maya's list" })).toBeVisible();
+      for (const wish of MAYA_WISHES)
+        await addWish(ann, wish, "Add to Maya's list", "Maya's wishes");
+    });
+
+    await step("browse-member-list", "Ben browses Ann's list", ben, async () => {
+      await openList(ben, "Ann Whitfield");
+      await expect(ben.locator("button.gift")).toHaveCount(ANN_WISHES.length);
+      for (const wish of ANN_WISHES) await expect(tile(ben, wish.title)).toBeVisible();
+    });
+
+    const v60 = ANN_WISHES[0];
+    await step("unwrap-tile", "Ben unwraps a tile", ben, async () => {
+      const detail = await openGift(ben, v60.title);
+      await expect(detail).toContainText(v60.shown);
+      await expect(detail.getByText("Ann Whitfield will never see who picked it.")).toBeVisible();
+    });
+
+    await step("claim", "Ben claims it", ben, async () => {
+      const detail = ben.getByRole("dialog");
+      await detail.getByRole("button", { name: "I'll get this" }).click();
+      await expect(detail.getByText("Claimed by you")).toBeVisible();
+      await expect(detail.getByRole("button", { name: "Unclaim" })).toBeVisible();
+      await closeGift(ben);
+      await expect(tile(ben, v60.title)).toContainText("Claimed by you");
+    });
+
+    // The claim is live. Ann, whose wish it is, must not learn of it by any channel.
+    await step(
+      "owner-view-no-claims",
+      "Ann's own list shows no claims, and none reach her browser",
+      ann,
+      async () => {
+        // The claim's id, from Ben's side, so a leak that hides the name still gets caught.
+        await ben.goto("/test/my-claims");
+        const ids = ben.getByRole("list", { name: "My claim ids" }).getByRole("listitem");
+        await expect(ids).toHaveCount(1);
+        claimId = (await ids.allTextContents())[0];
+
+        const responses = recordResponses(ann);
+        // A full load of My list.
+        await ann.goto("/my-list");
+        await expect(ann.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
+        // A client navigation (RSC fetch) to My list from the home card or header.
+        await ann.goto("/");
+        await ann
+          .getByRole("link", { name: /My list/ })
+          .first()
+          .click();
+        await expect(ann.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
+        // A server action: the edit re-renders My list into the action's response.
+        await ann.getByRole("button", { name: `Edit ${ANN_WISHES[1].title}` }).click();
+        const sheet = ann.getByRole("dialog");
+        await sheet.getByLabel("Price").fill("27");
+        await sheet.getByRole("button", { name: "Save changes" }).click();
+        await expect(sheet).toBeHidden();
+        await expect(ann.getByText("$27")).toBeVisible();
+        await expect(ann.getByText(v60.title)).toBeVisible();
+        await expect(ann.locator(".claim-tag")).toHaveCount(0);
+        await expect(ann.getByText(/getting it|Claimed/)).toHaveCount(0);
+
+        const all = await responses();
+        const kinds = new Set(all.map((r) => `${r.method} ${r.kind}`));
+        expect([...kinds], "every channel was exercised").toEqual(
+          expect.arrayContaining(["GET html", "GET rsc", "POST rsc"]),
+        );
+        expect(
+          all.filter((r) => r.body.includes(v60.title)).length,
+          "responses that carried Ann's wishes",
+        ).toBeGreaterThan(0);
+        for (const r of all) {
+          const where = `${r.method} ${r.kind} ${r.url}`;
+          // The family home rightly names Ben as a member; Ann's own list never names a claimer.
+          if (new URL(r.url).pathname === "/my-list") {
+            expect(r.body, `${where} names the claimer`).not.toContain("Ben Okafor");
+          }
+          expect(r.body, `${where} carries the claim id`).not.toContain(claimId);
+          expect(r.body.match(/.{0,80}claim.{0,80}/gi) ?? [], `${where} mentions a claim`).toEqual(
+            [],
+          );
+        }
+      },
+      { blocking: false },
+    );
+
+    await step("unclaim", "Ben unclaims it", ben, async () => {
+      await openList(ben, "Ann Whitfield");
+      const detail = await openGift(ben, v60.title);
+      await detail.getByRole("button", { name: "Unclaim" }).click();
+      await expect(detail.getByRole("button", { name: "I'll get this" })).toBeEnabled();
+      await closeGift(ben);
+      await expect(tile(ben, v60.title).locator(".claim-tag")).toHaveCount(0);
+    });
+
+    await step(
+      "manager-sees-kid-claims",
+      "Ann, Maya's manager, sees Ben's claim on Maya's list",
+      ann,
+      async () => {
+        await openList(ben, "Maya");
+        const detail = await openGift(ben, MAYA_WISHES[0].title);
+        await detail.getByRole("button", { name: "I'll get this" }).click();
+        await expect(detail.getByText("Claimed by you")).toBeVisible();
+        await closeGift(ben);
+
+        await openList(ann, "Maya");
+        await expect(ann.getByText("Managed by you ·")).toBeVisible();
+        await expect(tile(ann, MAYA_WISHES[0].title)).toContainText("Ben Okafor is getting it");
+        await expect(tile(ann, MAYA_WISHES[1].title).locator(".claim-tag")).toHaveCount(0);
+      },
+    );
+  } finally {
+    await ben.context().close();
+    finish();
+  }
+});
