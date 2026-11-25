@@ -1,6 +1,6 @@
 # gift-app
 
-A gift-giving app for large families. Everyone keeps a wishlist, family members claim what they will buy, and the person who owns the list never sees who claimed what. Nobody buys the same gift twice, and the surprise survives.
+A gift-giving app for large families. Everyone keeps a wishlist, family members claim what they will buy, and the person who owns the list never sees who claimed what. Each wish takes one claim at most, so two people never sign up for the same gift, and the surprise survives.
 
 The app name is a placeholder (`APP_NAME` in `src/config/app.ts`).
 
@@ -14,7 +14,7 @@ The app name is a placeholder (`APP_NAME` in `src/config/app.ts`).
 
 ## Screenshots
 
-Every image is the app running on the demo seed (`pnpm db:seed`), a fictional family with no real names, emails or wishes. The phone shots are 390px wide, the laptop shots 1440px. The images below are signed in as Opal Marigold.
+Every image is the app running on the demo seed (`pnpm db:seed`), a fictional family with no real names, emails or wishes. The phone shots use a 390px viewport (saved at 2× scale), the laptop shots a 1440px one. The images below are signed in as Opal Marigold.
 
 | Screen                | What it shows                                                                                               |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -56,30 +56,30 @@ M1 limits: one family per signed-in user, one manager per kid. The Later list is
 
 ## Stack
 
-| Layer      | Choice                                                                                         |
-| ---------- | ---------------------------------------------------------------------------------------------- |
-| App        | Next.js 16 (App Router, Cache Components), React 19, TypeScript in strict mode                 |
-| Styling    | Tailwind CSS 4 over a token file (`src/ui/theme.css`); Tailwind's default palette is cleared   |
-| Data       | Postgres through Drizzle ORM: Neon in production, [PGlite](https://pglite.dev) everywhere else |
-| Auth       | Auth.js v5 (`next-auth`), Google provider, database sessions                                   |
-| Validation | zod 4 at every server boundary                                                                 |
-| Tests      | Vitest, Testing Library, Playwright (Chromium), axe-core                                       |
-| Tooling    | pnpm, ESLint, Prettier, GitHub Actions                                                         |
+| Layer      | Choice                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| App        | Next.js 16 (App Router, Cache Components), React 19, TypeScript in strict mode                                                     |
+| Styling    | Tailwind CSS 4 over a token file (`src/ui/theme.css`); Tailwind's default palette is cleared                                       |
+| Data       | Postgres through Drizzle ORM: Neon whenever `DATABASE_URL` is set (production requires it), [PGlite](https://pglite.dev) otherwise |
+| Auth       | Auth.js v5 (`next-auth`), Google provider, database sessions                                                                       |
+| Validation | zod 4 for form fields, route ids and the environment; explicit checks for a few inputs (`safeCallbackPath`, `isTestEmail`)         |
+| Tests      | Vitest, Testing Library, Playwright (Chromium), axe-core                                                                           |
+| Tooling    | pnpm, ESLint, Prettier, GitHub Actions                                                                                             |
 
 ## Architecture
 
 ### Data model
 
-The database enforces the rules that matter, so no code path can break them. Composite foreign keys carry the family and the member kind: a claim's claimer is an adult in the item's family, a kid's manager is an adult in the kid's family, and an item can't be claimed by its own owner (`claims_not_own_item`). A deferred trigger (`drizzle/0001_kid_has_manager.sql`) rejects any change that leaves a kid with no manager.
+The database enforces the rules that matter, so no code path can break them. Composite foreign keys carry the family and the member kind: a claim's claimer is an adult in the item's family, a kid's manager is an adult in the kid's family, and an item can't be claimed by its own owner (`claims_not_own_item`). A deferred trigger (`drizzle/0001_kid_has_manager.sql`) rejects any change that leaves a kid with no manager. An adult member has exactly one user and a kid has none (`members_kind_matches_user`). A member has at most one list (`lists_member_unique`); the transactions that create an adult or a kid create their list with them.
 
 ```mermaid
 erDiagram
     users ||--o{ sessions : "has"
     users ||--o{ accounts : "has"
-    users ||--o{ members : "adults sign in"
+    users |o--o{ members : "an adult has one, a kid none"
     families ||--o{ members : "has"
     families ||--o{ invites : "one unrevoked at a time"
-    members ||--|| lists : "owns"
+    members ||--o| lists : "owns at most one"
     members ||--o{ kid_managers : "is the kid"
     members ||--o{ kid_managers : "is the manager"
     members ||--o{ claims : "claims as an adult"
@@ -110,7 +110,9 @@ erDiagram
 
 ### Request flow
 
-Every list a browser receives, whether as HTML, an RSC payload or a server action response, comes from `getListView`. It loads the list's wishes and the claims the viewer may see, then `redactForViewer` builds the one object the page renders.
+The proxy runs first. With no session cookie it sends you to `/sign-in`. On `/members/[memberId]` it also calls `memberPage`, which reads the session and your membership from the database and can redirect you to `/sign-in` or `/my-list`, or answer 404, before the page starts rendering.
+
+Claims reach a browser only through `getListView` (`src/lists/listView.ts`), which `/my-list` and `/members/[memberId]` use. It reads claims only through `claimsVisibleTo`, then `redactForViewer` builds the one object the page renders, as HTML, an RSC payload or the re-render after a server action. The managed-kid editor (`/members/[memberId]/edit`) is the one list page that skips it: it reads wishes through `itemsOnList` (`src/items/store.ts`), which selects only wish fields (`id`, `title`, `url`, `priceCents`, `note`) and no claims. Its viewer is the kid's manager, who may see claims on the kid's list anyway.
 
 ```mermaid
 sequenceDiagram
@@ -120,13 +122,25 @@ sequenceDiagram
     participant L as getListView
     participant D as Postgres
 
-    B->>X: request with session cookie
-    alt no session cookie
+    B->>X: request
+    alt no session cookie (and not a public path)
         X-->>B: redirect to /sign-in
-    else
+    else /members/[memberId]
+        X->>D: memberPage: session, then membership
+        alt session not found
+            X-->>B: redirect to /sign-in
+        else your own member id
+            X-->>B: redirect to /my-list
+        else not in your family, or not an id
+            X-->>B: 404
+        else someone in your family
+            X->>P: continue
+        end
+    else any other path
         X->>P: continue
     end
-    P->>D: getCurrentMember: session cookie to viewer
+    P->>D: session cookie to viewer
+    Note over P: /members/[memberId]/edit reads itemsOnList instead:<br/>wish fields only, no claims
     P->>L: getListView(db, viewer, memberId)
     L->>D: the list's wishes
     L->>D: claimsVisibleTo(viewer, owner)
@@ -143,7 +157,7 @@ The list's owner is a legitimate user with a browser. They can open developer to
 
 ### Why the server does it
 
-Hiding a claim in the UI (a CSS class, a conditional in a client component) still ships the claim to the browser. The RSC payload serializes the props that reach client components, so a hidden value is still readable. The only safe place to remove a claim is before the data is built into a response. Here that is one function, `redactForViewer` (`src/claims/redaction.ts`), and nothing else produces the data a list page renders.
+Hiding a claim in the UI (a CSS class, a conditional in a client component) still ships the claim to the browser. The RSC payload serializes the props that reach client components, so a hidden value is still readable. The only safe place to remove a claim is before the data is built into a response. Here that is one function, `redactForViewer` (`src/claims/redaction.ts`), and every claim a page renders has passed through it. The kid editor renders a list without it, but loads no claims (see [Request flow](#request-flow)).
 
 ### How it works
 
@@ -161,14 +175,14 @@ A kid never signs in, so a kid's list is never viewed by its owner. The adults w
 - `src/claims/redaction.test.ts` checks that the owner view has no key matching `/claim/i` and no claimer name in its JSON, including when claims were loaded for the owner.
 - `src/db/claims.test.ts` and `src/claims/claims.test.ts` cover the SQL filter, the `own_item` answer, and "exactly one of many concurrent claims succeeds". `src/claims/claims.postgres.test.ts` runs the race on a real Postgres server.
 - `e2e/claim-redaction.spec.ts` signs in as three people. It records every HTML, RSC and server action response the owner's browser receives across a full load, client navigations and an edit, then asserts that none contains the claim's id, none matches `/claim/i`, and the owner's list responses never name the claimer.
-- The broken-variant check: in [#9](https://github.com/DerekHertz/gift-app/issues/9), `redactForViewer` was changed to leave claims on the owner's items. The two unit tests above and the owner e2e test failed, then passed on the fix. The e2e failure named the leaking `/my-list` response.
-- `pnpm verify` step 11, `owner-view-no-claims`, repeats the owner check in a real browser. Break redaction on purpose (the recipe is in `.claude/skills/verify-gift-app/SKILL.md`) and the run exits non-zero naming that step.
+- The broken-variant check: in [#9](https://github.com/DerekHertz/gift-app/issues/9), `redactForViewer` was changed to leave a `claim` key on the owner's items, while `claimsVisibleTo` still withheld the claimer's name in SQL. Two tests in `src/claims/redaction.test.ts` failed, "owner view contains no claim fields" and "owner view stays claim-free even when claims were loaded for it", and so did the owner e2e test, which named the leaking `/my-list` response. All passed on the fix ([proof in #37](https://github.com/DerekHertz/gift-app/pull/37)).
+- `pnpm verify` step 11, `owner-view-no-claims`, repeats the owner check in a real browser. Its recipe in `.claude/skills/verify-gift-app/SKILL.md` is the stronger variant: it breaks both files, so the SQL also returns the owner's claims and the redaction keeps them. The run then exits non-zero naming that step, because the owner's `/my-list` HTML names the claimer.
 
 ## How verification works
 
-- **Unit and integration tests (Vitest).** `pnpm test` runs `src/**/*.test.ts(x)` against a fresh in-memory PGlite database that applies the real migrations. Multi-session behavior that PGlite can't run, such as concurrent claims and the kid-manager trigger under two connections, lives in `*.postgres.test.ts` files. They run when `TEST_POSTGRES_URL` names a Postgres server where the role may create databases, and skip otherwise.
+- **Unit and integration tests (Vitest).** `pnpm test` runs `src/**/*.test.ts(x)`, `scripts/**/*.test.ts` and `next.config.test.ts` (`vitest.config.mts`). Database tests use a fresh in-memory PGlite database that applies the real migrations. Multi-session behavior that PGlite can't run, such as concurrent claims and the kid-manager trigger under two connections, lives in `*.postgres.test.ts` files. They run when `TEST_POSTGRES_URL` names a Postgres server where the role may create databases, and skip otherwise.
 - **End-to-end tests (Playwright).** `pnpm test:e2e` builds the app and runs it with `next start` on port 3100. A second `next dev` server on port 3101 has the test-only sign-in on, because that form can never exist in a production build. Two projects run every spec: `phone` (390×844, touch) and `laptop` (1440×900). Each run gets a fresh PGlite database in a temp folder.
-- **`pnpm verify`.** One command, 13 steps, a real Chromium at both sizes, on its own `next dev` and a disposable database. It signs in, creates a family, copies the invite, joins as a second user, adds a kid and wishes, unwraps a tile, claims and unclaims, checks the owner's view and network responses for claim data, and checks that a kid's manager sees the claims. It writes a screenshot per step per viewport to `verification-artifacts/<timestamp>/` and exits non-zero naming the failing step.
+- **`pnpm verify`.** One command, 13 steps, a real Chromium at both sizes, on its own `next dev` and a disposable database. It signs in, creates a family, copies the invite, joins as a second user, adds a kid and wishes, unwraps a tile, claims and unclaims, checks the owner's view and network responses for claim data, and checks that a kid's manager sees the claims. It skips some flows the e2e suite covers, such as resetting the invite link, removing a wish, renaming or removing a kid, and signing out. It writes a screenshot per step per viewport to `verification-artifacts/<timestamp>/` and exits non-zero naming the failing step.
 - **CI.** GitHub Actions runs four jobs on every pull request and every push to `main`: Lint (ESLint and Prettier), Typecheck, Unit tests (against a `postgres:17` service, so the real-Postgres tests run) and E2E (Playwright, Chromium). CI does not run `pnpm verify`; it is a local and agent-facing check.
 
 ## Local setup
@@ -212,29 +226,30 @@ Stop `pnpm dev` before you run `pnpm db:seed` again. Two processes on one PGlite
 `pnpm db:seed` builds the fictional Marigold family: six adults, three kids who each have a manager, 22 wishes with `https://example.com/...` links, and eight claims. Every email ends in `@example.com`, a domain reserved so that it can't receive mail. The data lives in `src/seed/data.ts`.
 
 - It goes through the app's own store functions and zod schemas (`kidNameInput`, `itemInput`) and the real migrations, so the database rules apply to it. Wishes are written in order, so `items.seq` matches the file.
-- It is idempotent. A second run changes nothing, and a run after a partial failure adds only what is missing.
+- It is idempotent. A second run changes nothing, and a run after a partial failure adds only what is missing. It never overwrites a row, so a seed adult who signed in first keeps their own name.
+- It refuses, before writing anything, when a seed adult's email already belongs to a family other than the demo family.
 - It refuses to run when `NODE_ENV=production` unless `SEED_DEMO=1` is set.
 - It targets Neon when `DATABASE_URL` is set, and otherwise PGlite at `PGLITE_DATA_DIR` (default `./.pglite`, the same default as `pnpm db:migrate`).
 
-The sign-in form accepts `@example.test` (the e2e users) and `@example.com` (the seed users), only when `AUTH_TEST_MODE=1` and `NODE_ENV` is not `production`.
+The test sign-in form accepts any `@example.test` address (the e2e users) and the six seed adults' `@example.com` addresses, and refuses any user with a linked Google account. It exists only when `AUTH_TEST_MODE=1` and this is neither a production build nor `NODE_ENV=production`.
 
 ## Developer notes
 
 Requires Node 22 (22.13+) and pnpm. Only the Node 22 line is supported (`engines.node` is `^22.13.0`; CI runs it via `.nvmrc`), and `engineStrict` makes `pnpm install` fail on any other version.
 
-| Command                 | What it does                                                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`              | Next.js dev server on `http://localhost:3000`                                                                                                                                  |
-| `pnpm lint`             | ESLint (next/core-web-vitals + typescript)                                                                                                                                     |
-| `pnpm format:check`     | Prettier check (`pnpm format` to fix)                                                                                                                                          |
-| `pnpm typecheck`        | `next typegen && tsc --noEmit`                                                                                                                                                 |
-| `pnpm test`             | Vitest unit tests (`src/**/*.test.ts(x)`)                                                                                                                                      |
-| `pnpm test:e2e`         | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias     |
-| `pnpm verify`           | Drives every M1 user flow like a real user at 390×844 and 1440×900 on its own local `next dev` with fake data; see [How verification works](#how-verification-works) and below |
-| `pnpm db:seed`          | Loads the demo family (see [Demo data](#demo-data))                                                                                                                            |
-| `pnpm smoke:prod <url>` | Read-only checks that a deployed URL is a production build: sign-in offers Google only, `/dev/ui` and `/test/*` are not served                                                 |
-| `pnpm smoke:local`      | `next build` + `next start` on a free port with a throwaway PGlite database, then the same checks                                                                              |
-| `pnpm check`            | lint + format check + typecheck + unit tests                                                                                                                                   |
+| Command                 | What it does                                                                                                                                                                                                                                                |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`              | Next.js dev server on `http://localhost:3000`                                                                                                                                                                                                               |
+| `pnpm lint`             | ESLint (next/core-web-vitals + typescript)                                                                                                                                                                                                                  |
+| `pnpm format:check`     | Prettier check (`pnpm format` to fix)                                                                                                                                                                                                                       |
+| `pnpm typecheck`        | `next typegen && tsc --noEmit`                                                                                                                                                                                                                              |
+| `pnpm test`             | Vitest unit tests (`src/**/*.test.ts(x)`, `scripts/**/*.test.ts`, `next.config.test.ts`)                                                                                                                                                                    |
+| `pnpm test:e2e`         | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias                                                                                  |
+| `pnpm verify`           | Drives the main M1 journey (13 steps; not invite reset, wish removal, kid rename or removal, sign-out) like a real user at 390×844 and 1440×900 on its own local `next dev` with fake data; see [How verification works](#how-verification-works) and below |
+| `pnpm db:seed`          | Loads the demo family (see [Demo data](#demo-data))                                                                                                                                                                                                         |
+| `pnpm smoke:prod <url>` | Read-only checks that a deployed URL is a production build: `/sign-in` and `/api/auth/providers` offer Google only, `/dev/ui` is a 404, and `/test/seed-list` signed out is a 404 or a redirect to `/sign-in`                                               |
+| `pnpm smoke:local`      | `next build` + `next start` on a free port with a throwaway PGlite database, then the same checks                                                                                                                                                           |
+| `pnpm check`            | lint + format check + typecheck + unit tests                                                                                                                                                                                                                |
 
 ### Verifying by hand
 
@@ -244,7 +259,7 @@ It writes one screenshot per step per viewport to `verification-artifacts/<times
 
 ### Database
 
-Drizzle ORM on Postgres: Neon in production, PGlite (in-process Postgres) everywhere else, so tests and CI need no database secret. `getDb()` in `src/db/index.ts` picks Neon when `DATABASE_URL` is set, otherwise PGlite (in-memory, or on disk at `PGLITE_DATA_DIR`) with migrations applied on open.
+Drizzle ORM on Postgres. `getDb()` in `src/db/index.ts` picks Neon whenever `DATABASE_URL` is set, in any environment (a Vercel production deploy refuses to run without it), otherwise PGlite, an in-process Postgres, so tests and CI need no database secret. PGlite runs in memory, or on disk at `PGLITE_DATA_DIR`, with migrations applied on open.
 
 | Command            | What it does                                                                                          |
 | ------------------ | ----------------------------------------------------------------------------------------------------- |
@@ -268,19 +283,19 @@ Copy `.env.example` to `.env.local` for local secrets.
 Auth.js v5 (`next-auth`) with Google sign-in and database sessions (a `sessions` row; the cookie holds only an opaque token). Config is `src/auth/config.ts`. We store only the Google account id (`accounts.provider_account_id`) and the profile's name, email and image (`users`); OAuth tokens are dropped before they reach the database (`src/auth/adapter.ts`).
 
 - Ask "who is signed in" only through `getCurrentUser()` and "who am I in this family" only through `getCurrentMember(familyId)` (`src/auth/current.ts`, server-only). Both read the session at request time and return `null` when signed out or not a member. Nothing takes a user id from the client.
-- `src/proxy.ts` sends visitors with no session cookie to `/sign-in` (except `/sign-in`, `/join/*`, `/dev/*`, `/api/auth/*` and static files). It is an optimistic check that never touches the database; pages still call `getCurrentUser()`.
+- `src/proxy.ts` sends visitors with no session cookie to `/sign-in` (except `/sign-in`, `/join/*`, `/dev/*`, `/api/auth/*` and static files). That check is optimistic and reads no database, so pages still call `getCurrentUser()`. On `/members/[memberId]` the proxy also calls `memberPage` (`src/lists/queries.ts`), which reads the session and membership from the database and redirects to `/sign-in` or `/my-list`, or answers 404, before rendering starts. With Cache Components the page would otherwise send its prerendered shell, and a 200, first.
 - Env: `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (see `.env.example`). Google redirect URI: `<origin>/api/auth/callback/google`.
-- Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in any `@example.test` user (or an `@example.com` demo-seed user) without Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested), and a production build or `next start` with `AUTH_TEST_MODE` set refuses to start (`src/env.ts`). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
+- Test-only sign-in: with `AUTH_TEST_MODE=1` and `NODE_ENV` not `production`, `/sign-in` also offers a form that signs in, without Google, any `@example.test` address or one of the six demo-seed adults (`<name>.marigold@example.com`). It refuses a user who has a linked account (any `accounts` row), so it can't sign in as someone who used Google. It can never be on in a production build or server (`src/auth/test-mode.ts`, unit-tested), and a production build or `next start` with `AUTH_TEST_MODE` set refuses to start (`src/env.ts`). `pnpm test:e2e` runs a second server, `next dev` with test mode on port 3101 (`E2E_TEST_AUTH_PORT`), for the specs that sign in.
 
 ### Environment and deploy
 
-`src/env.ts` checks the environment from `next.config.ts`, so `next build`, `next start` and `next dev` stop with a message that names every bad variable (never its value). A Vercel production deploy (`VERCEL_ENV=production`) must have `DATABASE_URL`, `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`, and must not have `GIFT_DEV_UI`. Any production build refuses `AUTH_TEST_MODE`. Local dev, tests and CI need none of them.
+`src/env.ts` checks the environment from `next.config.ts`, so `next build`, `next start` and `next dev` stop with a message that names every bad variable (never its value). A Vercel production deploy (`VERCEL_ENV=production`) must have `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`, and must not have `GIFT_DEV_UI`. Any production build refuses `AUTH_TEST_MODE`. Local dev, tests and CI need none of them.
 
 Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setup checklist. Vercel builds with `scripts/vercel-build.mjs` (`vercel.json`): `next build`, then on a production deploy only, `pnpm db:migrate` over Neon's direct connection (`DATABASE_URL_UNPOOLED`). Preview deploys never migrate.
 
 ### Families and invites
 
-`src/family/`: `store.ts` holds the membership rules on any database handle; `actions.ts` (server actions) and `queries.ts` (page reads) are the session-facing shell. Every action parses its form fields with zod (`input.ts`), and every family-scoped read or write checks `getCurrentMember(familyId)` and 404s for non-members.
+`src/family/`: `store.ts` holds the membership rules on any database handle; `actions.ts` (server actions) and `queries.ts` (page reads) are the session-facing shell. Every action parses its form fields with zod (`input.ts`), and every family-scoped read or write checks `getCurrentMember(familyId)` and 404s for non-members. Joining by invite is the exception: `joinFamily` follows the membership decision, redirecting home once you are a member and back to the invite page (which says why) for an invalid link or another family.
 
 - M1 allows one family per signed-in user. Create family and join take a per-user transaction lock, so double submits and racing tabs end in one membership with one list.
 - Each family has one working invite link (`/join/<token>`, 256 random bits). "Reset link" (`/settings`) revokes it and issues a new one under a lock on the family row; a join holds a share lock on its invite row, so it either finishes before a reset or sees the link revoked. Revoked, unknown and malformed tokens all show the same page, which names no family.
@@ -306,7 +321,7 @@ Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setu
 
 `src/claims/`: "I'll get this". Everyone in a family sees who is getting each wish, except the wish's owner, whose browser never receives anything about claims: not in the HTML, the RSC payload or an action response.
 
-- Every list render goes through `getListView` (`src/lists/listView.ts`), which reads claims only through `claimsVisibleTo` and passes the list to `redactForViewer` (`src/claims/redaction.ts`), the one redaction step. The owner gets an `OwnerListView`, whose type has no claim field and whose items carry no claim key at all; anyone else gets a `ViewerListView` with `claim: { byMe, claimerName } | null` per wish. A kid never signs in, so the adults who manage a kid see claims on the kid's list like everyone else.
+- Every claim a page renders comes through `getListView` (`src/lists/listView.ts`), which `/my-list` and `/members/[memberId]` use. It reads claims only through `claimsVisibleTo` (its one caller) and passes the list to `redactForViewer` (`src/claims/redaction.ts`), the one redaction step. The kid editor reads wishes through `itemsOnList`, which selects no claim fields; its viewer is the kid's manager, who may see those claims anyway. The owner gets an `OwnerListView`, whose type has no claim field and whose items carry no claim key at all; anyone else gets a `ViewerListView` with `claim: { byMe, claimerName } | null` per wish. A kid never signs in, so the adults who manage a kid see claims on the kid's list like everyone else.
 - `claimItem` / `unclaimItem` (`actions.ts`, rules in `store.ts`) take the actor from the session. You can't claim your own wish; a manager may claim their kid's (parents buy for their kids); only the claimer can unclaim. Results are `{ ok: true }` or `{ ok: false, reason }` and never name a claimer; an owner always gets `own_item` for their own wish, whether or not it is claimed.
 - The `claims_item_unique` constraint decides races: the insert does nothing on conflict, so of any number of concurrent claims exactly one lands and the rest get `already_claimed` (`src/claims/claims.postgres.test.ts` runs it on a real server).
 - No list read is cached (`"use cache"`): list pages read the session, so they render per request inside Suspense and only the claim-free shell is prerendered. `e2e/claim-redaction.spec.ts` records every HTML, RSC and action response the owner receives and checks none carries the claim.

@@ -1,22 +1,25 @@
 import { randomUUID } from "node:crypto";
 import type { NextAuthConfig } from "next-auth";
 import type { Adapter } from "next-auth/adapters";
+import { sql } from "drizzle-orm";
 import { encode } from "next-auth/jwt";
 import Credentials from "next-auth/providers/credentials";
 import type { Db } from "@/db";
-import { users } from "@/db/schema";
+import { accounts, users } from "@/db/schema";
+import { DEMO_ADULTS } from "@/seed/data";
 
 export const TEST_PROVIDER_ID = "test-credentials";
 
 /**
- * Fake users only: anything else is refused even in test mode. `@example.test` is for e2e users;
- * `@example.com` lets a developer sign in as someone from the demo seed (`pnpm db:seed`). Both
+ * Fake users only: anything else is refused even in test mode. Any `@example.test` address is an
+ * e2e user; the only `@example.com` addresses are the demo seed's six adults (`pnpm db:seed`). Both
  * domains are reserved (RFC 2606), so neither is a real mailbox.
  */
-const TEST_EMAIL = /^[a-z0-9._+-]+@example\.(?:test|com)$/;
+const E2E_EMAIL = /^[a-z0-9._+-]+@example\.test$/;
+const SEED_EMAILS: ReadonlySet<string> = new Set(DEMO_ADULTS.map((a) => a.email));
 
 export function isTestEmail(email: string): boolean {
-  return TEST_EMAIL.test(email);
+  return E2E_EMAIL.test(email) || SEED_EMAILS.has(email);
 }
 
 export type AuthEnv = {
@@ -49,8 +52,9 @@ export function isTestAuthEnabled(env: AuthEnv): boolean {
 }
 
 /**
- * Config added in test mode: a Credentials provider that signs in (and creates on first use) any
- * fake user. Auth.js issues a JWT for credentials sign-ins, so the jwt callback opens a
+ * Config added in test mode: a Credentials provider that signs in (and creates on first use) a
+ * fake user. It never signs in as a user with a linked account (a Google sign-in), so a fake
+ * address someone also used with Google stays theirs. Auth.js issues a JWT for credentials sign-ins, so the jwt callback opens a
  * real database session and `encode` hands its token to the cookie instead: test users then go
  * through exactly the same session lookup as Google users.
  */
@@ -72,11 +76,18 @@ export function testAuthConfig(
             typeof input.name === "string" && input.name.trim()
               ? input.name.trim()
               : email.split("@")[0];
+          // One statement: the update (and so the returned row) happens only while the user has no
+          // linked account, so a Google link can't land between a check and the sign-in.
           const [user] = await db
             .insert(users)
             .values({ email, name })
-            .onConflictDoUpdate({ target: users.email, set: { name } })
+            .onConflictDoUpdate({
+              target: users.email,
+              set: { name },
+              setWhere: sql`not exists (select 1 from ${accounts} where ${accounts.userId} = ${users.id})`,
+            })
             .returning();
+          if (!user) return null;
           return { id: user.id, name: user.name, email: user.email, image: user.image };
         },
       }),

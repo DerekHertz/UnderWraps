@@ -1,9 +1,14 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { AdultMember } from "@/auth/current";
 import type { FamilyId, MemberId } from "@/db/ids";
-import { members, users } from "@/db/schema";
-import { activeInviteToken, createFamilyWithOwner, joinByInvite } from "@/family/store";
+import { families, members, users } from "@/db/schema";
+import {
+  activeInviteToken,
+  createFamilyWithOwner,
+  joinByInvite,
+  type FamilySummary,
+} from "@/family/store";
 import { claimItem } from "@/claims/store";
 import { addItem, itemsOnList, listOfMember } from "@/items/store";
 import { itemInput } from "@/items/input";
@@ -15,13 +20,15 @@ import {
   DEMO_FAMILY_NAME,
   DEMO_KIDS,
   demoProductUrl,
+  type DemoAdult,
   type DemoWish,
 } from "./data";
 
 // `pnpm db:seed`: the fictional Marigold family (./data.ts) built through the same store functions
 // the app calls (family, kids, items, claims), so every database invariant and every zod rule
 // applies to the demo data exactly as it does to a real family's. Re-running adds only what is
-// missing; it never duplicates a row and never overwrites one.
+// missing; it never duplicates a row and never overwrites one. It refuses, before writing anything,
+// if a demo address already belongs to a family that isn't the demo family.
 
 export type SeedEnv = { NODE_ENV?: string; SEED_DEMO?: string };
 
@@ -38,6 +45,17 @@ export class SeedRefusedError extends Error {
 /** Production gets demo data only on purpose: NODE_ENV=production needs SEED_DEMO=1. */
 export function assertSeedAllowed(env: SeedEnv): void {
   if (env.NODE_ENV === "production" && env.SEED_DEMO !== "1") throw new SeedRefusedError();
+}
+
+export class SeedConflictError extends Error {
+  constructor(email: string, familyName: string) {
+    super(
+      `Refusing to seed: ${email} already belongs to the family "${familyName}", which is not ` +
+        "the demo family. Nothing was written. Seed a fresh database, or remove that membership " +
+        "first.",
+    );
+    this.name = "SeedConflictError";
+  }
 }
 
 export type SeedSummary = {
@@ -57,28 +75,37 @@ export async function runSeed(env: SeedEnv, db: Db): Promise<SeedSummary> {
 }
 
 export async function seedDemoFamily(db: Db): Promise<SeedSummary> {
-  // Adults are the only people with accounts: upsert each by email, then the first creates the
-  // family and the rest join through its invite link, like real people do.
-  const accounts = new Map<string, { id: string; name: string; email: string }>();
-  for (const adult of DEMO_ADULTS) {
-    const [user] = await db
-      .insert(users)
-      .values({ name: adult.name, email: adult.email })
-      .onConflictDoUpdate({ target: users.email, set: { name: adult.name } })
-      .returning({ id: users.id, name: users.name, email: users.email });
-    accounts.set(adult.name, { id: user.id, name: adult.name, email: adult.email });
-  }
+  const demo = await demoFamilyIn(db);
 
-  const [first, ...others] = DEMO_ADULTS;
-  const { family, created } = await createFamilyWithOwner(
-    db,
-    accounts.get(first.name)!,
-    DEMO_FAMILY_NAME,
-  );
+  // Adults are the only people with accounts. A demo address someone already signed in with keeps
+  // its user row, name included; the seed only adds the ones that are missing.
+  const emails = DEMO_ADULTS.map((a) => a.email);
+  await db
+    .insert(users)
+    .values(DEMO_ADULTS.map((a) => ({ name: a.name, email: a.email })))
+    .onConflictDoNothing({ target: users.email });
+  const rows = await db
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(inArray(users.email, emails));
+  const userIds = new Map(rows.map((r) => [r.email, r.id]));
+  // The family shows the demo's names, so a new member row is named from ./data.ts.
+  const account = (adult: DemoAdult) => ({
+    id: userIds.get(adult.email)!,
+    name: adult.name,
+    email: adult.email,
+  });
+
+  // The first adult creates the family and the rest join through its invite link, like real
+  // people do. Joining is idempotent, so a repeat run (or one that stopped halfway) settles on the
+  // same single membership for each adult.
+  const { family, created } = demo
+    ? { family: demo, created: false }
+    : await createFamilyWithOwner(db, account(DEMO_ADULTS[0]), DEMO_FAMILY_NAME);
   const token = await activeInviteToken(db, family.id);
   if (!token) throw new Error("The demo family has no working invite link; reset it in Settings.");
-  for (const adult of others) {
-    const result = await joinByInvite(db, accounts.get(adult.name)!, token);
+  for (const adult of DEMO_ADULTS) {
+    const result = await joinByInvite(db, account(adult), token);
     if (result.status !== "member" || result.family.id !== family.id) {
       throw new Error(`${adult.name} could not join the demo family (${result.status}).`);
     }
@@ -95,9 +122,7 @@ export async function seedDemoFamily(db: Db): Promise<SeedSummary> {
     const [row] = await db
       .select({ id: members.id })
       .from(members)
-      .where(
-        and(eq(members.familyId, family.id), eq(members.userId, accounts.get(adult.name)!.id)),
-      );
+      .where(and(eq(members.familyId, family.id), eq(members.userId, userIds.get(adult.email)!)));
     memberIds.set(adult.name, row.id);
   }
 
@@ -146,6 +171,36 @@ export async function seedDemoFamily(db: Db): Promise<SeedSummary> {
     wishes,
     claims: DEMO_CLAIMS.length,
   };
+}
+
+/**
+ * The demo family, if an earlier run made it, or null if no demo adult has a family yet. Throws
+ * SeedConflictError when a demo adult belongs to any other family: one with another name, one
+ * with an adult who isn't in the demo, or a second "demo" family. Reads only.
+ */
+async function demoFamilyIn(db: Db): Promise<FamilySummary | null> {
+  const emails = new Set(DEMO_ADULTS.map((a) => a.email));
+  const memberships = await db
+    .select({ email: users.email, id: families.id, name: families.name })
+    .from(users)
+    .innerJoin(members, eq(members.userId, users.id))
+    .innerJoin(families, eq(families.id, members.familyId))
+    .where(inArray(users.email, [...emails]));
+  // One row per family (any demo adult's address names it in an error).
+  const found = [...new Map(memberships.map((m) => [m.id, m])).values()];
+  for (const m of found) {
+    const adults = await db
+      .select({ email: users.email })
+      .from(members)
+      .innerJoin(users, eq(users.id, members.userId))
+      .where(eq(members.familyId, m.id));
+    const onlyDemoAdults = adults.every((a) => a.email !== null && emails.has(a.email));
+    if (m.name !== DEMO_FAMILY_NAME || !onlyDemoAdults)
+      throw new SeedConflictError(m.email!, m.name);
+  }
+  // Two families that each pass for the demo: joining either would split the demo adults.
+  if (found.length > 1) throw new SeedConflictError(found[1].email!, found[1].name);
+  return found[0] ? { id: found[0].id, name: found[0].name } : null;
 }
 
 /** A wish through the app's own `itemInput`, as the form would submit it. */

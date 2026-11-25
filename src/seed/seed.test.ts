@@ -4,7 +4,8 @@ import { createTestDb, type PgliteDb } from "@/db/pglite";
 import { families, items, kidManagers, lists, members, users, invites } from "@/db/schema";
 import { getListView } from "@/lists/listView";
 import { DEMO_ADULTS, DEMO_CLAIMS, DEMO_KIDS, DEMO_FAMILY_NAME } from "./data";
-import { SeedRefusedError, runSeed, seedDemoFamily } from "./seed";
+import { createFamilyWithOwner } from "@/family/store";
+import { SeedConflictError, SeedRefusedError, runSeed, seedDemoFamily } from "./seed";
 
 let db: PgliteDb;
 beforeEach(async () => {
@@ -18,7 +19,10 @@ afterEach(async () => {
 async function snapshot() {
   const claimIds = await db.execute<{ id: string }>(sql`select id from claims order by id`);
   return {
-    users: await db.select({ id: users.id, email: users.email }).from(users).orderBy(users.id),
+    users: await db
+      .select({ id: users.id, email: users.email, name: users.name })
+      .from(users)
+      .orderBy(users.id),
     families: await db.select({ id: families.id }).from(families).orderBy(families.id),
     members: await db.select({ id: members.id }).from(members).orderBy(members.id),
     kidManagers: await db
@@ -72,6 +76,43 @@ describe("demo seed", () => {
     expect(repaired.invites).toEqual(whole.invites);
   });
 
+  it("refuses to add the demo to a family it did not make, and writes nothing", async () => {
+    // Opal's address already belongs to someone's own one-person family.
+    const [opal] = await db
+      .insert(users)
+      .values({ name: "Opal", email: DEMO_ADULTS[0].email })
+      .returning();
+    await createFamilyWithOwner(db, opal, "Sandbox");
+    const before = await snapshot();
+
+    await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
+    await expect(seedDemoFamily(db)).rejects.toThrow(/opal\.marigold@example\.com.*"Sandbox"/);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("refuses when any seed adult, not just the first, is in another family", async () => {
+    const [basil] = await db
+      .insert(users)
+      .values({ name: "Basil", email: DEMO_ADULTS[1].email })
+      .returning();
+    await createFamilyWithOwner(db, basil, "Basil's own");
+    const before = await snapshot();
+
+    await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("keeps the name of a user who signed in before the seed ran", async () => {
+    // The test sign-in form names a user after their email when no name is typed.
+    await db.insert(users).values({ name: "opal.marigold", email: DEMO_ADULTS[0].email });
+    await seedDemoFamily(db);
+    const [opal] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.email, DEMO_ADULTS[0].email));
+    expect(opal.name).toBe("opal.marigold");
+  });
+
   it("all seed emails end with @example.com", async () => {
     const declared = DEMO_ADULTS.map((a) => a.email);
     expect(declared).toHaveLength(6);
@@ -109,11 +150,11 @@ describe("demo seed", () => {
     const opal = everyone.find((m) => m.name === "Opal Marigold")!;
     const basil = everyone.find((m) => m.name === "Basil Marigold")!;
 
-    // Basil claimed two of Opal's wishes. Opal's own view has no trace of it ...
+    // Basil and Hazel each claimed one of Opal's wishes. Opal's own view has no trace of either ...
     const own = await getListView(db, { id: opal.id, familyId }, opal.id);
     expect(own?.viewerIs).toBe("owner");
     expect(JSON.stringify(own)).not.toMatch(/claim|Basil/i);
-    // ... while Basil, and everyone else, see the claims.
+    // ... while Basil, and everyone else, see both claims.
     const seenByBasil = await getListView(db, { id: basil.id, familyId }, opal.id);
     expect(seenByBasil?.viewerIs).toBe("family");
     if (seenByBasil?.viewerIs !== "family") throw new Error("unreachable");
