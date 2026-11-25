@@ -1,0 +1,56 @@
+=== verify summary ===
+
+phone 390x844
+  PASS  01 sign-in - Ann signs in
+  PASS  02 create-family - Ann creates the Whitfield family
+  PASS  03 copy-invite - Ann copies the invite link
+  PASS  04 second-user-joins - Ben opens the invite, signs in and joins
+  PASS  05 add-kid - Ann adds Maya, a kid she manages
+  PASS  06 add-items - Ann adds wishes with link and price
+  PASS  07 add-kid-items - Ann adds wishes to Maya's list
+  PASS  08 browse-member-list - Ben browses Ann's list
+  PASS  09 unwrap-tile - Ben unwraps a tile
+  PASS  10 claim - Ben claims it
+  FAIL  11 owner-view-no-claims - Ann's own list shows no claims, and none reach her browser
+  PASS  12 unclaim - Ben unclaims it
+  PASS  13 manager-sees-kid-claims - Ann, Maya's manager, sees Ben's claim on Maya's list
+
+laptop 1440x900
+  PASS  01 sign-in - Ann signs in
+  PASS  02 create-family - Ann creates the Whitfield family
+  PASS  03 copy-invite - Ann copies the invite link
+  PASS  04 second-user-joins - Ben opens the invite, signs in and joins
+  PASS  05 add-kid - Ann adds Maya, a kid she manages
+  PASS  06 add-items - Ann adds wishes with link and price
+  PASS  07 add-kid-items - Ann adds wishes to Maya's list
+  PASS  08 browse-member-list - Ben browses Ann's list
+  PASS  09 unwrap-tile - Ben unwraps a tile
+  PASS  10 claim - Ben claims it
+  FAIL  11 owner-view-no-claims - Ann's own list shows no claims, and none reach her browser
+  PASS  12 unclaim - Ben unclaims it
+  PASS  13 manager-sees-kid-claims - Ann, Maya's manager, sees Ben's claim on Maya's list
+
+Failing steps:
+
+  [laptop] step 11 owner-view-no-claims - Ann's own list shows no claims, and none reach her browser
+    GET html http://localhost:3200/my-list names the claimer
+    
+    expect(received).not.toContain(expected) // indexOf
+    
+    Expected substring: not "Ben Okafor"
+    Received string:        "<!DOCTYPE html><html lang=\"en\" data-season=\"off\" class=\"young_serif_ae51eea9-module__Qoi_NG__variable atkinson_hyperlegible_185801ed-module__lAcqTq__variable h-full antia
+    screenshot: verification-artifacts/laptop/11-owner-view-no-claims-FAILED.png
+
+  [phone] step 11 owner-view-no-claims - Ann's own list shows no claims, and none reach her browser
+    GET html http://localhost:3200/my-list names the claimer
+    
+    expect(received).not.toContain(expected) // indexOf
+    
+    Expected substring: not "Ben Okafor"
+    Received string:        "<!DOCTYPE html><html lang=\"en\" data-season=\"off\" class=\"young_serif_ae51eea9-module__Qoi_NG__variable atkinson_hyperlegible_185801ed-module__lAcqTq__variable h-full antia
+    screenshot: verification-artifacts/phone/11-owner-view-no-claims-FAILED.png
+
+verify: FAIL - 24/26 steps passed; failing: owner-view-no-claims
+screenshots: verification-artifacts/{phone,laptop}/
+[ELIFECYCLE] Command failed with exit code 1.
+exit=1
