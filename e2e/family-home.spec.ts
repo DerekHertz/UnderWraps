@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   expect as baseExpect,
   test,
@@ -234,7 +235,15 @@ test("no horizontal scroll at 390px", async ({ page, browser }, testInfo) => {
   await ben.context().close();
 });
 
-test("a member of another family gets not-found; your own list opens My list", async ({
+/** The URL of Ben's list, as Ann opens it from the family home. */
+async function bensListUrl(ann: Page) {
+  await ann.goto("/");
+  await memberCards(ann).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
+  await expect(ann).toHaveURL(MEMBER_URL);
+  return ann.url();
+}
+
+test("a member of another family, an unknown id and a malformed id are a real 404", async ({
   page,
   browser,
   request,
@@ -242,10 +251,7 @@ test("a member of another family gets not-found; your own list opens My list", a
   test.slow();
   const { ben, run } = await whitfields(page, browser, testInfo);
   await seed(ben, { items: BEN_WISHES.slice(0, 1) });
-  await page.goto("/");
-  await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
-  await expect(page).toHaveURL(MEMBER_URL);
-  const bensList = page.url();
+  const bensList = await bensListUrl(page);
 
   const cal = await newPerson(browser, testInfo);
   await cal.goto("/");
@@ -255,14 +261,15 @@ test("a member of another family gets not-found; your own list opens My list", a
   await expect(
     cal.getByRole("heading", { level: 1, name: "The Castillo family", exact: true }),
   ).toBeVisible();
-  await cal.goto(bensList);
-  await expect(cal.getByText("This page could not be found.")).toBeVisible();
-  await expect(cal.locator("body")).not.toContainText("Ben Okafor");
-  await expect(cal.locator("body")).not.toContainText(BEN_WISHES[0].title);
-
-  // Ben opening his own member page lands on his editor.
-  await ben.goto(bensList);
-  await expect(ben).toHaveURL(`${TEST_AUTH_URL}/my-list`);
+  // Someone else's member, an id that is no member, and a malformed id: each is a real 404 that
+  // tells the outsider nothing about Ben.
+  for (const url of [bensList, `/members/${randomUUID()}`, "/members/not-a-member-id"]) {
+    const response = await cal.goto(url);
+    expect(response!.status(), url).toBe(404);
+    await expect(cal.getByText("This page could not be found.")).toBeVisible();
+    await expect(cal.locator("body")).not.toContainText("Ben Okafor");
+    await expect(cal.locator("body")).not.toContainText(BEN_WISHES[0].title);
+  }
 
   // The seed page doesn't exist in a production build.
   const prod = await request.get(`http://localhost:${PORT}/test/seed-list`, {
@@ -271,5 +278,20 @@ test("a member of another family gets not-found; your own list opens My list", a
   expect(await prod.text()).toContain("This page could not be found.");
   expect(await prod.text()).not.toContain("Seed JSON");
   await cal.context().close();
+  await ben.context().close();
+});
+
+test("your own member page opens My list, however the id is spelled", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.slow();
+  const { ben } = await whitfields(page, browser, testInfo);
+  const bensList = await bensListUrl(page);
+  const bensId = bensList.slice(bensList.lastIndexOf("/") + 1);
+  for (const id of [bensId, bensId.toUpperCase()]) {
+    await ben.goto(`/members/${id}`);
+    await expect(ben, id).toHaveURL(`${TEST_AUTH_URL}/my-list`);
+  }
   await ben.context().close();
 });
