@@ -96,6 +96,12 @@ export async function previewInvite(
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
+// Lock order. Create and join take the per-user advisory lock, then (join only) the invite row
+// FOR SHARE; their member and list inserts then take FOR KEY SHARE on the family row for the
+// foreign-key check. A reset locks the family row before its invite rows, the reverse order, and
+// stays deadlock-free only because it takes FOR NO KEY UPDATE, which never conflicts with KEY
+// SHARE. Never take FOR UPDATE on a families row in a transaction that also touches its invites.
+
 /** Serializes membership changes for one user until the transaction ends. */
 async function lockUser(tx: Tx, userId: string) {
   await tx.execute(
@@ -160,6 +166,7 @@ export function joinByInvite(db: Db, user: FamilyUser, token: InviteToken): Prom
 /**
  * Revokes the family's current invite link (if any) and issues a new one. Locks the family row
  * first so concurrent resets queue up and the family always ends with exactly one working link.
+ * A join holding the old link finishes first, then the reset revokes it (see the lock order above).
  */
 export function rotateInvite(
   db: Db,
@@ -171,7 +178,7 @@ export function rotateInvite(
       .select({ id: families.id })
       .from(families)
       .where(eq(families.id, familyId))
-      .for("update");
+      .for("no key update");
     await tx
       .update(invites)
       .set({ revokedAt: sql`now()` })
