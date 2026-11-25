@@ -28,10 +28,11 @@
   "dependencies": {
     "@auth/drizzle-adapter": "1.11.3",
     "@electric-sql/pglite": "0.6.0",
-    "@neondatabase/serverless": "1.2.1",
+    "@vercel/functions": "3.10.6",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",
     "next-auth": "5.0.0-beta.32",
+    "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "^0.0.1",
@@ -39,6 +40,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
+    "@neon/config": "^1.14.6",
     "@next/env": "16.4.6",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
@@ -54,7 +56,6 @@
     "eslint-config-next": "16.4.6",
     "eslint-config-prettier": "^10.1.8",
     "jsdom": "31.0.1",
-    "pg": "^8.23.1",
     "prettier": "^3.10.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5.9.3",
