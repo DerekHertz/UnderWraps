@@ -257,12 +257,12 @@ It writes one screenshot per step per viewport to `verification-artifacts/<times
 
 ### Database
 
-Drizzle ORM on Postgres. `getDb()` in `src/db/index.ts` picks Neon whenever `DATABASE_URL` is set, in any environment (a Vercel production deploy refuses to run without it), otherwise PGlite, an in-process Postgres, so tests and CI need no database secret. PGlite runs in memory, or on disk at `PGLITE_DATA_DIR`, with migrations applied on open.
+Drizzle ORM on Postgres. `getDb()` in `src/db/index.ts` picks Neon whenever `DATABASE_URL` is set, in any environment (a Vercel production deploy refuses to run without it), otherwise [PGlite](https://pglite.dev), an in-process Postgres, so tests and CI need no database secret. PGlite runs in memory, or on disk at `PGLITE_DATA_DIR`, with migrations applied on open. On Neon the app uses node-postgres (`pg`) on the pooled URL, with `attachDatabasePool` from `@vercel/functions` so Vercel Fluid compute closes idle connections before an instance suspends (Neon's recommendation for Vercel).
 
-| Command            | What it does                                                                                          |
-| ------------------ | ----------------------------------------------------------------------------------------------------- |
-| `pnpm db:generate` | Generate a migration in `drizzle/` from `src/db/schema.ts` (commit it)                                |
-| `pnpm db:migrate`  | Apply migrations to `DATABASE_URL`, or to the local PGlite at `PGLITE_DATA_DIR` (default `./.pglite`) |
+| Command            | What it does                                                                                                                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm db:generate` | Generate a migration in `drizzle/` from `src/db/schema.ts` (commit it)                                                                                                                             |
+| `pnpm db:migrate`  | Apply migrations to Neon when `DATABASE_URL` is set (over `DATABASE_URL_UNPOOLED`, the direct URL, when that is set too), otherwise to the local PGlite at `PGLITE_DATA_DIR` (default `./.pglite`) |
 
 Both commands run drizzle-kit through `scripts/drizzle-kit.mjs`, which loads `.env*` with Next's own loader (`@next/env` `loadEnvConfig`, as `next dev` does) before drizzle-kit starts. So `DATABASE_URL` and `PGLITE_DATA_DIR` resolve exactly as in the app: `.env.development.local`, then `.env.local`, `.env.development`, `.env`, and a value exported in the shell wins over all of them. Don't run bare `drizzle-kit`: it reads `.env` ahead of `.env.local`, so `drizzle.config.ts` refuses to load outside that script. For other drizzle-kit commands, use `node scripts/drizzle-kit.mjs <command>`. `pnpm db:seed` loads the environment the same way (`scripts/seed.mjs`) and runs `src/seed/cli.ts` under tsx.
 

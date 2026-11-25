@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const drizzleKitBin = path.join(repo, "node_modules", "drizzle-kit", "bin.cjs");
 const nextEnv = require.resolve("@next/env");
 const config = path.join(repo, "drizzle.config.ts");
-const DB_VARS = ["DATABASE_URL", "PGLITE_DATA_DIR"] as const;
+const DB_VARS = ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "PGLITE_DATA_DIR"] as const;
 
 let projectDir: string;
 afterEach(() => {
@@ -139,6 +139,38 @@ describe("pnpm db:migrate resolves the database the app would use", () => {
       });
     } finally {
       await Promise.all([base.close(), local.close()]);
+    }
+  }, 90_000);
+
+  it("DATABASE_URL_UNPOOLED beside DATABASE_URL: migrates over the direct one", async () => {
+    const [pooled, direct] = [await fakeDatabase(), await fakeDatabase()];
+    try {
+      scratchProject({
+        ".env.local": `DATABASE_URL=${pooled.url}\nDATABASE_URL_UNPOOLED=${direct.url}\n`,
+      });
+      const r = await dbMigrate(shell());
+      expect(r.status, r.output).not.toBe(0);
+      expect({ pooled: pooled.connections(), direct: direct.connections() > 0 }).toEqual({
+        pooled: 0,
+        direct: true,
+      });
+    } finally {
+      await Promise.all([pooled.close(), direct.close()]);
+    }
+  }, 90_000);
+
+  it("DATABASE_URL_UNPOOLED without DATABASE_URL: migrates the local PGlite, as the app uses", async () => {
+    const direct = await fakeDatabase();
+    try {
+      scratchProject({
+        ".env.local": `DATABASE_URL_UNPOOLED=${direct.url}\nPGLITE_DATA_DIR=./local-db\n`,
+      });
+      const r = await dbMigrate(shell());
+      expect(r.status, r.output).toBe(0);
+      expect(await migratedTables("local-db")).toBe(1);
+      expect(direct.connections()).toBe(0);
+    } finally {
+      await direct.close();
     }
   }, 90_000);
 
