@@ -1,8 +1,8 @@
 # Gift App — Coordinator HANDOFF
 
-Snapshot: Tuesday, Nov 24, 2026, 7:56 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
+Snapshot: Wednesday, Nov 25, 2026, 11:30 AM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
 
-main HEAD: eb41fcf, the squash merge of #33. Branch protection on main is off.
+main HEAD: bc43941, the squash merge of #46. Branch protection on main is off. **Live: https://gift-app-tan.vercel.app** (Vercel project `gift-app`, Neon project `quiet-wave-51522143`).
 
 ## Goal
 
@@ -39,16 +39,23 @@ Final direction: A + furoshiki. Present Pile palette (cobalt, butter, tomato on 
 - #30 merged Nov 24 as 2c631c3. `openSharedPglite(dataDir)` keeps one PGlite per real filesystem directory per process (registry on globalThis, realpath-canonicalized, evicted on close), so Proxy, pages and route handlers share one local DB under `next dev`. Closed #28.
 - #27 merged Nov 24, ~7:35 PM PT as 38de847. Family home `/` (my card first, kid badge, wish counts, invite link) and `/members/[memberId]` via the single `getListView` DTO (no claims; the #9 seam). Denied member ids get a real 404 through `src/proxy.ts`, because with cacheComponents the page shell commits a 200 before notFound(). Member ids are parsed to lowercase at the boundary. Three fix rounds plus reconciliation onto #30. Closed #8.
 - #33 merged Nov 24, ~7:55 PM PT as eb41fcf, with Derek's explicit OK (removing a kid deletes data). `/kids` add, rename and remove; `/members/[memberId]/edit` reuses the #7 editor; `canEditList` takes only an adult actor (owner or the kid's manager). One fix round plus a follow-up check of the main merge. Closed #6.
+- #34 merged Nov 24. HANDOFF update.
+- #36 merged Nov 24 as 1ea696c. `items.seq` identity column orders wishes by insertion (migration 0002 with backfill). Closed #35.
+- #37 merged Nov 24 as 050ad1f, with Derek's OK. Claim/unclaim with server-side redaction: `getListView` → `redactForViewer`, separate owner/viewer DTOs, owner items built from a field allowlist, one claim per wish via the unique constraint. Verified on a production build. Closed #9.
+- #39 merged Nov 25 as ec7a4b1, with Derek's sign-off on the look. M1 polish batch (8 items incl. /kids entry point, header at 390px, flaky gift-tap root cause). One fix round. Closed #14.
+- #38 merged Nov 25 as e3afde0. `pnpm verify` + .claude/skills/verify-gift-app (13 steps x 2 viewports). Writes each run into a fresh timestamped dir, never deletes. Two fix rounds (attack-the-premise on artifact deletion). Closed #11.
+- #40 merged Nov 25 as 38966c5, with Derek's OK. Deploy prep: docs/deploy.md, src/env.ts (phase-based AUTH_TEST_MODE rejection, value-free errors), scripts/vercel-build.mjs (migrates production only, over DATABASE_URL_UNPOOLED), `pnpm smoke:prod`. Refs #12.
+- #44 merged Nov 25 as 9c718b8. `data-testid="add-wish"` so verify doesn't depend on button copy. Closed #41.
+- #45 merged Nov 25 as 6b21e5c, with Derek's OK (CI change). Advisory `Verify (non-required)` CI job. Closed #42.
+- Derek deployed to Vercel + Neon on Nov 25. `pnpm smoke:prod https://gift-app-tan.vercel.app` passes (posted on #12).
+- #46 merged Nov 25 as bc43941, with Derek's OK. DB driver is `pg` + `drizzle-orm/node-postgres` + Vercel `attachDatabasePool` (Neon's guidance for Fluid compute); one pool per DATABASE_URL per process on globalThis; sanitized idle-error listener; `pnpm db:migrate` uses the unpooled URL; neon.ts from `neon init`. Proven on Neon branch `dev` (expires Dec 2). Production redeployed and smoke passed after merge.
 
 ## Open work and next tickets
 
 In order:
 
-1. #9 Claim/unclaim with server-side claim redaction. In progress, branched from the #6 branch (0361b60, which includes #8). PR not open yet. Core privacy property: the owner's browser never receives claim data.
-2. Then, inside the 3-Claude cap:
-   - #11 Verification skill at phone and laptop sizes. Deps #4–#10.
-   - #12 Deploy: Vercel + Neon production. needs-derek-ok. Deps #2, #3, #4; final deploy after #9. Derek links Vercel, Neon, and OAuth and enters secrets himself.
-   - #13 README (resume-ready) + demo seed data (fake family only). Deps #9, #10, #11, #12.
+1. #12 Deploy. Live and smoke-checked. To close: Derek signs in with Google on phone and laptop and posts screenshots on #12 (docs/deploy.md step 8).
+2. #13 README + demo seed. PR #43, in fix round 5 (seed must refuse an unexpected kid). Test-auth rule needs Derek's OK at merge: with AUTH_TEST_MODE=1 outside production, exact lowercase `@example.test` or the six seed adults' exact emails; session only if the user has zero `accounts` rows. Fill in the live URL once merged, then close #13.
 
 Also open, not build tickets:
 
@@ -75,6 +82,10 @@ GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board
 - Write multi-step PowerShell to .ps1 files and run with -File. Never -EncodedCommand. Bitdefender flagged Codex review scripts that used -EncodedCommand + hidden Start-Process + curl to localhost as Heur.BZC.Boxter (Nov 24, ~1:49 PM PT). Those were build-and-check steps, not malware.
 - After a merge, open PRs may conflict on package.json. Merge main in with a merge commit, no force-push, and regenerate pnpm-lock.yaml (`pnpm install --no-frozen-lockfile`, then confirm `--frozen-lockfile` passes). Do not hand-merge the lockfile.
 - AGENTS.md is the Next.js-generated agent rules file. There is no CLAUDE.md on main.
+- Codex CLI reviews can run past 2 hours if allowed to run every suite. Brief them to rely on CI for full suites, run only targeted probes, never create extra worktrees, and leave no node processes. Wrap with `timeout`. Clean up orphaned review servers (`Get-CimInstance Win32_Process` filtered by worktree path) and delete leftover worktrees with `cmd /c rmdir /s /q` so pnpm junctions aren't followed.
+- Agents twice overwrote a PR body from a stale temp file. Briefs say: write PR bodies from a fresh file.
+- Neon CLI (9.9.10) and Vercel CLI (66.6.0) are installed globally and signed in on Derek's PC. The Vercel plugin and MCP were added for Claude Code (MCP needs Derek's OAuth via /mcp). The Neon working checkout is C:UsersDereksource
+  eposgift-app-neon; its .env.local points at the Neon `dev` branch. Never print connection strings.
 - T3 Codex delegates failing with HTTP 400 "Bad Request" on every prompt (even a one-word ping) while `codex exec` works: the shared T3 `codex.exe app-server` (command line has `openai_token_sharing`) went stale. Killing that one process (a PC change, so ask Derek first) fixes it; T3 respawns it on the next Codex task. Seen Nov 24, ~3:58 PM PT, and again ~5:15 PM PT, about an hour after a restart. That's why reviews moved to the CLI.
 - Stacked PRs: when the base PR squash-merges, merge origin/main into the stacked branch with a merge commit so its diff shows only its own change. Expect add/add conflicts in README.md; keep both sections.
 - Codex's final message can include made-up links (e.g. `#issuecomment-new`). Check links before posting the verdict.
@@ -103,6 +114,6 @@ Never store API keys or secrets in the repo, and never print them.
 
 Claude Chief of Staff session (Derek) owns these. Grok Bot won't launch #4 or later tickets while it runs.
 
-| Item      | Owner                 | Started            | PR  | State        |
-| --------- | --------------------- | ------------------ | --- | ------------ |
-| #9 claims | Claude, opus-5-5 high | Nov 24, 7:45 PM PT | —   | implementing |
+| Item              | Owner                   | Started | PR  | State       |
+| ----------------- | ----------------------- | ------- | --- | ----------- |
+| #13 README + seed | Claude, sonnet-5-5 high | Nov 25  | #43 | fix round 5 |
