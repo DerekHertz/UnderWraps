@@ -1,8 +1,8 @@
 # Gift App — Coordinator HANDOFF
 
-Snapshot: Tuesday, Nov 24, 2026, 3:49 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
+Snapshot: Tuesday, Nov 24, 2026, 4:59 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
 
-main HEAD: 0b450e7, the squash merge of #21. Branch protection on main is off.
+main HEAD: 7651e27, the squash merge of #23. Branch protection on main is off.
 
 ## Goal
 
@@ -27,14 +27,15 @@ Final direction: A + furoshiki. Present Pile palette (cobalt, butter, tomato on 
 - #18 merged Nov 24, ~3:11 PM PT as 0cdbfc5. Design system and furoshiki unwrap tile, `/dev/ui` gallery. Closed #10 (confirmed closed 3:37 PM PT).
 - #20 merged Nov 24. Added this file.
 - #21 merged Nov 24 as 0b450e7. Smoke test matches the h1 exactly. Codex APPROVED on 7aa8a12, all four checks green. Closed #19.
+- #22 merged Nov 24. HANDOFF update.
+- #23 merged Nov 24, ~4:58 PM PT as 7651e27, with Derek's explicit OK. Auth.js Google sign-in, database sessions, `getCurrentUser()` / `getCurrentMember(familyId)`, test-only Credentials (AUTH_TEST_MODE=1 and not production), `safeCallbackPath`, placeholder `/join/[token]`. Two Codex fix rounds (test DB isolation, callback validation, no-JS invite callback); APPROVED on 451fb66. Closed #4. Derek still needs to create the Google OAuth client and set `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (never `AUTH_TEST_MODE` in Vercel).
 
 ## Open work and next tickets
 
 In order:
 
-1. #4 Auth.js Google sign-in + session → member mapping. m1, feature, needs-derek-ok. In progress. Merge needs Derek's explicit OK. Derek creates the Google OAuth client and enters secrets; agents never handle production secret values.
-2. #5 Create family + invite link + join flow. Deps #3, #4.
-3. Then, inside the 3-Claude cap:
+1. #5 Create family + invite link + join flow. Deps #3, #4. In progress.
+2. Then, inside the 3-Claude cap:
    - #6 Kid profiles managed by a parent. Deps #3, #4, #5 (can land before #7 with the editor link stubbed).
    - #7 My list editor (URL validation, price). Deps #3, #4, #5.
    - #8 Family home + view a member's list. Deps #3, #4, #5; tiles from #10.
@@ -68,6 +69,7 @@ GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board
 - Write multi-step PowerShell to .ps1 files and run with -File. Never -EncodedCommand. Bitdefender flagged Codex review scripts that used -EncodedCommand + hidden Start-Process + curl to localhost as Heur.BZC.Boxter (Nov 24, ~1:49 PM PT). Those were build-and-check steps, not malware.
 - After a merge, open PRs may conflict on package.json. Merge main in with a merge commit, no force-push, and regenerate pnpm-lock.yaml (`pnpm install --no-frozen-lockfile`, then confirm `--frozen-lockfile` passes). Do not hand-merge the lockfile.
 - AGENTS.md is the Next.js-generated agent rules file. There is no CLAUDE.md on main.
+- T3 Codex delegates failing with HTTP 400 "Bad Request" on every prompt (even a one-word ping) while `codex exec` works: the shared T3 `codex.exe app-server` (command line has `openai_token_sharing`) went stale. Killing that one process (a PC change, so ask Derek first) fixes it; T3 respawns it on the next Codex task. Seen Nov 24, ~3:58 PM PT. Ping before re-dispatching a review.
 
 ## Merge policy
 
@@ -93,6 +95,6 @@ Never store API keys or secrets in the repo, and never print them.
 
 Claude Chief of Staff session (Derek) owns these. Grok Bot won't launch #4 or later tickets while it runs.
 
-| Item    | Owner                 | Started            | PR  | State        |
-| ------- | --------------------- | ------------------ | --- | ------------ |
-| #4 auth | Claude, opus-5-5 high | Nov 24, 3:40 PM PT | —   | implementing |
+| Item               | Owner                 | Started            | PR  | State        |
+| ------------------ | --------------------- | ------------------ | --- | ------------ |
+| #5 family + invite | Claude, opus-5-5 high | Nov 24, 4:59 PM PT | —   | implementing |
