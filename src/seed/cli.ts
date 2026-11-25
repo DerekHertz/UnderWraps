@@ -22,7 +22,7 @@ async function main() {
         ? `Seeded the ${summary.adults + summary.kids}-member Marigold family into ${where}: ` +
             `${summary.adults} adults, ${summary.kids} kids, ${summary.wishes} wishes, ` +
             `${summary.claims} claims.`
-        : `The Marigold family is already in ${where}; added only what was missing.`,
+        : `The Marigold family is already seeded in ${where}; nothing was written.`,
     );
   } finally {
     const client = (db as unknown as { $client?: Closable }).$client;

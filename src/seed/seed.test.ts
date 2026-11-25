@@ -64,19 +64,6 @@ describe("demo seed", () => {
     expect(await snapshot()).toEqual(afterFirst);
   });
 
-  it("completes a partly seeded family without duplicating the rest", async () => {
-    await seedDemoFamily(db);
-    const whole = await snapshot();
-    // Lose a wish and its claim, as if the first run had been interrupted before it.
-    await db.delete(items).where(eq(items.title, "Pour-over coffee kit"));
-    await seedDemoFamily(db);
-    const repaired = await snapshot();
-    expect(repaired.items).toHaveLength(whole.items.length);
-    expect(repaired.claims).toHaveLength(whole.claims.length);
-    expect(repaired.members).toEqual(whole.members);
-    expect(repaired.invites).toEqual(whole.invites);
-  });
-
   it("refuses to add the demo to a family it did not make, and writes nothing", async () => {
     // Opal's address already belongs to someone's own one-person family.
     const [opal] = await db
@@ -106,35 +93,40 @@ describe("demo seed", () => {
     expect(await snapshot()).toEqual(before);
   });
 
-  it("resumes a run that stopped right after creating the family", async () => {
-    const [opal] = await db
-      .insert(users)
-      .values({ name: "Opal Marigold", email: DEMO_ADULTS[0].email })
-      .returning();
-    await createFamilyWithOwner(db, opal, DEMO_FAMILY_NAME, DEMO_FAMILY_ID);
-
-    const resumed = await seedDemoFamily(db);
-    expect(resumed).toMatchObject({ familyId: DEMO_FAMILY_ID, familyCreated: false });
-    const after = await snapshot();
-    expect(after.families).toEqual([{ id: DEMO_FAMILY_ID }]);
-    expect(after.members).toHaveLength(9);
-    expect(after.claims).toHaveLength(DEMO_CLAIMS.length);
-  });
-
   it("refuses when any seed adult, not just the first, is in another family", async () => {
+    // Basil and his kid Pip, the seed's own names, in a family the seed didn't make.
     const [basil] = await db
       .insert(users)
       .values({ name: "Basil", email: DEMO_ADULTS[1].email })
       .returning();
-    await createFamilyWithOwner(db, basil, "Basil's own");
+    const { family } = await createFamilyWithOwner(db, basil, "Basil's own");
+    const [manager] = await db.select({ id: members.id }).from(members);
+    await addKid(db, { id: manager.id, familyId: family.id, kind: "adult" }, "Pip");
     const before = await snapshot();
 
     await expect(seedDemoFamily(db)).rejects.toThrow(SeedConflictError);
     expect(await snapshot()).toEqual(before);
   });
 
+  it("writes nothing to a demo family it finds, even one whose Pip has the wrong manager", async () => {
+    // Only Basil and his kid Pip; the seed would have made Opal Pip's manager. The seed never
+    // repairs a demo: a second Pip under Opal would make every later run refuse its own output.
+    const [basil] = await db
+      .insert(users)
+      .values({ name: "Basil Marigold", email: DEMO_ADULTS[1].email })
+      .returning();
+    await createFamilyWithOwner(db, basil, DEMO_FAMILY_NAME, DEMO_FAMILY_ID);
+    const [manager] = await db.select({ id: members.id }).from(members);
+    await addKid(db, { id: manager.id, familyId: DEMO_FAMILY_ID, kind: "adult" }, "Pip");
+    const before = await snapshot();
+
+    await expect(seedDemoFamily(db)).resolves.toMatchObject({ familyCreated: false });
+    await expect(seedDemoFamily(db)).resolves.toMatchObject({ familyCreated: false });
+    expect(await snapshot()).toEqual(before);
+  });
+
   it("refuses a database with any user who isn't a seed adult, and writes nothing", async () => {
-    // Not in any family, so no family check catches it: the seed is for demo-only databases.
+    // Not in any family, so no family check catches it: the seed is for fresh databases.
     await db.insert(users).values({ name: "Ruth", email: "ruth@example.test" });
     const before = await snapshot();
 
@@ -182,15 +174,13 @@ describe("demo seed", () => {
     for (const { id } of rows) expect(version(id)).toBe("4");
   });
 
-  it("keeps the name of a user who signed in before the seed ran", async () => {
+  it("refuses a database where a seed adult signed in before the seed ran", async () => {
     // The test sign-in form names a user after their email when no name is typed.
     await db.insert(users).values({ name: "opal.marigold", email: DEMO_ADULTS[0].email });
-    await seedDemoFamily(db);
-    const [opal] = await db
-      .select({ name: users.name })
-      .from(users)
-      .where(eq(users.email, DEMO_ADULTS[0].email));
-    expect(opal.name).toBe("opal.marigold");
+    const before = await snapshot();
+
+    await expect(seedDemoFamily(db)).rejects.toThrow(/opal\.marigold@example\.com/);
+    expect(await snapshot()).toEqual(before);
   });
 
   it("all seed emails end with @example.com", async () => {

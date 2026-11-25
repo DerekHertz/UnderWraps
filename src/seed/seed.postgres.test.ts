@@ -14,7 +14,7 @@ import { families, members, users } from "@/db/schema";
 import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
 import { activeInviteToken, createFamilyWithOwner, joinByInvite } from "@/family/store";
 import { addKid } from "@/kids/store";
-import { DEMO_ADULTS, DEMO_FAMILY_ID, DEMO_FAMILY_NAME, DEMO_KIDS } from "./data";
+import { DEMO_ADULTS, DEMO_FAMILY_ID, DEMO_KIDS } from "./data";
 import { SeedConflictError, seedDemoFamily } from "./seed";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
@@ -126,9 +126,8 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
   }
 
   it("seeds nothing when Opal creates her own family while the seed starts", async () => {
-    // Opal signed in (a seed address, so the database is still demo-only) and is creating her
-    // own family: her transaction has inserted it but not committed when the seed begins.
-    const opal = await signIn(db, OPAL);
+    // Opal signs in for the first time and creates her own family: her transaction has inserted
+    // both but not committed when the seed begins.
     const opalSession = await session();
     const seedSession = await session();
 
@@ -137,7 +136,7 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     let created!: () => void;
     const inserted = new Promise<void>((resolve) => (created = resolve));
     const opalCreates = opalSession.db.transaction(async (tx) => {
-      await createFamilyWithOwner(tx, opal, "Opal's own");
+      await createFamilyWithOwner(tx, await signIn(tx, OPAL), "Opal's own");
       created();
       await held;
     });
@@ -195,11 +194,11 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     await expectDemoOnly();
   });
 
-  it("doesn't deadlock when Basil first signs in and joins during the seed", async () => {
-    // A partial demo: only Opal and the family. Basil signs in and opens its invite link.
+  it("refuses, without deadlocking, when Basil first signs in and joins during the seed", async () => {
+    // Opal has her own family. Basil signs in and opens its invite link while the seed runs.
     const opal = await signIn(db, OPAL);
-    await createFamilyWithOwner(db, opal, DEMO_FAMILY_NAME, DEMO_FAMILY_ID);
-    const token = (await activeInviteToken(db, DEMO_FAMILY_ID))!;
+    const { family } = await createFamilyWithOwner(db, opal, "Opal's own");
+    const token = (await activeInviteToken(db, family.id))!;
     const release = await hold("lock table families in access exclusive mode");
     const { seeding } = await seedUntilBlocked();
     const basilSession = await session();
@@ -209,9 +208,13 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     await waitFor(() => waitsOnLock(basilSession.pid));
     await release();
 
-    expect(await seeding).toBe("seeded");
-    expect(await basilJoins).toMatchObject({ status: "member", family: { id: DEMO_FAMILY_ID } });
-    await expectDemoOnly();
+    // The seed refuses Opal's family and rolls back; Basil's sign-in waited for it, then joined.
+    expect(await seeding).toBeInstanceOf(SeedConflictError);
+    expect(await basilJoins).toMatchObject({ status: "member", family: { id: family.id } });
+    expect(await memberNames()).toEqual({ adults: [OPAL.email, BASIL.email].sort(), kids: [] });
+    expect(await db.select({ name: families.name }).from(families)).toEqual([
+      { name: "Opal's own" },
+    ]);
   });
 
   it("refuses a non-seed user whose sign-in commits after the seed starts", async () => {
@@ -244,19 +247,19 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     expect(await seeding).toBe("seeded");
     order.push("seed");
     await ruthSignsIn;
-    // Ruth is a later user of a seeded database, never part of the seed's demo-only snapshot.
+    // Ruth is a later user of a seeded database, never part of what the seed checked.
     expect(order).toEqual(["seed", "ruth"]);
   });
 
-  it("refuses, without deadlocking, when a non-seed kid is added to the demo family during the seed", async () => {
-    // Adding a kid inserts into members, then checks the family row (a foreign key). The seed is
+  it("refuses, without deadlocking, when a non-seed kid is added to the demo family during a rerun", async () => {
+    // Adding a kid inserts into members, then checks the family row (a foreign key). The rerun is
     // held at its lock on families when the kid insert starts.
-    const opal = await signIn(db, OPAL);
-    await createFamilyWithOwner(db, opal, DEMO_FAMILY_NAME, DEMO_FAMILY_ID);
+    await seedDemoFamily(db);
     const [manager] = await db
       .select({ id: members.id })
       .from(members)
-      .where(eq(members.userId, opal.id));
+      .innerJoin(users, eq(users.id, members.userId))
+      .where(eq(users.email, OPAL.email));
     const release = await hold("lock table families in access exclusive mode");
     const { seeding } = await seedUntilBlocked();
     const kidSession = await session();
@@ -267,11 +270,13 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     await release();
 
     // Moss's insert holds a write lock on members, so the seed waits for it to commit. Kids have
-    // no user row, so only the member rows show the seed that the demo family isn't demo-only.
+    // no user row, so only the member rows show the rerun a kid the seed doesn't define.
     expect(await adding).toMatchObject({ displayName: "Moss" });
     expect(await seeding).toBeInstanceOf(SeedConflictError);
-    // The seed rolled back whole and Moss stays: Opal and her family, one kid, nothing else.
-    expect(await memberNames()).toEqual({ adults: [OPAL.email], kids: ["Moss"] });
-    expect(await db.select({ email: users.email }).from(users)).toEqual([{ email: OPAL.email }]);
+    // The rerun refused and wrote nothing: the demo plus Moss.
+    expect(await memberNames()).toEqual({
+      adults: DEMO_ADULTS.map((a) => a.email).sort(),
+      kids: [...DEMO_KIDS.map((k) => k.name), "Moss"].sort(),
+    });
   });
 });
