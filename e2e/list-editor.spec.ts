@@ -20,7 +20,10 @@ async function ownerOnMyList(page: Page, testInfo: TestInfo, name: string) {
   await signIn.getByRole("button", { name: "Sign in as test user" }).click();
   await page.getByLabel("Family name").fill(`${name} test`);
   await page.getByRole("button", { name: "Create family" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /family$/ })).toBeVisible();
+  // Exact: "Start your family", on screen before the create lands, also ends in "family".
+  await expect(
+    page.getByRole("heading", { level: 1, name: `The ${name} test family` }),
+  ).toBeVisible();
   await page.goto("/my-list");
   await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
 }
@@ -176,4 +179,78 @@ test("invalid URL shows inline error", async ({ page }, testInfo) => {
   await expect(editor(page)).toBeHidden();
   await expect(wishes(page)).toHaveCount(1);
   await expect(wishes(page).first()).toContainText("$19.99");
+});
+
+/** Holds the next server action the page posts until `release()`; `held` settles once it's held. */
+async function holdNextAction(page: Page) {
+  let arrived!: () => void;
+  const held = new Promise<void>((resolve) => (arrived = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let used = false;
+  await page.route(
+    (url) => url.pathname === "/my-list",
+    async (route) => {
+      const request = route.request();
+      if (used || request.method() !== "POST" || !(await request.headerValue("next-action"))) {
+        return route.fallback();
+      }
+      used = true;
+      arrived();
+      await released;
+      await route.continue();
+    },
+  );
+  return { held, release };
+}
+
+/** Opens Add and types a draft that must outlive whatever finishes in the background. */
+async function startDraft(page: Page) {
+  await page.getByRole("button", { name: /^Add (a|your first) wish$/ }).click();
+  await expect(editor(page).getByRole("heading", { name: "Add a wish" })).toBeVisible();
+  await editor(page).getByLabel("What is it?").fill("Second draft");
+}
+
+async function expectDraftKept(page: Page) {
+  await expect(editor(page).getByRole("heading", { name: "Add a wish" })).toBeVisible();
+  await expect(editor(page).getByLabel("What is it?")).toHaveValue("Second draft");
+}
+
+test("a slow add finishing doesn't close the next draft", async ({ page }, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Priya");
+  const save = await holdNextAction(page);
+  await page.getByRole("button", { name: "Add your first wish" }).click();
+  await fillWish(page, { url: "https://www.lego.com/en-us/product/10316", title: "First wish" });
+  await editor(page).getByRole("button", { name: "Add to my list" }).click();
+  await save.held;
+
+  await editor(page).getByRole("button", { name: "Close" }).click();
+  await expect(editor(page)).toBeHidden();
+  await startDraft(page);
+
+  save.release();
+  await expect(wishes(page)).toHaveCount(1);
+  await expect(wishes(page).first()).toContainText("First wish");
+  await expectDraftKept(page);
+});
+
+test("a slow remove finishing doesn't close the next draft", async ({ page }, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Tomas");
+  await addWish(page, { url: "https://www.lego.com/en-us/product/10316", title: "Old wish" });
+  await expect(wishes(page)).toHaveCount(1);
+
+  const removal = await holdNextAction(page);
+  await wishes(page).first().getByRole("button", { name: "Remove Old wish" }).click();
+  await editor(page).getByRole("button", { name: "Remove", exact: true }).click();
+  await removal.held;
+
+  await editor(page).getByRole("button", { name: "Keep it" }).click();
+  await expect(editor(page)).toBeHidden();
+  await startDraft(page);
+
+  removal.release();
+  await expect(wishes(page)).toHaveCount(0);
+  await expectDraftKept(page);
 });

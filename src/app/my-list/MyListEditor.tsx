@@ -13,22 +13,32 @@ import { Icon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
 import { ItemForm } from "./ItemForm";
 
-type Open =
+type Content =
   { kind: "add" } | { kind: "edit"; item: EditorItem } | { kind: "remove"; item: EditorItem };
+/** One showing of the sheet. A new showing gets a new id, even for the same item. */
+type Open = Content & { id: number };
 
 /** The owner's wishes as plain cards (never wrapped), with add, edit and remove-with-confirm. */
 export function MyListEditor({ items }: { items: EditorItem[] }) {
   const [open, setOpen] = useState<Open | null>(null);
+  // The showing on screen now, read by saves and removes that finish after the user moved on.
+  const showing = useRef<number | null>(null);
+  const shown = useRef(0);
   const opener = useRef<HTMLElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const sheetTitle = useId();
 
-  function show(next: Open) {
+  function show(next: Content) {
     opener.current = document.activeElement as HTMLElement | null;
-    setOpen(next);
+    const id = ++shown.current;
+    showing.current = id;
+    setOpen({ ...next, id });
   }
 
-  function close() {
+  /** Closes showing `id` only if it is still the one on screen; a later sheet stays open. */
+  function close(id: number) {
+    if (showing.current !== id) return;
+    showing.current = null;
     setOpen(null);
     // Back to the button that opened the sheet; after a remove that card is gone, so Add.
     const back = opener.current?.isConnected ? opener.current : addButton.current;
@@ -94,15 +104,20 @@ export function MyListEditor({ items }: { items: EditorItem[] }) {
         </ul>
       )}
 
-      <Sheet open={open !== null} onClose={close} labelledBy={sheetTitle}>
+      <Sheet open={open !== null} onClose={() => open && close(open.id)} labelledBy={sheetTitle}>
         {open?.kind === "remove" ? (
-          <RemoveConfirm item={open.item} titleId={sheetTitle} onDone={close} />
+          <RemoveConfirm
+            key={open.id}
+            item={open.item}
+            titleId={sheetTitle}
+            onDone={() => close(open.id)}
+          />
         ) : open ? (
           <ItemForm
-            key={open.kind === "edit" ? open.item.id : "add"}
+            key={open.id}
             item={open.kind === "edit" ? open.item : null}
             titleId={sheetTitle}
-            onDone={close}
+            onDone={() => close(open.id)}
           />
         ) : null}
       </Sheet>
