@@ -107,7 +107,8 @@ test("user A creates family, copies invite; user B opens link, joins, and both s
   await ben.getByRole("button", { name: "Join the family" }).click();
   await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
   await expect(ben.getByRole("heading", { level: 1, name: "The Whitfield family" })).toBeVisible();
-  await expect(members(ben)).toHaveText([/Ann Whitfield/, /Ben Okafor/]);
+  // Your own card comes first (#8).
+  await expect(members(ben)).toHaveText([/Ben Okafor/, /Ann Whitfield/]);
 
   // Opening the link again as a member just goes home.
   await ben.goto(link);

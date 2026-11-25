@@ -1,0 +1,275 @@
+import {
+  expect as baseExpect,
+  test,
+  type Browser,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
+import { PORT, TEST_AUTH_URL } from "./servers";
+
+// The family home and a member's list, as fake users of one family (test sign-in, next dev). Lists
+// are filled through the test-mode seed route until the list editor (#7) lands.
+test.use({ baseURL: TEST_AUTH_URL });
+const expect = baseExpect.configure({ timeout: 20_000 });
+
+const MEMBER_URL = new RegExp(`^${TEST_AUTH_URL}/members/[0-9a-f-]{36}$`);
+
+type Wish = { title: string; url: string; priceCents?: number | null; note?: string | null };
+
+const BEN_WISHES: Wish[] = [
+  {
+    title: "Le Creuset 2 qt saucepan, Marseille blue",
+    url: "https://www.kitchen.example/saucepan",
+    priceCents: 210_00,
+    note: "The small one! Mine finally chipped.",
+  },
+  {
+    title: "Hario V60 pour-over starter kit",
+    url: "https://coffee.example/v60",
+    priceCents: 34_00,
+  },
+  {
+    title: "Merino hiking socks, men's M",
+    url: "https://socks.example/merino",
+    priceCents: 26_00,
+    note: "Any color but grey",
+  },
+  { title: "Songbirds jigsaw puzzle, 1000 pc", url: "https://puzzles.example/songbirds" },
+  { title: "Sourdough class", url: "https://bakery.example/class", priceCents: 95_00 },
+  { title: "Gel pens, black, 10 pack", url: "https://pens.example/gel", priceCents: 14_00 },
+];
+
+function runId(testInfo: TestInfo) {
+  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function signInHere(page: Page, email: string, name: string) {
+  const form = page.getByRole("form", { name: "Test sign-in" });
+  await form.getByLabel("Test email").fill(email);
+  await form.getByLabel("Test name").fill(name);
+  await form.getByRole("button", { name: "Sign in as test user" }).click();
+}
+
+/** Another person on the same device size, with their own cookies. */
+async function newPerson(browser: Browser, testInfo: TestInfo) {
+  const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = testInfo.project.use;
+  const context = await browser.newContext({
+    baseURL: TEST_AUTH_URL,
+    viewport,
+    isMobile,
+    hasTouch,
+    userAgent,
+    deviceScaleFactor,
+  });
+  return context.newPage();
+}
+
+/** Ann creates the Whitfield family and Ben joins it through her invite link. */
+async function whitfields(ann: Page, browser: Browser, testInfo: TestInfo) {
+  const run = runId(testInfo);
+  await ann.goto("/");
+  await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
+  await ann.getByLabel("Family name").fill("Whitfield");
+  await ann.getByRole("button", { name: "Create family" }).click();
+  await expect(
+    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+  ).toBeVisible();
+  await ann.goto("/settings");
+  const link = await ann.getByLabel("Invite link").inputValue();
+
+  const ben = await newPerson(browser, testInfo);
+  await ben.goto(link);
+  await signInHere(ben, `ben-${run}@example.test`, "Ben Okafor");
+  await ben.getByRole("button", { name: "Join the family" }).click();
+  await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
+  await expect(
+    ben.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+  ).toBeVisible();
+  return { ben, run };
+}
+
+/** Puts wishes on the signed-in person's list, and adds kids they manage (test mode only). */
+async function seed(
+  page: Page,
+  data: { items?: Wish[]; kids?: { name: string; items?: Wish[] }[] },
+) {
+  await page.goto("/test/seed-list");
+  await page.getByLabel("Seed JSON").fill(JSON.stringify(data));
+  await page.getByRole("button", { name: "Seed" }).click();
+  await expect(page).toHaveURL(`${TEST_AUTH_URL}/`);
+}
+
+function memberCards(page: Page) {
+  return page.getByRole("list", { name: "Family members" }).getByRole("listitem");
+}
+
+async function horizontalOverflow(page: Page) {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+}
+
+async function shoot(page: Page, testInfo: TestInfo, name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  const file = `${name}-${testInfo.project.name}.png`;
+  const body = await page.screenshot({
+    path: testInfo.outputPath(file),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await testInfo.attach(file, { body, contentType: "image/png" });
+}
+
+test("family home lists all members with my card first", async ({ page, browser }, testInfo) => {
+  test.slow();
+  const { ben } = await whitfields(page, browser, testInfo);
+  await seed(page, {
+    items: BEN_WISHES.slice(0, 2),
+    kids: [{ name: "Maya", items: BEN_WISHES.slice(3, 4) }],
+  });
+  await seed(ben, { items: BEN_WISHES.slice(0, 3) });
+
+  await page.goto("/");
+  await expect(memberCards(page)).toHaveText([
+    /My list\s*Ann Whitfield\s*2 wishes$/,
+    /Ben Okafor\s*3 wishes$/,
+    /Maya\s*Kid\s*Managed by you\s*1 wish$/,
+  ]);
+  await expect(memberCards(page).first().getByRole("link")).toHaveAttribute("href", "/my-list");
+  await shoot(page, testInfo, "home");
+
+  await ben.reload();
+  await expect(memberCards(ben)).toHaveText([
+    /My list\s*Ben Okafor\s*3 wishes$/,
+    /Ann Whitfield\s*2 wishes$/,
+    /Maya\s*Kid\s*Managed by Ann Whitfield\s*1 wish$/,
+  ]);
+  // #5's invite link is still one tap from home.
+  await expect(ben.getByRole("link", { name: "Get invite link" })).toHaveAttribute(
+    "href",
+    "/settings",
+  );
+  await ben.context().close();
+});
+
+test("opening a member shows their items", async ({ page, browser }, testInfo) => {
+  test.slow();
+  const { ben } = await whitfields(page, browser, testInfo);
+  await seed(ben, { items: BEN_WISHES });
+
+  await page.goto("/");
+  await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
+  await expect(page).toHaveURL(MEMBER_URL);
+  await expect(page.getByRole("heading", { level: 1, name: "Ben Okafor's list" })).toBeVisible();
+  await expect(page.getByText("6 wishes").filter({ visible: true })).toBeVisible();
+
+  const pile = page.getByRole("list", { name: "Ben Okafor's wishes" });
+  await expect(pile.getByRole("button")).toHaveText(BEN_WISHES.map((w) => new RegExp(w.title)));
+  const columns = await pile.evaluate(
+    (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
+  );
+  expect(testInfo.project.name === "phone" ? [2] : [4, 5]).toContain(columns);
+  await shoot(page, testInfo, "list-filled");
+
+  await pile.getByRole("button", { name: /Le Creuset/ }).click();
+  const detail = page.getByRole("dialog");
+  await expect(detail.getByRole("heading", { name: BEN_WISHES[0].title })).toBeVisible();
+  await expect(detail.getByText("$210")).toBeVisible();
+  await expect(detail.getByText("The small one! Mine finally chipped.")).toBeVisible();
+  await expect(detail.getByRole("link", { name: "View product" })).toHaveAttribute(
+    "href",
+    BEN_WISHES[0].url,
+  );
+  // No claim info on this ticket: no claim tags, no claim control.
+  await expect(page.locator(".claim-tag")).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: /get this|claim/i })).toHaveCount(0);
+  await ben.context().close();
+});
+
+test("empty member list shows empty state", async ({ page, browser }, testInfo) => {
+  test.slow();
+  const { ben } = await whitfields(page, browser, testInfo);
+
+  await page.goto("/");
+  await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Ben Okafor's list" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Ben Okafor hasn't added anything yet" }),
+  ).toBeVisible();
+  await expect(page.getByRole("list", { name: "Ben Okafor's wishes" })).toHaveCount(0);
+  await shoot(page, testInfo, "list-empty");
+  await ben.context().close();
+});
+
+test("no horizontal scroll at 390px", async ({ page, browser }, testInfo) => {
+  test.slow();
+  const { ben } = await whitfields(page, browser, testInfo);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seed(ben, {
+    items: [
+      ...BEN_WISHES,
+      {
+        title: "Extraordinarily-long-unbroken-product-name-that-could-push-the-page-sideways",
+        url: "https://a-very-long-store-hostname-for-testing-overflow.example/x",
+        priceCents: 120_00,
+      },
+    ],
+  });
+  await seed(page, { kids: [{ name: "Maximiliana Wilhelmina Featherstonehaugh-Whitfield" }] });
+
+  await page.goto("/");
+  await expect(memberCards(page)).toHaveCount(3);
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+  await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
+  await expect(page.getByRole("list", { name: "Ben Okafor's wishes" })).toBeVisible();
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+  await page.goBack();
+  await memberCards(page).filter({ hasText: "Maximiliana" }).getByRole("link").click();
+  await expect(
+    page.getByRole("heading", { level: 2, name: /hasn't added anything yet/ }),
+  ).toBeVisible();
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  await ben.context().close();
+});
+
+test("a member of another family gets not-found; your own list opens My list", async ({
+  page,
+  browser,
+  request,
+}, testInfo) => {
+  test.slow();
+  const { ben, run } = await whitfields(page, browser, testInfo);
+  await seed(ben, { items: BEN_WISHES.slice(0, 1) });
+  await page.goto("/");
+  await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
+  await expect(page).toHaveURL(MEMBER_URL);
+  const bensList = page.url();
+
+  const cal = await newPerson(browser, testInfo);
+  await cal.goto("/");
+  await signInHere(cal, `cal-${run}@example.test`, "Cal Castillo");
+  await cal.getByLabel("Family name").fill("Castillo");
+  await cal.getByRole("button", { name: "Create family" }).click();
+  await expect(
+    cal.getByRole("heading", { level: 1, name: "The Castillo family", exact: true }),
+  ).toBeVisible();
+  await cal.goto(bensList);
+  await expect(cal.getByText("This page could not be found.")).toBeVisible();
+  await expect(cal.locator("body")).not.toContainText("Ben Okafor");
+  await expect(cal.locator("body")).not.toContainText(BEN_WISHES[0].title);
+
+  // Ben opening his own member page lands on his editor.
+  await ben.goto(bensList);
+  await expect(ben).toHaveURL(`${TEST_AUTH_URL}/my-list`);
+
+  // The seed page doesn't exist in a production build.
+  const prod = await request.get(`http://localhost:${PORT}/test/seed-list`, {
+    headers: { cookie: "authjs.session-token=not-a-session" },
+  });
+  expect(await prod.text()).toContain("This page could not be found.");
+  expect(await prod.text()).not.toContain("Seed JSON");
+  await cal.context().close();
+  await ben.context().close();
+});

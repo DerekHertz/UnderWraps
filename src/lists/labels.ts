@@ -1,0 +1,29 @@
+import type { MemberId } from "@/db/ids";
+import type { Person } from "./listView";
+
+// The words list pages use for counts and people. Pure, so pages and tests share them.
+
+/** "No wishes yet", "1 wish", "9 wishes". */
+export function wishCount(n: number): string {
+  if (n === 0) return "No wishes yet";
+  return n === 1 ? "1 wish" : `${n} wishes`;
+}
+
+/** "Managed by Ann", "Managed by you and Ben", "Managed by Ann, Ben and Cal". */
+export function managedBy(managers: Person[], viewerId: MemberId): string {
+  const names = managers.map((m) => (m.id === viewerId ? "you" : m.displayName));
+  // "you" reads best first.
+  names.sort((a, b) => Number(b === "you") - Number(a === "you"));
+  const list =
+    names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `Managed by ${list}`;
+}
+
+/** The shop a wish links to, as people say it: "lecreuset.com". Undefined if the URL won't parse. */
+export function storeOf(url: string): string | undefined {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "") || undefined;
+  } catch {
+    return undefined;
+  }
+}

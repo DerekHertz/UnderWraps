@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import type { MemberId } from "@/db/ids";
+import { managedBy, storeOf, wishCount } from "./labels";
+
+const person = (id: string, displayName: string) => ({ id: id as MemberId, displayName });
+const me = "me" as MemberId;
+
+describe("list labels", () => {
+  it("counts wishes", () => {
+    expect([0, 1, 9].map(wishCount)).toEqual(["No wishes yet", "1 wish", "9 wishes"]);
+  });
+
+  it("names a kid's managers, you first", () => {
+    expect(managedBy([person("a", "Ann")], me)).toBe("Managed by Ann");
+    expect(managedBy([person("a", "Ann"), person("me", "Ben")], me)).toBe("Managed by you and Ann");
+    expect(managedBy([person("a", "Ann"), person("b", "Ben"), person("c", "Cal")], me)).toBe(
+      "Managed by Ann, Ben and Cal",
+    );
+  });
+
+  it("reads the shop off a wish's link", () => {
+    expect(storeOf("https://www.lecreuset.com/saucepan?x=1")).toBe("lecreuset.com");
+    expect(storeOf("http://shop.example.test/a")).toBe("shop.example.test");
+    expect(storeOf("https://")).toBeUndefined();
+  });
+});

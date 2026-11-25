@@ -6,13 +6,14 @@ import { getMyFamily } from "@/family/queries";
 import { WelcomeLayout } from "@/ui/WelcomeLayout";
 import { CreateFamilyForm } from "./CreateFamilyForm";
 import { FamilyHome } from "./FamilyHome";
+import { mainNav } from "./nav";
 import { SignedInHeader } from "./SignedInHeader";
 
 export default function Home() {
   return (
     <>
       <Suspense fallback={<div className="h-[60px] laptop:h-[72px]" />}>
-        <SignedInHeader />
+        <SignedInHeader nav={mainNav("family")} />
       </Suspense>
       <Suspense>
         <HomeForViewer />
