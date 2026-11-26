@@ -156,3 +156,80 @@ test("a top wish persists and shows first, tagged, to another member", async ({
     await ben.context().close();
   }
 });
+
+// What a family member sees, not just DOM order (#57 review): tile widths differ by price, and the
+// pile's grid must not backfill an ordinary wish into a gap a wide Top wish left behind. Six Top
+// wishes (one narrow, then five wide) leave a gap before the last Top wish at both 2 and 5 columns.
+const MIXED = [
+  { title: "Hario V60 pour-over kit", priceCents: 34_00, priority: true },
+  { title: "Wool throw quilt", priceCents: 120_00, priority: true },
+  { title: "Cast-iron dutch oven", priceCents: 150_00, priority: true },
+  { title: "Espresso grinder", priceCents: 180_00, priority: true },
+  { title: "Weekend duffel bag", priceCents: 140_00, priority: true },
+  { title: "Record player", priceCents: 210_00, priority: true },
+  { title: "Merino hiking socks", priceCents: 26_00, priority: false },
+  { title: "Trail headlamp", priceCents: 45_00, priority: false },
+].map((wish, i) => ({ ...wish, url: `https://shop.example/${i}` }));
+
+test("every top wish comes first in reading order on the pile, whatever its size", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.slow();
+  const run = runId(testInfo);
+  await ann.goto("/");
+  await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
+  await ann.getByLabel("Family name").fill("Whitfield");
+  await ann.getByRole("button", { name: "Create family" }).click();
+  await expect(ann.getByRole("heading", { level: 1, name: "The Whitfield family" })).toBeVisible();
+  // Seeded out of order: two ordinary wishes are older than most of the top ones.
+  const seeded = [MIXED[0], MIXED[1], MIXED[6], MIXED[2], MIXED[3], MIXED[7], MIXED[4], MIXED[5]];
+  await ann.goto("/test/seed-list");
+  await ann.getByLabel("Seed JSON").fill(JSON.stringify({ items: seeded }));
+  await ann.getByRole("button", { name: "Seed" }).click();
+  await expect(ann).toHaveURL(`${TEST_AUTH_URL}/`);
+  await ann.goto("/settings");
+  const link = await ann.getByLabel("Invite link").inputValue();
+
+  const ben = await newPerson(browser, testInfo);
+  try {
+    await ben.goto(link);
+    await signInHere(ben, `ben-${run}@example.test`, "Ben Okafor");
+    await ben.getByRole("button", { name: "Join the family" }).click();
+    await expect(
+      ben.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+    ).toBeVisible();
+    await openAnnsList(ben);
+    await expect(tiles(ben)).toHaveCount(MIXED.length);
+    await ben.evaluate(() => document.fonts.ready);
+
+    // Each tile's grid cell (the <li>; the tilt is on the button inside), read top to bottom, then
+    // left to right.
+    const cells = await ben.locator(".pile > li").evaluateAll((lis) =>
+      lis.map((li) => {
+        const box = li.getBoundingClientRect();
+        return {
+          top: Math.round(box.top),
+          left: Math.round(box.left),
+          title: li.querySelector(".t-title")?.textContent ?? "",
+          topWish: /Top wish/.test(li.textContent ?? ""),
+        };
+      }),
+    );
+    const reading = cells
+      .toSorted((a, b) => a.top - b.top || a.left - b.left)
+      .map((cell) => `${cell.topWish ? "Top wish: " : ""}${cell.title}`);
+    const file = `top-wish-reading-order-${testInfo.project.name}.png`;
+    const body = await ben.screenshot({
+      path: testInfo.outputPath(file),
+      fullPage: true,
+      animations: "disabled",
+    });
+    await testInfo.attach(file, { body, contentType: "image/png" });
+    expect(reading, `${testInfo.project.name} member page, in visual reading order`).toEqual(
+      MIXED.map((wish) => `${wish.priority ? "Top wish: " : ""}${wish.title}`),
+    );
+  } finally {
+    await ben.context().close();
+  }
+});

@@ -155,7 +155,9 @@
 
 /* ---------- The pile ----------
  * Price sets the footprint: s (< $30) small, m ($30-99) tall, l (>= $100) wide. Every 3rd tile tilts
- * left and every 3n+1 tilts right so it reads as a heap, not a grid. */
+ * left and every 3n+1 tilts right so it reads as a heap, not a grid. Tiles keep list order on screen
+ * (row flow, never dense): a dense pile would backfill a later wish into the gap a wide Top wish
+ * leaves, ahead of it (#53). A gap at a row's end is the price of that. */
 .pile {
   list-style: none;
   margin: 0;
@@ -163,7 +165,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: 62px;
-  grid-auto-flow: dense;
+  grid-auto-flow: row;
   gap: 20px 14px;
 }
 .pile > li {

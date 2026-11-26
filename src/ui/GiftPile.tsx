@@ -1,8 +1,9 @@
 import { Children, type ReactNode } from "react";
 
 /**
- * The pile: a dense grid of WrappedTiles (2 columns on phone, 5 on laptop) where each tile's price
- * sets its footprint, so a list reads like a heap of different presents. Pass tiles as children.
+ * The pile: a grid of WrappedTiles (2 columns on phone, 5 on laptop) where each tile's price sets
+ * its footprint, so a list reads like a heap of different presents. Tiles keep the list's order on
+ * screen, top wishes first. Pass tiles as children.
  */
 export function GiftPile({ children, label }: { children: ReactNode; label?: string }) {
   return (
