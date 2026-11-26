@@ -8,7 +8,7 @@ export const familyNameInput = z
   .string({ error: "Give your family a name." })
   .trim()
   .min(1, "Give your family a name.")
-  .max(80, "Keep the name under 80 characters.");
+  .max(80, "Use 80 characters or fewer.");
 
 /** 32 random bytes as base64url, matching `invites_token_format`. Anything else is not a token. */
 export const inviteTokenInput = z

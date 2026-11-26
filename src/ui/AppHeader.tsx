@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ACCOUNT_PATH } from "@/account/paths";
 import { APP_NAME } from "@/config/app";
 import { buttonClasses } from "./Button";
 import { cx } from "./cx";
@@ -8,24 +9,28 @@ import { Garland } from "./season/decor";
 export type NavItem = { href: string; label: string; current?: boolean };
 
 /**
- * The top bar: the wordmark (APP_NAME), the main nav, the signed-in person's initial and (given a
- * `signOut` server action) a Sign out button, with the Christmas string lights hanging underneath
- * when festive touches are on. Under 640px Sign out is an icon, so the bar holds one line at 390px.
+ * The top bar: the wordmark (APP_NAME), the main nav, the signed-in person's initial linking to
+ * their account and (given a `signOut` server action) a Sign out button, with the Christmas string
+ * lights hanging underneath when festive touches are on. Under 640px the account link is just the
+ * initial, Sign out is an icon and the gaps tighten, so the bar holds one line down to 375px.
  */
 export function AppHeader({
   nav,
   viewer,
   homeHref = "/",
+  accountCurrent = false,
   signOut,
 }: {
   nav: NavItem[];
   viewer: { name: string; initial: string };
   homeHref?: string;
+  /** The account page is the one on screen. */
+  accountCurrent?: boolean;
   signOut?: () => Promise<void>;
 }) {
   return (
     <>
-      <header className="relative z-5 flex h-[60px] items-center gap-2 px-4 sm:gap-3 laptop:h-[72px] laptop:px-12">
+      <header className="relative z-5 flex h-[60px] items-center gap-1 px-4 sm:gap-3 laptop:h-[72px] laptop:px-12">
         {/* min-h-11 and the padding make a 44px touch target without moving the lettering. */}
         <Link
           href={homeHref}
@@ -40,7 +45,7 @@ export function AppHeader({
               href={item.href}
               aria-current={item.current ? "page" : undefined}
               className={cx(
-                "inline-flex min-h-11 items-center rounded-pill px-2.5 font-bold no-underline sm:px-3",
+                "inline-flex min-h-11 items-center rounded-pill px-2 font-bold no-underline sm:px-3",
                 item.current ? "bg-card text-ink shadow-[0_1px_0_var(--color-line)]" : "text-ink-2",
               )}
             >
@@ -48,14 +53,25 @@ export function AppHeader({
             </Link>
           ))}
         </nav>
-        <span
-          role="img"
-          aria-label={`Signed in as ${viewer.name}`}
+        {/* Named by its own text, "Account" (visually hidden on phones), so the initial is decoration
+            and who is signed in is the link's description. */}
+        <Link
+          href={ACCOUNT_PATH}
           title={`Signed in as ${viewer.name}`}
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-cobalt font-display text-lead leading-none text-white"
+          aria-current={accountCurrent ? "page" : undefined}
+          className={cx(
+            "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-pill font-bold no-underline max-sm:min-w-11 max-sm:justify-center sm:pr-3 sm:pl-1",
+            accountCurrent ? "bg-card text-ink shadow-[0_1px_0_var(--color-line)]" : "text-ink-2",
+          )}
         >
-          {viewer.initial}
-        </span>
+          <span
+            aria-hidden="true"
+            className="grid size-9 place-items-center rounded-full bg-cobalt font-display text-lead leading-none text-white"
+          >
+            {viewer.initial}
+          </span>
+          <span className="max-sm:sr-only">Account</span>
+        </Link>
         {signOut && (
           <form action={signOut}>
             <button

@@ -12,8 +12,9 @@ import { recorder } from "./steps";
 
 // Every M1 flow, driven like a real user: Ann creates the Whitfield family, copies the invite, Ben
 // joins, Ann adds a kid and wishes (one flagged as a top wish, #53), Ben browses (the top wish
-// first, tagged), unwraps, claims and unclaims, Ann (the list's
-// owner) must never receive a claim, and Ann (Maya's manager) sees Ben's claim on Maya's list.
+// first, tagged), unwraps, claims and unclaims, Ann (the list's owner) must never receive a claim,
+// Ann (Maya's manager) sees Ben's claim on Maya's list, and Ben renames himself on his account page
+// and signs out from there.
 // Link autofill (#51) fills a wish from a pretend shop on 127.0.0.1 (e2e/fixture-shop.ts).
 // Fake @example.test users only, through the test-only sign-in of a local `next dev`.
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -367,6 +368,42 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await expect(tile(ann, MAYA_WISHES[1].title).locator(".claim-tag")).toHaveCount(0);
       },
     );
+
+    await step(
+      "account",
+      "Ben opens Account from the header and renames himself",
+      ben,
+      async () => {
+        await ben.goto("/");
+        await ben.getByRole("banner").getByRole("link", { name: "Account" }).click();
+        await expect(ben.getByRole("heading", { level: 1, name: "Your account" })).toBeVisible();
+        const main = ben.getByRole("main");
+        await expect(main).toContainText(`Signed in as ben-${run}@example.test`);
+        await expect(main).toContainText("You're in the Whitfield family.");
+        const name = main.getByLabel("Your name in the family");
+        await expect(name).toHaveValue("Ben Okafor");
+        await name.fill("Benjamin Okafor");
+        await main.getByRole("button", { name: "Save name" }).click();
+        await expect(main.getByRole("status")).toHaveText("Saved.");
+        // The new name is what the family sees, on Ben's home and on Ann's.
+        for (const page of [ben, ann]) {
+          await page.goto("/");
+          await expect(members(page).filter({ hasText: "Benjamin Okafor" })).toHaveCount(1);
+        }
+        await ben.getByRole("banner").getByRole("link", { name: "Account" }).click();
+        await expect(ben.getByRole("main").getByLabel("Your name in the family")).toHaveValue(
+          "Benjamin Okafor",
+        );
+      },
+    );
+
+    await step("sign-out", "Ben signs out from Account", ben, async () => {
+      await ben.getByRole("main").getByRole("button", { name: "Sign out" }).click();
+      await expect(ben).toHaveURL(/\/sign-in$/);
+      await ben.goto("/");
+      await expect(ben).toHaveURL(/\/sign-in$/);
+      await expect(ben.getByRole("form", { name: "Test sign-in" })).toBeVisible();
+    });
   } finally {
     await ben.context().close();
     await shop.close();
