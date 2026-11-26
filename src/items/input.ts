@@ -84,7 +84,7 @@ export const itemInput = z
       .string()
       .trim()
       .min(1, "Say what it is.")
-      .max(TITLE_MAX, `Keep it under ${TITLE_MAX} characters.`),
+      .max(TITLE_MAX, `Use ${TITLE_MAX} characters or fewer.`),
     url: z.string().transform((raw, ctx) => {
       const url = normalizeProductUrl(raw);
       if (url === null || url.length > URL_MAX) {
@@ -109,7 +109,7 @@ export const itemInput = z
     note: z
       .string()
       .trim()
-      .max(NOTE_MAX, `Keep the note under ${NOTE_MAX} characters.`)
+      .max(NOTE_MAX, `Use ${NOTE_MAX} characters or fewer.`)
       .transform((note) => note || null),
   })
   .transform(({ price, ...rest }) => ({ ...rest, priceCents: price }))

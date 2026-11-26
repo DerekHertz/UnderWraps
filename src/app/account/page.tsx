@@ -47,7 +47,7 @@ async function AccountDetails() {
           <h2 id="google-heading" className="font-display text-section">
             Google account
           </h2>
-          <p className="mt-1 break-words text-ink-2">
+          <p className="mt-1 wrap-anywhere text-ink-2">
             Signed in as <b className="text-ink">{email ?? "a Google account with no email"}</b>
           </p>
         </section>
@@ -71,7 +71,7 @@ function FamilyCard({ family }: { family: NonNullable<Account["family"]> }) {
         <h2 id="family-heading" className="font-display text-section">
           Your family
         </h2>
-        <p className="mt-1 break-words text-ink-2">
+        <p className="mt-1 wrap-anywhere text-ink-2">
           You&apos;re in <b className="text-ink">the {family.name} family</b>.
         </p>
       </section>

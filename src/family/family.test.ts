@@ -155,7 +155,7 @@ describe("family membership and invites", () => {
       value: { error: "Give your family a name.", name: "   " },
     });
     expect(await outcome(createFamily({}, form({ name: "x".repeat(81) })))).toMatchObject({
-      value: { error: "Keep the name under 80 characters." },
+      value: { error: "Use 80 characters or fewer." },
     });
     expect(await outcome(createFamily({}, new FormData()))).toMatchObject({
       value: { error: "Give your family a name." },

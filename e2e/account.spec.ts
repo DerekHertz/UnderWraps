@@ -77,6 +77,41 @@ test("header → Account shows email and name; a rename shows on the family home
   await expect(myCard(page)).not.toContainText("Aunt June");
 });
 
+test("a long email and long unbroken names wrap inside their Account cards", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  // All valid and with nowhere to break: a 48-character local part, and family and display names
+  // at their 80-character limit.
+  const local = `long${runId(testInfo).replace(/[^a-z0-9]/gi, "")}`.padEnd(48, "x").slice(0, 48);
+  const email = `${local}@example.test`;
+  const familyName = "Okaforbennett".repeat(7).slice(0, 80);
+  const displayName = "Junebug".repeat(12).slice(0, 80);
+  await signIn(page, email, displayName);
+  await page.getByLabel("Family name").fill(familyName);
+  await page.getByRole("button", { name: "Create family" }).click();
+  await expect(myCard(page)).toContainText(displayName);
+
+  await page.goto("/account");
+  const main = page.getByRole("main");
+  await expect(main).toContainText(`Signed in as ${email}`);
+  await expect(main).toContainText(`You're in the ${familyName} family.`);
+  await expect(main.getByLabel("Your name in the family")).toHaveValue(displayName);
+
+  // The cards clip what overflows them, so the page itself never scrolls sideways: measure each card.
+  const cards = main.locator(":scope > div");
+  await expect(cards).toHaveCount(2);
+  for (const card of await cards.all()) {
+    const heading = await card.getByRole("heading", { level: 2 }).textContent();
+    const { scrollWidth, clientWidth } = await card.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect.soft(scrollWidth, `"${heading}" card content width`).toBeLessThanOrEqual(clientWidth);
+  }
+  await shoot(page, testInfo, "account-long-values");
+});
+
 test("sign out from Account lands on sign-in and ends the session", async ({
   page,
   context,

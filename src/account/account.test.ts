@@ -163,6 +163,10 @@ describe("renaming yourself", () => {
         name,
       });
     }
+    // 80 is allowed, so the message says so.
+    expect(
+      await renameSelfAction(IDLE, form({ memberId: ben.memberId, name: "x".repeat(81) })),
+    ).toMatchObject({ error: "Use 80 characters or fewer." });
     expect(
       await renameSelfAction(IDLE, form({ memberId: ben.memberId, name: ` ${"x".repeat(80)} ` })),
     ).toEqual({ status: "saved" });

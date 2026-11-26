@@ -9,4 +9,4 @@ export const displayNameInput = z
   .string({ error: "Add your name." })
   .trim()
   .min(1, "Add your name.")
-  .max(DISPLAY_NAME_MAX, `Keep the name under ${DISPLAY_NAME_MAX} characters.`);
+  .max(DISPLAY_NAME_MAX, `Use ${DISPLAY_NAME_MAX} characters or fewer.`);
