@@ -230,8 +230,8 @@ test("no horizontal scroll at 390px", async ({ page, browser }, testInfo) => {
   await page.goto("/");
   await expect(memberCards(page)).toHaveCount(3);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-  // Wordmark, Family, My list and Sign out all fit on one line.
-  expect(await headerItemHeights(page)).toEqual([44, 44, 44, 44]);
+  // Wordmark, Family, My list, Account and Sign out all fit on one line.
+  expect(await headerItemHeights(page)).toEqual([44, 44, 44, 44, 44]);
 
   await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
   await expect(page.getByRole("list", { name: "Ben Okafor's wishes" })).toBeVisible();

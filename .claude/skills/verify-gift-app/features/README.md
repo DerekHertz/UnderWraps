@@ -29,5 +29,6 @@ This directory is the maintained source for verifying the user-facing behavior o
 - [Wishes](./wishes.md) (`add-items`): add wishes with link and price to My list.
 - [Browse and unwrap](./browse-unwrap.md) (`browse-member-list`, `unwrap-tile`): open a member's list from the family home and untie a tile.
 - [Claims](./claims.md) (`claim`, `unclaim`, `owner-view-no-claims`, `manager-sees-kid-claims`): claim and unclaim, the owner never sees claims, a kid's manager does.
+- [Account](./account.md) (`account`, `sign-out`): the account page from the header, renaming yourself, signing out.
 
 Not covered by this journey: Google sign-in (production only), revoking or resetting an invite link, renaming or removing a kid, editing or deleting a wish beyond the price edit in `owner-view-no-claims`, the `/dev/ui` design gallery. `pnpm test:e2e` covers most of those.

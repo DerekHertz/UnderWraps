@@ -58,7 +58,9 @@ test.describe("with test sign-in (next dev, AUTH_TEST_MODE=1)", () => {
     await form.getByRole("button", { name: "Sign in as test user" }).click();
 
     await expect(page).toHaveURL(`${TEST_AUTH_URL}/`);
-    await expect(page.getByRole("img", { name: "Signed in as Grandma Ruth" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Account" })).toHaveAccessibleDescription(
+      "Signed in as Grandma Ruth",
+    );
 
     // Signed in, /sign-in sends you home instead of asking again.
     await page.goto("/sign-in");
@@ -108,7 +110,9 @@ test.describe("one database per process (next dev, AUTH_TEST_MODE=1)", () => {
     await form.getByLabel("Test email").fill(email);
     await form.getByLabel("Test name").fill("Aunt June");
     await form.getByRole("button", { name: "Sign in as test user" }).click();
-    await expect(page.getByRole("img", { name: "Signed in as Aunt June" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Account" })).toHaveAccessibleDescription(
+      "Signed in as Aunt June",
+    );
 
     const response = await page.request.get("/api/auth/session");
     expect(response.status()).toBe(200);
@@ -135,6 +139,8 @@ test.describe("one database per process (next dev, AUTH_TEST_MODE=1)", () => {
     expect(await session.json()).toMatchObject({ user: { email, name: "Route Writer" } });
 
     await page.goto("/");
-    await expect(page.getByRole("img", { name: "Signed in as Route Writer" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Account" })).toHaveAccessibleDescription(
+      "Signed in as Route Writer",
+    );
   });
 });

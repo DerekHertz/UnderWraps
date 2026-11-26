@@ -10,11 +10,22 @@ import { initialOf } from "@/ui/gift";
  * <Suspense>. A cookie whose session is gone (expired, signed out elsewhere) passes the proxy's
  * optimistic check; this is where it is caught and sent to sign-in.
  */
-export async function SignedInHeader({ nav = [] }: { nav?: NavItem[] }) {
+export async function SignedInHeader({
+  nav = [],
+  accountCurrent = false,
+}: {
+  nav?: NavItem[];
+  accountCurrent?: boolean;
+}) {
   const user = await getCurrentUser();
   if (!user) redirect(SIGN_IN_PATH);
   const name = user.name ?? user.email ?? "You";
   return (
-    <AppHeader nav={nav} viewer={{ name, initial: initialOf(name) }} signOut={signOutToSignIn} />
+    <AppHeader
+      nav={nav}
+      viewer={{ name, initial: initialOf(name) }}
+      accountCurrent={accountCurrent}
+      signOut={signOutToSignIn}
+    />
   );
 }
