@@ -305,18 +305,18 @@ export const invites = pgTable(
 );
 
 /**
- * Fixed-window request counters for rate limits that must hold across server instances (the link
- * preview, #51). One row per key and window; a key's older windows are deleted as it is counted.
+ * The link preview's rate limit (#51): one fixed-window counter per user, shared by every server
+ * instance. The window moves on in place, so there are no old windows to clean up, and the row
+ * goes with its user.
  */
-export const rateLimitHits = pgTable(
-  "rate_limit_hits",
+export const linkPreviewCounters = pgTable(
+  "link_preview_counters",
   {
-    key: text("key").notNull(),
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
     windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
     hits: integer("hits").notNull(),
   },
-  (t) => [
-    primaryKey({ columns: [t.key, t.windowStart] }),
-    check("rate_limit_hits_positive", sql`${t.hits} > 0`),
-  ],
+  (t) => [check("link_preview_counters_hits_positive", sql`${t.hits} > 0`)],
 );

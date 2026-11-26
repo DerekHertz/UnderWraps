@@ -22,7 +22,7 @@ export async function previewLink(url: unknown): Promise<LinkPreview> {
     const family = await getMyFamily();
     const me = family && (await getCurrentMember(family.id));
     if (me?.kind !== "adult") return {};
-    if (!(await takeHit(await getDb(), `link-preview:${user.id}`, LINK_PREVIEW_LIMIT))) return {};
+    if (!(await takeHit(await getDb(), user.id, LINK_PREVIEW_LIMIT))) return {};
     return await previewUrl(url, previewOptions(isTestAuthEnabled(processAuthEnv())));
   } catch {
     return {};

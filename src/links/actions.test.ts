@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db";
 import type { PgliteDb } from "@/db/pglite";
 import { sessions, users } from "@/db/schema";
@@ -99,9 +99,6 @@ describe("previewLink", () => {
 
   it(`allows ${LINK_PREVIEW_LIMIT.limit} previews per user per window, then is empty`, async () => {
     await member("Cal");
-    // Mid-window, so the count can't roll over during the test. Only Date is faked.
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-25T10:05:00Z") });
-    onTestFinished(() => void vi.useRealTimers());
     for (let i = 0; i < LINK_PREVIEW_LIMIT.limit; i++) {
       expect(await previewLink(LINK)).toEqual(MUG);
     }

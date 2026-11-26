@@ -1,8 +1,8 @@
-import { and, eq, lt, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Db } from "@/db";
-import { rateLimitHits } from "@/db/schema";
+import { linkPreviewCounters } from "@/db/schema";
 
-// A fixed-window counter in the database, so the limit holds across every server instance.
+// A fixed-window counter per user in the database, so the limit holds across every server instance.
 
 export type RateLimit = { limit: number; windowMs: number };
 
@@ -10,26 +10,31 @@ export type RateLimit = { limit: number; windowMs: number };
 export const LINK_PREVIEW_LIMIT: RateLimit = { limit: 30, windowMs: 10 * 60_000 };
 
 /**
- * Counts one request for `key` and says whether it is within `limit` for the current window.
- * Refused requests count too, so hammering doesn't reopen the window early.
+ * Counts one link preview for `userId` and says whether it is within `limit` for the current
+ * window. Refused requests count too, so hammering doesn't reopen the window early.
+ *
+ * One statement against the database's clock: the first hit opens a window, a hit after the window
+ * has run out opens a new one at 1, and any other hit adds 1. Concurrent hits queue on the row
+ * lock and each sees the count the one before left, so none is lost or counted twice, whatever
+ * order requests from different instances arrive in.
  */
 export async function takeHit(
   db: Db,
-  key: string,
-  { limit, windowMs }: RateLimit,
-  now = new Date(),
+  userId: string,
+  { limit, windowMs }: RateLimit = LINK_PREVIEW_LIMIT,
 ): Promise<boolean> {
-  const windowStart = new Date(Math.floor(now.getTime() / windowMs) * windowMs);
+  const c = linkPreviewCounters;
+  const expired = sql`${c.windowStart} <= now() - ${windowMs}::double precision * interval '1 millisecond'`;
   const [row] = await db
-    .insert(rateLimitHits)
-    .values({ key, windowStart, hits: 1 })
+    .insert(c)
+    .values({ userId, windowStart: sql`now()`, hits: 1 })
     .onConflictDoUpdate({
-      target: [rateLimitHits.key, rateLimitHits.windowStart],
-      set: { hits: sql`${rateLimitHits.hits} + 1` },
+      target: c.userId,
+      set: {
+        windowStart: sql`case when ${expired} then now() else ${c.windowStart} end`,
+        hits: sql`case when ${expired} then 1 else ${c.hits} + 1 end`,
+      },
     })
-    .returning({ hits: rateLimitHits.hits });
-  await db
-    .delete(rateLimitHits)
-    .where(and(eq(rateLimitHits.key, key), lt(rateLimitHits.windowStart, windowStart)));
+    .returning({ hits: c.hits });
   return row.hits <= limit;
 }
