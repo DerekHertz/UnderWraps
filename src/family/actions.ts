@@ -64,8 +64,8 @@ export async function resetInvite(formData: FormData) {
 export type LeaveState =
   | { status: "idle" }
   | { status: "blocked"; kids: BlockingKid[] }
-  /** The last adult: type the family's name. `mismatch` when what they typed didn't match. */
-  | { status: "confirm"; familyName: string; mismatch: boolean };
+  /** The last adult: type the family's name. `mismatch` when `typed` didn't match it. */
+  | { status: "confirm"; familyName: string; typed: string; mismatch: boolean };
 
 /**
  * Leave your family (the confirm sheet on /account). On success, the no-family home. Otherwise
@@ -90,7 +90,12 @@ export async function leaveFamilyAction(
     case "blocked":
       return { status: "blocked", kids: result.kids };
     case "confirm_family_delete":
-      return { status: "confirm", familyName: result.family.name, mismatch: typed !== null };
+      return {
+        status: "confirm",
+        familyName: result.family.name,
+        typed: typed ?? "",
+        mismatch: typed !== null,
+      };
   }
 }
 

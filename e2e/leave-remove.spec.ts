@@ -152,6 +152,7 @@ test("the last adult deletes the family only after typing its name", async ({
   await confirm.fill("Okafr");
   await sheet.getByRole("button", { name: "Leave and delete family" }).click();
   await expect(confirm).toHaveAccessibleDescription("That isn't the family's name.");
+  await expect(confirm).toHaveValue("Okafr");
   await shoot(cleo, testInfo, "leave-last-adult");
 
   await confirm.fill("okafor");

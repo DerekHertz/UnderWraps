@@ -334,12 +334,12 @@ describe("leaving a family", () => {
     });
     // No name yet: the sheet asks for it, and nothing is deleted.
     expect(await leave(familyId)).toEqual({
-      value: { status: "confirm", familyName: "Whitfield", mismatch: false },
+      value: { status: "confirm", familyName: "Whitfield", typed: "", mismatch: false },
     });
     // The wrong name is refused.
     for (const typed of ["Whitfeld", "Whitfield family", "Castillo"]) {
       expect(await leave(familyId, typed), typed).toEqual({
-        value: { status: "confirm", familyName: "Whitfield", mismatch: true },
+        value: { status: "confirm", familyName: "Whitfield", typed, mismatch: true },
       });
     }
     expect(await rowsIn(familyId)).toEqual(before);

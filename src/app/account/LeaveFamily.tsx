@@ -109,6 +109,7 @@ function LeaveSheet({
       {lastAdult ? (
         <ConfirmDelete
           familyName={state.status === "confirm" ? state.familyName : family.name}
+          typed={state.status === "confirm" ? state.typed : ""}
           mismatch={state.status === "confirm" && state.mismatch}
           titleId={titleId}
         />
@@ -135,10 +136,12 @@ function LeaveSheet({
 
 function ConfirmDelete({
   familyName,
+  typed,
   mismatch,
   titleId,
 }: {
   familyName: string;
+  typed: string;
   mismatch: boolean;
   titleId: string;
 }) {
@@ -160,6 +163,7 @@ function ConfirmDelete({
         <input
           id={`${id}-name`}
           name="confirmName"
+          defaultValue={typed}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
