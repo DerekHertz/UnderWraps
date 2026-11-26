@@ -134,4 +134,46 @@ describe("parseProductPage", () => {
     expect(title!.length).toBeLessThanOrEqual(120);
     expect(title!.endsWith("Deluxe")).toBe(true);
   });
+
+  it("reads markup the way a browser does: quoted '>', comments, and raw text", () => {
+    const html = `<head><!-- <meta property="og:title" content="commented out"> -->
+      <style>a::after { content: '<meta property="og:image" content="https://x.test/a.png">' }</style>
+      <meta property="og:title" content="Mug > Cup" /><meta name=twitter:image content=https://cdn.example.test/m.jpg>
+      <title>Ignored <b>title</title></head>`;
+    expect(parseProductPage(html, PAGE)).toEqual({
+      title: "Mug > Cup",
+      imageUrl: "https://cdn.example.test/m.jpg",
+    });
+    expect(parseProductPage("<title>Unclosed <meta", PAGE)).toEqual({ title: "Unclosed <meta" });
+  });
+
+  it("parses a hostile 1 MiB page in linear time", () => {
+    const MiB = 1024 * 1024;
+    const fill = (unit: string) => unit.repeat(Math.ceil(MiB / unit.length)).slice(0, MiB);
+    const siteName = fill("| ").slice(0, MiB / 2);
+    const pages = {
+      "<script": fill("<script"),
+      "<script>": fill("<script>"),
+      '<script type="application/ld+json">': fill('<script type="application/ld+json">'),
+      "<meta": fill("<meta"),
+      "<meta a=": fill("<meta a="),
+      "<style>": fill("<style>"),
+      "<title>": fill("<title>"),
+      "<!--": fill("<!--"),
+      "</": fill("</"),
+      "<a	": fill("<a	"),
+      "&#": fill("&#"),
+      "site name": `<title>${siteName}x</title><meta property="og:site_name" content="${siteName}">`,
+      "nested offers": `<script type="application/ld+json">{"@type":"Product","offers":${'{"offers":'.repeat(MiB / 12)}1${"}".repeat(MiB / 12)}}</script>`,
+    };
+    for (const [name, html] of Object.entries(pages)) {
+      const started = performance.now();
+      try {
+        parseProductPage(html, PAGE);
+      } catch {
+        // Only the time matters here; previewUrl turns a throw into an empty preview.
+      }
+      expect(performance.now() - started, name).toBeLessThan(500);
+    }
+  });
 });

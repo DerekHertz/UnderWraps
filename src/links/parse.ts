@@ -9,21 +9,22 @@ import { isPublicAddress } from "./address";
 
 // What a product page says about itself, for filling in a new wish. Each field comes from the first
 // source that has it: JSON-LD Product/Offer, then OpenGraph (and Twitter cards), then <title>.
-// Plain string scanning, no DOM: a page is untrusted input and only a few tags matter.
+// One forward pass over the markup, no DOM: a page is untrusted input and only a few tags matter.
+// Parsing runs after fetch-page's deadline, so every step here is linear in the page's size.
 
 export type LinkPreview = { title?: string; priceCents?: number; imageUrl?: string };
 
 type Found = { title?: string; price?: unknown; currency?: unknown; image?: unknown };
 
 export function parseProductPage(html: string, pageUrl: string): LinkPreview {
-  const product = jsonLdProduct(html);
-  const meta = metaTags(html);
+  const { jsonLd, meta, title: titleText } = scan(html);
+  const product = jsonLdProduct(jsonLd);
   const siteName = clean(meta.get("og:site_name"));
 
   const title =
     clean(product.title) ??
     clean(meta.get("og:title") ?? meta.get("twitter:title")) ??
-    withoutSiteName(clean(titleTag(html)), siteName);
+    withoutSiteName(clean(titleText), siteName);
 
   const ldPrice = usd(product.currency) ? toCents(product.price) : undefined;
   const ogCurrency = meta.get("product:price:currency") ?? meta.get("og:price:currency");
@@ -52,12 +53,10 @@ export function parseProductPage(html: string, pageUrl: string): LinkPreview {
 
 // ---------- JSON-LD ----------
 
-const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const PRODUCT_TYPES = new Set(["Product", "ProductGroup", "IndividualProduct", "ProductModel"]);
 
-function jsonLdProduct(html: string): Found {
-  for (const [, attrs, body] of html.matchAll(SCRIPT)) {
-    if (attributes(attrs).get("type")?.trim().toLowerCase() !== "application/ld+json") continue;
+function jsonLdProduct(scripts: string[]): Found {
+  for (const body of scripts) {
     let data: unknown;
     try {
       data = JSON.parse(body.replace(/^\s*(<!--|<!\[CDATA\[)|(-->|\]\]>)\s*$/g, ""));
@@ -94,7 +93,7 @@ function findProduct(value: unknown, depth: number): Node | null {
 
 function fromProduct(product: Node): Found {
   const variant = [product.hasVariant].flat().find(isNode);
-  const offer = firstOffer(product.offers) ?? (variant && firstOffer(variant.offers));
+  const offer = firstOffer(product.offers, 0) ?? (variant && firstOffer(variant.offers, 0));
   const spec = offer && [offer.priceSpecification].flat().find(isNode);
   return {
     title: typeof product.name === "string" ? product.name : undefined,
@@ -104,12 +103,11 @@ function fromProduct(product: Node): Found {
   };
 }
 
-function firstOffer(offers: unknown): Node | undefined {
+function firstOffer(offers: unknown, depth: number): Node | undefined {
   const offer = [offers].flat().find(isNode);
   // An AggregateOffer may list its offers.
-  if (offer && offer.price === undefined && offer.lowPrice === undefined && offer.offers) {
-    return firstOffer(offer.offers) ?? offer;
-  }
+  const listing = offer && offer.price === undefined && offer.lowPrice === undefined;
+  if (listing && offer.offers && depth < 6) return firstOffer(offer.offers, depth + 1) ?? offer;
   return offer;
 }
 
@@ -123,38 +121,124 @@ function firstImage(image: unknown): string | undefined {
   return undefined;
 }
 
-// ---------- <meta> and <title> ----------
+// ---------- The scanner ----------
 
-/** Script, style and comment bodies, which can hold tag-like text that isn't markup. */
-const NOT_MARKUP = /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi;
-const META = /<meta\b([^>]*)>/gi;
+type Page = {
+  /** Bodies of <script type="application/ld+json">, in page order. */
+  jsonLd: string[];
+  /** OpenGraph and similar meta tags by lowercased property/name; the first of each wins. */
+  meta: Map<string, string>;
+  /** The first <title>'s raw text. */
+  title?: string;
+};
 
-/** OpenGraph and similar meta tags by lowercased property/name; the first of each wins. */
-function metaTags(html: string): Map<string, string> {
-  const tags = new Map<string, string>();
-  for (const [, attrs] of html.replace(NOT_MARKUP, "").matchAll(META)) {
-    const a = attributes(attrs);
-    const key = (a.get("property") ?? a.get("name") ?? a.get("itemprop"))?.trim().toLowerCase();
-    const content = a.get("content");
-    if (key && content !== undefined && !tags.has(key)) tags.set(key, content);
+/** Elements whose contents are text, not markup, so tag-like text inside them is skipped. */
+const RAW_TEXT = new Set(["script", "style", "title", "textarea"]);
+
+/**
+ * A simplified HTML tokenizer: start tags with their attributes, end tags, comments and raw-text
+ * bodies. Every step moves `pos` forward and every search starts at `pos`, so the whole scan is
+ * linear in the page's length. Markup cut off by the end of the page (an unclosed tag, quote or
+ * comment) ends the scan, as it does in a browser.
+ */
+function scan(html: string): Page {
+  const page: Page = { jsonLd: [], meta: new Map() };
+  let pos = 0;
+  while (pos < html.length) {
+    const lt = html.indexOf("<", pos);
+    if (lt < 0) break;
+    if (html.startsWith("<!--", lt)) {
+      const close = html.indexOf("-->", lt + 4);
+      if (close < 0) break;
+      pos = close + 3;
+      continue;
+    }
+    const next = html[lt + 1];
+    if (!isLetter(next)) {
+      // An end tag, doctype or processing instruction has nothing to read before its ">".
+      if (next === "/" || next === "!" || next === "?") {
+        const close = html.indexOf(">", lt + 2);
+        if (close < 0) break;
+        pos = close + 1;
+      } else {
+        pos = lt + 1;
+      }
+      continue;
+    }
+    const tag = startTag(html, lt + 1);
+    if (!tag) break;
+    pos = tag.end;
+    if (tag.name === "meta") {
+      const a = tag.attributes;
+      const key = (a.get("property") ?? a.get("name") ?? a.get("itemprop"))?.trim().toLowerCase();
+      const content = a.get("content");
+      if (key && content !== undefined && !page.meta.has(key)) page.meta.set(key, content);
+    } else if (RAW_TEXT.has(tag.name)) {
+      const close = closingTag(html, tag.name, pos);
+      const body = html.slice(pos, close?.start);
+      if (tag.name === "title") page.title ??= body;
+      const type = tag.attributes.get("type")?.trim().toLowerCase();
+      if (tag.name === "script" && type === "application/ld+json") page.jsonLd.push(body);
+      if (!close) break;
+      pos = close.end;
+    }
   }
-  return tags;
+  return page;
 }
 
-function titleTag(html: string): string | undefined {
-  return /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html.replace(NOT_MARKUP, ""))?.[1];
+function isLetter(char: string | undefined): boolean {
+  return char !== undefined && /^[a-z]$/i.test(char);
 }
 
-const ATTRIBUTE = /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g;
+function isSpace(char: string | undefined): boolean {
+  return char !== undefined && /^[\t\n\f\r ]$/.test(char);
+}
 
-function attributes(text: string): Map<string, string> {
-  const found = new Map<string, string>();
-  for (const [, name, double, single, bare] of text.matchAll(ATTRIBUTE)) {
-    const key = name.toLowerCase();
+/**
+ * The start tag whose name begins at `pos`: its lowercased name, its attributes (raw values; the
+ * first of each name wins) and where it ends, just past its ">". Null when the page ends first.
+ */
+function startTag(html: string, pos: number) {
+  const nameStart = pos;
+  while (pos < html.length && !isSpace(html[pos]) && html[pos] !== "/" && html[pos] !== ">") pos++;
+  const name = html.slice(nameStart, pos).toLowerCase();
+  const attributes = new Map<string, string>();
+  for (;;) {
+    while (isSpace(html[pos]) || html[pos] === "/") pos++;
+    if (pos >= html.length) return null;
+    if (html[pos] === ">") return { name, attributes, end: pos + 1 };
+    // An attribute name is at least one character, even "=" or a quote.
+    const keyStart = pos++;
+    while (pos < html.length && !isSpace(html[pos]) && !"/>=".includes(html[pos])) pos++;
+    const key = html.slice(keyStart, pos).toLowerCase();
+    let value = "";
+    while (isSpace(html[pos])) pos++;
+    if (html[pos] === "=") {
+      pos++;
+      while (isSpace(html[pos])) pos++;
+      const quote = html[pos];
+      if (quote === '"' || quote === "'") {
+        const close = html.indexOf(quote, pos + 1);
+        if (close < 0) return null;
+        value = html.slice(pos + 1, close);
+        pos = close + 1;
+      } else {
+        const valueStart = pos;
+        while (pos < html.length && !isSpace(html[pos]) && html[pos] !== ">") pos++;
+        value = html.slice(valueStart, pos);
+      }
+    }
     // Raw: clean() decodes entities exactly once, whatever the source.
-    if (!found.has(key)) found.set(key, double ?? single ?? bare ?? "");
+    if (!attributes.has(key)) attributes.set(key, value);
   }
-  return found;
+}
+
+/** Where the next `</name>` (any case, optional whitespace before ">") at or after `pos` is. */
+function closingTag(html: string, name: string, pos: number) {
+  const pattern = new RegExp(`</${name}\\s*>`, "gi");
+  pattern.lastIndex = pos;
+  const match = pattern.exec(html);
+  return match ? { start: match.index, end: match.index + match[0].length } : null;
 }
 
 // ---------- Values ----------
@@ -199,13 +283,12 @@ function clean(value: unknown): string | undefined {
 
 /** "Trail mug | Example Shop" -> "Trail mug" when the page says it is "Example Shop". */
 function withoutSiteName(title: string | undefined, siteName: string | undefined) {
-  if (!title || !siteName) return title;
-  const suffix = new RegExp(`\\s*[|\\-–—:·]\\s*${escapeRegExp(siteName)}$`, "i");
-  return title.replace(suffix, "") || title;
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!title || !siteName || siteName.length >= title.length) return title;
+  const end = title.length - siteName.length;
+  if (title.slice(end).toLowerCase() !== siteName.toLowerCase()) return title;
+  // Both went through clean(), so there is at most one space either side of the separator.
+  const rest = title.slice(0, end).replace(/ ?[|\-–—:·] ?$/, "");
+  return rest.length < end && rest ? rest : title;
 }
 
 /** Fits the editor's title limit, cut at a word where one is near. */
