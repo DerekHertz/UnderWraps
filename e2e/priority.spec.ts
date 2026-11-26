@@ -42,6 +42,13 @@ async function newPerson(browser: Browser, testInfo: TestInfo) {
   return context.newPage();
 }
 
+async function shoot(page: Page, testInfo: TestInfo, name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  const file = `${name}-${testInfo.project.name}.png`;
+  const body = await page.screenshot({ path: testInfo.outputPath(file), animations: "disabled" });
+  await testInfo.attach(file, { body, contentType: "image/png" });
+}
+
 function sheet(page: Page) {
   return page.getByRole("dialog");
 }
@@ -99,6 +106,7 @@ test("a top wish persists and shows first, tagged, to another member", async ({
   await expect(myWishes(ann)).toHaveText([/^Top wish\s*Merino hiking socks/, /^Hario V60/]);
   await ann.getByRole("button", { name: `Edit ${WISHES[1].title}` }).click();
   await expect(sheet(ann).getByRole("checkbox", { name: "Top wish" })).toBeChecked();
+  await shoot(ann, testInfo, "top-wish-editor");
   await sheet(ann).getByRole("button", { name: "Cancel" }).click();
 
   // Ben joins and sees the socks first, tagged on the tile and in the detail.
@@ -109,8 +117,9 @@ test("a top wish persists and shows first, tagged, to another member", async ({
     await ben.goto(link);
     await signInHere(ben, `ben-${run}@example.test`, "Ben Okafor");
     await ben.getByRole("button", { name: "Join the family" }).click();
+    // Exact: the invite page's "You're invited to the Whitfield family" also contains it.
     await expect(
-      ben.getByRole("heading", { level: 1, name: "The Whitfield family" }),
+      ben.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
     ).toBeVisible();
 
     await openAnnsList(ben);
@@ -121,8 +130,16 @@ test("a top wish persists and shows first, tagged, to another member", async ({
     const detail = sheet(ben);
     await expect(detail.getByRole("heading", { name: WISHES[1].title })).toBeVisible();
     await expect(detail.getByText("Top wish")).toBeVisible();
-    await ben.screenshot({ path: testInfo.outputPath(`top-wish-${testInfo.project.name}.png`) });
+    await shoot(ben, testInfo, "top-wish-detail");
+    // Claimed, the tag carries both chips.
+    await detail.getByRole("button", { name: "I'll get this" }).click();
+    await expect(detail.getByText("Claimed by you")).toBeVisible();
     await detail.getByRole("button", { name: "Close" }).click();
+    await expect(detail).toBeHidden();
+    await expect(tiles(ben).first()).toHaveAccessibleName(
+      /^Top wish Claimed by you Merino hiking socks/,
+    );
+    await shoot(ben, testInfo, "top-wish-pile");
 
     // Ann clears it; Ben's next look has no tag and the original order.
     await ann.goto("/my-list");
@@ -133,7 +150,7 @@ test("a top wish persists and shows first, tagged, to another member", async ({
 
     await openAnnsList(ben);
     await expect(tiles(ben).first()).toHaveAccessibleName(/^Hario V60/);
-    await expect(tiles(ben).nth(1)).toHaveAccessibleName(/^Merino hiking socks/);
+    await expect(tiles(ben).nth(1)).toHaveAccessibleName(/^Claimed by you Merino hiking socks/);
     await expect(ben.getByText("Top wish")).toHaveCount(0);
   } finally {
     await ben.context().close();
