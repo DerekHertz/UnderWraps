@@ -103,13 +103,14 @@ describe("getListView", () => {
     expect(await getListView(db, outsider, randomUUID() as MemberId)).toBeNull();
   });
 
-  it("items are returned with title, url, priceCents, note", async () => {
+  it("items are returned with title, url, priceCents, note, imageUrl", async () => {
     const { ann, ben } = await whitfields();
     const id = await addItem(db, ben, {
       title: "Le Creuset 2 qt saucepan",
       url: "https://www.lecreuset.example.test/saucepan",
       priceCents: 210_00,
       note: "The small one!",
+      imageUrl: "https://cdn.lecreuset.example.test/saucepan.jpg",
     });
     await addItem(db, ben, { title: "Gel pens", priceCents: null, note: null });
 
@@ -122,9 +123,10 @@ describe("getListView", () => {
         url: "https://www.lecreuset.example.test/saucepan",
         priceCents: 210_00,
         note: "The small one!",
+        imageUrl: "https://cdn.lecreuset.example.test/saucepan.jpg",
         claim: null,
       },
-      expect.objectContaining({ title: "Gel pens", priceCents: null, note: null }),
+      expect.objectContaining({ title: "Gel pens", priceCents: null, note: null, imageUrl: null }),
     ]);
   });
 

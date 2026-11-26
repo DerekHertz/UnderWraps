@@ -6,6 +6,8 @@ A signed-in member keeps their own list at My list: each wish has a product link
 
 - `add-items` adds wishes with link and price.
 - `edit-price` edits a wish's price (exercised inside the owner-view step, as the server action).
+- `autofill-link` pastes a product link; the editor fills the empty name, price and picture from the page (#51).
+- `picture-on-list` saves that wish; its card shows the picture.
 
 ## How to get to it (user POV)
 
@@ -22,8 +24,13 @@ Preconditions:
 - **Add.** For each of three wishes: click the `add-wish` test id, fill `Product link` (`https://coffee.example/v60`), `What is it?` (`Hario V60 pour-over kit`), `Price` (`34`), choose `Add to my list`. The sheet closes and a row in the `My wishes` list shows the title, `$34`, and a link named by the host that goes to the full URL.
 - **Edit price.** Choose `Edit <title>`, set `Price` to `27`, choose `Save changes`. The row shows `$27`.
 - **Proof.** Screenshot `06-add-items`.
+- **Autofill.** The journey starts a pretend shop on 127.0.0.1 (`e2e/fixture-shop.ts`, `startFixtureShop()`). Click `add-wish`, write `http://shop.fixture.test:<port>/mug` to the clipboard and press `ControlOrMeta+V` in `Product link`. The status line reads `Filled in from the link. Check it over.`, and `What is it?`, `Price` and `Picture link` hold the mug's name, `18.50` and `.../mug.svg`; the picture box (`[data-product-image] img`) has a non-zero `naturalWidth`. Screenshot `08-autofill-link`.
+- **Save.** `Add to my list`; the mug's card shows `$18.50` and its picture. Screenshot `09-picture-on-list`.
 
 ## Gotchas
+
+- Link autofill only reaches `shop.fixture.test` in test mode (`src/links/test-fixture.ts`): the server maps that one name to 127.0.0.1, and the browser does too through the `--host-resolver-rules` flag in `verify/playwright.config.ts`. Every other private address stays refused, so pasting `http://127.0.0.1:...` fills nothing.
+- Autofill never overwrites a field that already has text; it fills only the empty ones.
 
 - Prices are typed in dollars and shown with cents only when needed (`$26.50`, `$34`).
 - Links must be http(s); a bare host gets `https://` added.

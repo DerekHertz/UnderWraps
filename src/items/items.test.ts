@@ -107,6 +107,7 @@ const SWEATER = {
   url: "patagonia.com/product/better-sweater",
   price: "$139",
   note: "Quarter-zip",
+  image: "patagonia.com/img/better-sweater.jpg",
 };
 
 async function myItems() {
@@ -130,11 +131,12 @@ describe("my list editor", () => {
       url: "https://patagonia.com/product/better-sweater",
       priceCents: 13900,
       note: "Quarter-zip",
+      imageUrl: "https://patagonia.com/img/better-sweater.jpg",
     });
 
     const edited = { itemId: added.id, title: "Better Sweater, navy", url: "https://rei.com/s" };
     expect(
-      await saveItem({ status: "idle" }, form({ ...edited, price: "24.99", note: "" })),
+      await saveItem({ status: "idle" }, form({ ...edited, price: "24.99", note: "", image: "" })),
     ).toEqual({ status: "saved" });
     expect(await myItems()).toEqual([
       {
@@ -143,6 +145,7 @@ describe("my list editor", () => {
         url: "https://rei.com/s",
         priceCents: 2499,
         note: null,
+        imageUrl: null,
       },
     ]);
 
@@ -206,12 +209,19 @@ describe("my list editor", () => {
 
   it("invalid input returns field errors and the typed values, and saves nothing", async () => {
     await founder("Ann");
-    const bad = { title: "Lamp", url: "javascript:alert(1)", price: "-5", note: "" };
+    const bad = {
+      title: "Lamp",
+      url: "javascript:alert(1)",
+      price: "-5",
+      note: "",
+      image: "javascript:alert(2)",
+    };
     expect(await saveItem({ status: "idle" }, form(bad))).toEqual({
       status: "invalid",
       errors: {
         url: "Paste a web link that starts with https://",
         price: "Price can't be negative.",
+        image: "Paste an image link that starts with https://",
       },
       values: bad,
     });

@@ -22,6 +22,13 @@
       "when": 1795579303499,
       "tag": "0002_items_seq",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795655988811,
+      "tag": "0003_link_preview",
+      "breakpoints": true
     }
   ]
 }

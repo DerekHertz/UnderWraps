@@ -46,16 +46,19 @@ The journey is `verify/journey.spec.ts`: one test per viewport project (`phone` 
 | 05  | `add-kid`                 | Ann adds Maya on `/kids`                                                    |
 | 06  | `add-items`               | Ann adds 3 wishes with link and price on `/my-list`                         |
 | 07  | `add-kid-items`           | Ann adds 2 wishes to Maya's list                                            |
-| 08  | `browse-member-list`      | Ben opens Ann's list from the family home                                   |
-| 09  | `unwrap-tile`             | Ben unties a gift tile                                                      |
-| 10  | `claim`                   | Ben claims it                                                               |
-| 11  | `owner-view-no-claims`    | Ann's pages show no claim, and her network responses carry none (see below) |
-| 12  | `unclaim`                 | Ben unclaims it                                                             |
-| 13  | `manager-sees-kid-claims` | Ben claims for Maya; Ann, her manager, sees "Ben Okafor is getting it"      |
+| 08  | `autofill-link`           | Ann pastes a fixture-shop link; name, price and picture fill in (#51)       |
+| 09  | `picture-on-list`         | Ann saves it; her card shows the picture                                    |
+| 10  | `browse-member-list`      | Ben opens Ann's list from the family home; the mug's tag shows its picture  |
+| 11  | `picture-in-detail`       | Ben unties the mug; the detail shows the picture                            |
+| 12  | `unwrap-tile`             | Ben unties a gift tile                                                      |
+| 13  | `claim`                   | Ben claims it                                                               |
+| 14  | `owner-view-no-claims`    | Ann's pages show no claim, and her network responses carry none (see below) |
+| 15  | `unclaim`                 | Ben unclaims it                                                             |
+| 16  | `manager-sees-kid-claims` | Ben claims for Maya; Ann, her manager, sees "Ben Okafor is getting it"      |
 
-A failing step blocks the rest (they print `SKIP`, blocked by the first failure), except steps 11 and 12, which never block: an owner-view or unclaim failure is reported alongside everything after it, so step 13 still runs (it claims a different wish on a different list).
+A failing step blocks the rest (they print `SKIP`, blocked by the first failure), except steps 14 and 15, which never block: an owner-view or unclaim failure is reported alongside everything after it, so step 16 still runs (it claims a different wish on a different list).
 
-Owner view (step 11) reuses the approach of `e2e/claim-redaction.spec.ts`: `e2e/responses.ts` `recordResponses()` records every HTML, RSC and server-action response Ann's browser receives while she does a full load, a client navigation and a server action (editing a price). It asserts the claimed wish was rendered in Ann's own `/my-list` responses of all three channels (`GET html`, `GET rsc`, `POST rsc`; the family home doesn't count), no response contains the claim id (read from the test-only `/test/my-claims` page on Ben's side: evidence, not a driving shortcut), none matches `/claim/i`, and her own `/my-list` responses never name Ben. The family home legitimately names Ben as a member, so the name check is limited to the list.
+Owner view (step 14) reuses the approach of `e2e/claim-redaction.spec.ts`: `e2e/responses.ts` `recordResponses()` records every HTML, RSC and server-action response Ann's browser receives while she does a full load, a client navigation and a server action (editing a price). It asserts the claimed wish was rendered in Ann's own `/my-list` responses of all three channels (`GET html`, `GET rsc`, `POST rsc`; the family home doesn't count), no response contains the claim id (read from the test-only `/test/my-claims` page on Ben's side: evidence, not a driving shortcut), none matches `/claim/i`, and her own `/my-list` responses never name Ben. The family home legitimately names Ben as a member, so the name check is limited to the list.
 
 Selectors are ARIA roles and accessible names (`getByRole("form", { name: "Test sign-in" })`, the `Family members` and `Maya's wishes` lists, the dialog buttons "I'll get this" and "Unclaim"), plus `button.gift` for tiles. Per-feature recipes, preconditions and traps are in [features/](features/README.md); keep them current when UI copy changes.
 

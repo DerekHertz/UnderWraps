@@ -27,6 +27,8 @@ export type ListItem = {
   /** Whole cents, or null when the wish has no price. */
   priceCents: number | null;
   note: string | null;
+  /** A linked picture of the product, or null. */
+  imageUrl: string | null;
 };
 
 /** Someone is getting this wish: whether it's the viewer, and who. Never the claimer's id. */
@@ -82,6 +84,7 @@ function wishesOf(db: Db, familyId: FamilyId, ownerId: MemberId): Promise<ListIt
       url: items.url,
       priceCents: items.priceCents,
       note: items.note,
+      imageUrl: items.imageUrl,
     })
     .from(items)
     .where(and(eq(items.ownerMemberId, ownerId), eq(items.familyId, familyId)))

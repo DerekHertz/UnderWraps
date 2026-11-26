@@ -7,6 +7,7 @@ import { cx } from "./cx";
 import { clothClass, clothFor, formatPrice, shortName, sizeForPrice } from "./gift";
 import { Icon } from "./icons";
 import { prefersReducedMotion, UNWRAP_MS } from "./motion";
+import { ProductImage } from "./ProductImage";
 import { closeGift, finishUntie, openGift, useOpenStage } from "./openGift";
 import { Sprig } from "./season/decor";
 import { Sheet } from "./Sheet";
@@ -21,6 +22,8 @@ export type GiftDisplay = {
   store?: string;
   note?: string;
   url?: string;
+  /** The product's picture, hot-linked. Shown on the tag and in the detail when it loads. */
+  imageUrl?: string;
 };
 
 export type WrappedTileProps = {
@@ -139,6 +142,7 @@ export function WrappedTile(props: WrappedTileProps) {
         <span className="tag">
           {claim && <ClaimTag claim={claim} />}
           {claim && " "}
+          <ProductImage src={item.imageUrl} className="t-photo" />
           <span className="t-title">{item.title}</span>
           {price && " "}
           {price && <span className="t-price">{price}</span>}
@@ -191,6 +195,10 @@ function GiftDetail({
         <Icon name="close" />
       </button>
       <div className="px-6 pt-3.5 pb-7 max-sm:pb-[calc(30px+env(safe-area-inset-bottom))]">
+        <ProductImage
+          src={item.imageUrl}
+          className="mb-3.5 aspect-[16/10] w-full rounded-md border-[1.5px] border-line"
+        />
         {item.store && <p className="text-aside text-ink-2">{item.store}</p>}
         <h2 id={titleId} className="mt-1 mb-2 font-display text-detail-title">
           {item.title}
