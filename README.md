@@ -50,6 +50,7 @@ This app replaces the chat history with one list per person:
 - A wishlist editor. Each wish has a title, a product link, an optional price and an optional note. Links must be http or https.
 - "I'll get this" and "Unclaim" on other people's wishes. Only the person who claimed a wish can unclaim it. Of any number of simultaneous claims, one wins.
 - Kid profiles. An adult adds a kid, edits the kid's list, claims on it like anyone else, and can remove the kid, which deletes their list and its claims.
+- Leave a family from Account, and, for the family's creator, remove another adult from their page. Either deletes that person's list and frees the gifts they claimed. The last adult leaving deletes the whole family after typing its name.
 - A design built for phones first. The e2e suite runs every spec at 390×844 and 1440×900.
 
 M1 limits: one family per signed-in user, one manager per kid. The Later list is in [#15](https://github.com/DerekHertz/gift-app/issues/15).
@@ -78,6 +79,7 @@ erDiagram
     users ||--o{ accounts : "has"
     users |o--o{ members : "an adult has one, a kid none"
     families ||--o{ members : "has"
+    families |o--o| members : "created by (an adult)"
     families ||--o{ invites : "one unrevoked at a time"
     members ||--o| lists : "owns at most one"
     members ||--o{ kid_managers : "is the kid"
@@ -178,7 +180,7 @@ A kid never signs in, so a kid's list is never viewed by its owner. The adults w
 
 - **Unit and integration tests (Vitest).** `pnpm test` runs `src/**/*.test.ts(x)`, `scripts/**/*.test.ts` and `next.config.test.ts` (`vitest.config.mts`). Database tests use a fresh in-memory PGlite database that applies the real migrations. Multi-session behavior that PGlite can't run, such as concurrent claims and the kid-manager trigger under two connections, lives in `*.postgres.test.ts` files. They run when `TEST_POSTGRES_URL` names a Postgres server where the role may create databases, and skip otherwise.
 - **End-to-end tests (Playwright).** `pnpm test:e2e` builds the app and runs it with `next start` on port 3100. A second `next dev` server on port 3101 has the test-only sign-in on, because that form can never exist in a production build. Two projects run every spec: `phone` (390×844, touch) and `laptop` (1440×900). Each run gets a fresh PGlite database in a temp folder.
-- **`pnpm verify`.** One command, 15 steps, a real Chromium at both sizes, on its own `next dev` and a disposable database. It signs in, creates a family, copies the invite, joins as a second user, adds a kid and wishes, unwraps a tile, claims and unclaims, checks the owner's view and network responses for claim data, checks that a kid's manager sees the claims, renames the second user on their account page and signs them out. It skips some flows the e2e suite covers, such as resetting the invite link, removing a wish, and renaming or removing a kid. It writes a screenshot per step per viewport to `verification-artifacts/<timestamp>/` and exits non-zero naming the failing step.
+- **`pnpm verify`.** One command, 21 steps, a real Chromium at both sizes, on its own `next dev` and a disposable database. It signs in, creates a family, copies the invite, joins as a second user, adds a kid and wishes, unwraps a tile, claims and unclaims, checks the owner's view and network responses for claim data, checks that a kid's manager sees the claims, blocks a kid's only manager from leaving, has a third user join and leave, rejoin and be removed by the family's creator, renames the second user on their account page and signs them out. It skips some flows the e2e suite covers, such as resetting the invite link, removing a wish, and renaming or removing a kid. It writes a screenshot per step per viewport to `verification-artifacts/<timestamp>/` and exits non-zero naming the failing step.
 - **CI.** GitHub Actions runs five jobs on every pull request and every push to `main`: Lint (ESLint and Prettier), Typecheck, Unit tests (against a `postgres:17` service, so the real-Postgres tests run), E2E (Playwright, Chromium) and Verify (non-required). The first four are required by project policy. Verify runs `pnpm verify` and uploads its screenshots as the `verification-artifacts` artifact; it reports pass or fail on every PR but doesn't block a merge.
 
 ## Local setup
@@ -298,6 +300,14 @@ Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setu
 - M1 allows one family per signed-in user. Create family and join take a per-user transaction lock, so double submits and racing tabs end in one membership with one list.
 - Each family has one working invite link (`/join/<token>`, 256 random bits). "Reset link" (`/settings`) revokes it and issues a new one under a lock on the family row; a join holds a share lock on its invite row, so it either finishes before a reset or sees the link revoked. Revoked, unknown and malformed tokens all show the same page, which names no family.
 - `src/family/family.postgres.test.ts` covers those races on a real Postgres server (`TEST_POSTGRES_URL`, as above).
+
+#### Leaving and removing ([#50](https://github.com/DerekHertz/gift-app/issues/50))
+
+- Any adult can leave (`/account`). Their `members` row goes in one `DELETE`, and the foreign-key cascades take their list, its wishes and every claim on them, the claims they made (so those wishes are open again), their manager links and the invite links they made. Left or removed people can rejoin with a current invite link, like anyone else.
+- The only manager of a kid can't leave, or be removed, until another adult manages that kid or the kid is removed; the sheet names the kids. The deferred `kid_has_manager` trigger backs this up.
+- The last adult leaving deletes the family and everything in it, only after typing the family's name (trimmed, any case).
+- Only the family's creator removes members, and never themselves (they leave instead), a kid (their manager removes them on `/kids`) or anyone outside the family: each of those is a 404. `families.created_by_member_id` is a member, not a user, behind a composite foreign key onto `(members.id, family_id, kind = 'adult')`: the creator is always an adult in that family, and with no `ON DELETE` action, deleting the creator's member row fails unless creatorship moved first. When the creator leaves while other adults remain, the longest-standing remaining adult (`created_at`, then `id`) becomes creator in the same transaction. Migration 0004 backfilled existing families by the same rule.
+- Every membership change takes its locks in one order, documented at the top of the lock helpers in `store.ts`: the affected user's row, then the family row (`FOR NO KEY UPDATE`), then the family's invite rows, then the departing member's row. The family lock queues departures, so two last adults leaving at once end with exactly one family deletion and never a family with no adult; the invite lock makes a leave wait for a join that already holds the link, so the leaver sees the new member. `src/family/leave.postgres.test.ts` runs each race in both orders on a real server, and checks for deadlocks and orphan rows.
 
 ### Account
 

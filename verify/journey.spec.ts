@@ -13,7 +13,9 @@ import { recorder } from "./steps";
 // Every M1 flow, driven like a real user: Ann creates the Whitfield family, copies the invite, Ben
 // joins, Ann adds a kid and wishes, Ben browses, unwraps, claims and unclaims, Ann (the list's
 // owner) must never receive a claim, Ann (Maya's manager) sees Ben's claim on Maya's list, and
-// Ben renames himself on his account page and signs out from there.
+// Ben renames himself on his account page and signs out from there. Leaving and removing (#50):
+// Ann can't leave while she is Maya's only manager; Cleo joins and leaves, rejoins, and Ann (the
+// family's creator) removes her.
 // Link autofill (#51) fills a wish from a pretend shop on 127.0.0.1 (e2e/fixture-shop.ts).
 // Fake @example.test users only, through the test-only sign-in of a local `next dev`.
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -129,6 +131,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
   const run = `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const ben = await newPerson(browser, testInfo);
+  const cleo = await newPerson(browser, testInfo);
   const shop = await startFixtureShop();
   let invite = "";
   let claimId = "";
@@ -357,6 +360,72 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
       },
     );
 
+    await step("leave-blocked", "Ann, Maya's only manager, can't leave yet", ann, async () => {
+      await ann.goto("/account");
+      await ann.getByRole("button", { name: "Leave family" }).click();
+      const sheet = ann.getByRole("dialog");
+      await expect(sheet.getByRole("heading", { name: "You can't leave yet" })).toBeVisible();
+      await expect(
+        sheet.getByRole("list", { name: "Kids only you manage" }).getByRole("listitem"),
+      ).toHaveText(["Maya"]);
+      await expect(sheet.getByRole("button", { name: /Leave/ })).toHaveCount(0);
+    });
+
+    await step(
+      "leave-family",
+      "Cleo joins, then leaves from Account and lands on the no-family home",
+      cleo,
+      async () => {
+        await cleo.goto(invite);
+        await signInHere(cleo, `cleo-${run}@example.test`, "Cleo Park");
+        await cleo.getByRole("button", { name: "Join the family" }).click();
+        await expect(members(cleo).filter({ hasText: "Cleo Park" })).toHaveCount(1);
+        await cleo.goto("/account");
+        await cleo.getByRole("button", { name: "Leave family" }).click();
+        const sheet = cleo.getByRole("dialog");
+        await expect(
+          sheet.getByRole("heading", { name: "Leave the Whitfield family?" }),
+        ).toBeVisible();
+        await sheet.getByRole("button", { name: "Leave family" }).click();
+        await expect(
+          cleo.getByRole("heading", { level: 1, name: "Start your family" }),
+        ).toBeVisible();
+        await ann.goto("/");
+        await expect(members(ann).filter({ hasText: "Cleo Park" })).toHaveCount(0);
+      },
+      { blocking: false },
+    );
+
+    await step(
+      "remove-member",
+      "Cleo rejoins; Ann, the family's creator, removes her from her page",
+      ann,
+      async () => {
+        await cleo.goto(invite);
+        await cleo.getByRole("button", { name: "Join the family" }).click();
+        await expect(members(cleo).filter({ hasText: "Cleo Park" })).toHaveCount(1);
+        // Ben isn't the creator, so his view of Cleo has no Remove.
+        await openList(ben, "Cleo Park");
+        await expect(ben.getByRole("button", { name: "Remove from family" })).toHaveCount(0);
+        await openList(ann, "Cleo Park");
+        await ann.getByRole("button", { name: "Remove from family" }).click();
+        const sheet = ann.getByRole("dialog");
+        await expect(
+          sheet.getByRole("heading", { name: "Remove Cleo Park from the family?" }),
+        ).toBeVisible();
+        await sheet.getByRole("button", { name: "Remove", exact: true }).click();
+        await expect(
+          ann.getByRole("heading", { level: 1, name: "The Whitfield family" }),
+        ).toBeVisible();
+        await expect(members(ann).filter({ hasText: "Cleo Park" })).toHaveCount(0);
+        await cleo.goto("/");
+        await expect(
+          cleo.getByRole("heading", { level: 1, name: "Start your family" }),
+        ).toBeVisible();
+      },
+      { blocking: false },
+    );
+
     await step(
       "account",
       "Ben opens Account from the header and renames himself",
@@ -394,6 +463,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
     });
   } finally {
     await ben.context().close();
+    await cleo.context().close();
     await shop.close();
     finish();
   }
