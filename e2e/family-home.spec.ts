@@ -230,8 +230,13 @@ test("no horizontal scroll at 390px", async ({ page, browser }, testInfo) => {
   await page.goto("/");
   await expect(memberCards(page)).toHaveCount(3);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-  // Wordmark, Family, My list, Account and Sign out all fit on one line.
+  // Wordmark, Family, My list, Account and Sign out all fit on one line. Text widths differ a little
+  // between platforms, so the bar must fit with room to spare: 375px is the narrowest common phone.
   expect(await headerItemHeights(page)).toEqual([44, 44, 44, 44, 44]);
+  await page.setViewportSize({ width: 375, height: 844 });
+  expect(await headerItemHeights(page)).toEqual([44, 44, 44, 44, 44]);
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 390, height: 844 });
 
   await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
   await expect(page.getByRole("list", { name: "Ben Okafor's wishes" })).toBeVisible();
