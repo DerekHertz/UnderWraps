@@ -5,7 +5,15 @@ import { getCurrentMember, getCurrentUser, memberOfUser } from "@/auth/current";
 import { SIGN_IN_PATH } from "@/auth/paths";
 import { getDb } from "@/db";
 import type { MemberId } from "@/db/ids";
-import { familyById, familyOfUser, isFamilyMember, type FamilySummary } from "@/family/store";
+import {
+  familyById,
+  familyOfUser,
+  isFamilyCreator,
+  isFamilyMember,
+  kidsOnlyManagedBy,
+  type BlockingKid,
+  type FamilySummary,
+} from "@/family/store";
 import {
   getFamilyHomeView,
   getListView,
@@ -65,9 +73,12 @@ export async function memberPage(rawMemberId: string): Promise<MemberPage> {
  * `/members/[memberId]`: that member's list, where memberPage() says the session may see it. It is
  * never the viewer's own (that goes to /my-list), so it always carries each wish's claim.
  */
-export async function getMemberList(
-  rawMemberId: string,
-): Promise<{ viewerId: MemberId; list: ViewerListView }> {
+export async function getMemberList(rawMemberId: string): Promise<{
+  viewerId: MemberId;
+  list: ViewerListView;
+  /** Only for the family's creator looking at another adult: kids that would block removing them. */
+  removal: { blockedBy: BlockingKid[] } | null;
+}> {
   const page = await memberPage(rawMemberId);
   if (page.to === "sign-in") redirect(SIGN_IN_PATH);
   if (page.to === "my-list") redirect(MY_LIST_PATH);
@@ -75,5 +86,10 @@ export async function getMemberList(
   const view = await getListView(await getDb(), page.viewer, page.memberId);
   if (!view) notFound();
   if (view.viewerIs === "owner") redirect(MY_LIST_PATH);
-  return { viewerId: page.viewer.id, list: view };
+  const db = await getDb();
+  const removable =
+    view.owner.kind === "adult" &&
+    (await isFamilyCreator(db, page.viewer.familyId, page.viewer.id));
+  const removal = removable ? { blockedBy: await kidsOnlyManagedBy(db, view.owner.id) } : null;
+  return { viewerId: page.viewer.id, list: view, removal };
 }

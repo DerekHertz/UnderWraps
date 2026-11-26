@@ -1,4 +1,5 @@
 // Test-only builders. All data is fake (example.test emails, invented names).
+import { eq } from "drizzle-orm";
 import type { Db } from "./client";
 import type { FamilyId, ItemId, ListId, MemberId } from "./ids";
 import { claims, families, items, kidManagers, lists, members, users } from "./schema";
@@ -111,3 +112,16 @@ export const PG = {
   foreignKeyViolation: "23503",
   checkViolation: "23514",
 } as const;
+
+/**
+ * The claim rows in a family or on one item, for tests that check what a delete took with it.
+ * Tests outside src/db and src/claims can't import the claims table (the #9 import ban).
+ */
+export function claimRows(db: Db, where: { familyId: FamilyId } | { itemId: ItemId }) {
+  return db
+    .select({ itemId: claims.itemId, claimerMemberId: claims.claimerMemberId })
+    .from(claims)
+    .where(
+      "familyId" in where ? eq(claims.familyId, where.familyId) : eq(claims.itemId, where.itemId),
+    );
+}

@@ -3,12 +3,12 @@
 // README). Each run migrates a throwaway database and drops it afterwards.
 import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import type { Client, Pool } from "pg";
+import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
 import { newInviteToken, type FamilyId } from "@/db/ids";
 import { invites, lists, members, users } from "@/db/schema";
-import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
+import { createTestDatabase, pauseAfter, waitFor, type TestDatabase } from "@/db/test-postgres";
 import {
   activeInviteToken,
   createFamilyWithOwner,
@@ -20,14 +20,6 @@ import {
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
   throw new Error("TEST_POSTGRES_URL must be set in CI so these tests don't silently skip");
-}
-
-async function waitFor(condition: () => Promise<boolean>, timeoutMs = 5000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await condition())) {
-    if (Date.now() > deadline) throw new Error("timed out waiting for condition");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
 }
 
 describe.skipIf(!serverUrl)("family membership on a real Postgres server", () => {
@@ -243,27 +235,3 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
     expect(await activeTokens(family.id)).toEqual([(reset as { value: string }).value]);
   });
 });
-
-/**
- * Holds the client's next query matching `pattern` after it returns, until `release()`; the
- * transaction keeps whatever locks that query took while it waits.
- */
-function pauseAfter(client: Client, pattern: RegExp) {
-  let reached!: () => void;
-  let release!: () => void;
-  const reachedP = new Promise<void>((resolve) => (reached = resolve));
-  const released = new Promise<void>((resolve) => (release = resolve));
-  const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
-  let armed = true;
-  (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
-    const result = await query(...args);
-    const text = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string }).text;
-    if (armed && text && pattern.test(text)) {
-      armed = false;
-      reached();
-      await released;
-    }
-    return result;
-  };
-  return { reached: reachedP, release };
-}

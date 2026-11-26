@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
+import { isForeignKeyViolation } from "@/db/errors";
 import { requireEditor } from "@/items/editor";
 import { kidNameInput, memberIdInput } from "./input";
 import { KIDS_PATH } from "./paths";
@@ -41,7 +42,11 @@ export async function addKidAction(
   const manager = await requireEditor(KIDS_PATH);
   const parsed = nameFrom(formData);
   if (!parsed.ok) return parsed.state;
-  await addKid(await getDb(), manager, parsed.name);
+  // The manager left or was removed (#50) after requireEditor found them.
+  await addKid(await getDb(), manager, parsed.name).catch((error: unknown) => {
+    if (isForeignKeyViolation(error)) notFound();
+    throw error;
+  });
   refresh();
   return { status: "saved" };
 }

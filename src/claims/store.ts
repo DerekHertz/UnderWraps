@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { ItemId } from "@/db/ids";
+import { isForeignKeyViolation } from "@/db/errors";
 import { claims, items } from "@/db/schema";
 
 // Claiming and unclaiming on any database handle (the app's, or a test's). The actor comes from the
@@ -75,10 +76,4 @@ export async function unclaimItem(
     .where(and(eq(claims.itemId, itemId), eq(claims.claimerMemberId, actor.id)))
     .returning({ id: claims.id });
   return deleted.length === 1 ? { ok: true } : { ok: false, reason: "not_claimer" };
-}
-
-/** Postgres 23503, as any of our drivers report it (drizzle wraps the driver's error in `cause`). */
-function isForeignKeyViolation(error: unknown): boolean {
-  const pg = error instanceof Error && error.cause ? error.cause : error;
-  return (pg as { code?: unknown } | null)?.code === "23503";
 }

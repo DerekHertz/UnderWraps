@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
+import { isForeignKeyViolation } from "@/db/errors";
 import type { ItemId, MemberId } from "@/db/ids";
 import { memberIdInput } from "@/kids/input";
 import { requireEditor, requireListOfItem, requireListOfMember } from "./editor";
@@ -48,7 +49,11 @@ export async function saveItem(
   if (itemId) {
     if (!(await updateItem(db, list, itemId, input.data))) notFound();
   } else {
-    await addItem(db, list, input.data);
+    // The list went away after canEditList said yes: its owner left or was removed (#50).
+    await addItem(db, list, input.data).catch((error: unknown) => {
+      if (isForeignKeyViolation(error)) notFound();
+      throw error;
+    });
   }
   refresh();
   return { status: "saved" };

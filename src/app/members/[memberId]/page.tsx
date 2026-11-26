@@ -15,6 +15,7 @@ import { WrappedTile, type GiftDisplay } from "@/ui/WrappedTile";
 import { mainNav } from "../../nav";
 import { SignedInHeader } from "../../SignedInHeader";
 import { ClaimControl } from "./ClaimControl";
+import { RemoveMember } from "./RemoveMember";
 
 export const metadata: Metadata = { title: `Family list · ${APP_NAME}` };
 
@@ -45,7 +46,7 @@ export default function MemberListPage({ params }: PageProps<"/members/[memberId
 }
 
 async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "params">) {
-  const { viewerId, list } = await getMemberList((await params).memberId);
+  const { viewerId, list, removal } = await getMemberList((await params).memberId);
   const { owner, items } = list;
   const kid = owner.kind === "kid";
   return (
@@ -63,6 +64,14 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
             {kid && <span>{managedBy(owner.managers, viewerId)} ·</span>}
             <span>{wishCount(items.length)}</span>
           </p>
+          {removal && (
+            <div className="mt-2">
+              <RemoveMember
+                member={{ id: owner.id, displayName: owner.displayName, itemCount: items.length }}
+                blockedBy={removal.blockedBy}
+              />
+            </div>
+          )}
         </div>
       </section>
       {items.length === 0 ? (

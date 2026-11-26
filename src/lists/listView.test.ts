@@ -207,6 +207,8 @@ describe("list pages for the signed-in member", () => {
         list: expect.objectContaining({
           items: [expect.objectContaining({ title: "Merino socks" })],
         }),
+        // These fixtures record no creator, so nobody here may remove anyone (see leave.test.ts).
+        removal: null,
       },
     });
   });
@@ -235,6 +237,7 @@ describe("list pages for the signed-in member", () => {
       value: {
         viewerId: ann.id,
         list: expect.objectContaining({ owner: expect.objectContaining({ id: ben.id }) }),
+        removal: null,
       },
     });
   });

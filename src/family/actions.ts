@@ -3,9 +3,20 @@
 import { notFound, redirect } from "next/navigation";
 import { getCurrentMember, getCurrentUser } from "@/auth/current";
 import { signInRedirectPath } from "@/auth/paths";
+import { ACCOUNT_PATH } from "@/account/paths";
 import { getDb } from "@/db";
-import { familyIdInput, familyNameInput, inviteTokenInput } from "./input";
-import { createFamilyWithOwner, joinByInvite, rotateInvite } from "./store";
+import { requireEditor } from "@/items/editor";
+import { memberIdInput } from "@/kids/input";
+import { memberPath } from "@/lists/paths";
+import { confirmNameInput, familyIdInput, familyNameInput, inviteTokenInput } from "./input";
+import {
+  createFamilyWithOwner,
+  joinByInvite,
+  leaveFamily,
+  removeMember,
+  rotateInvite,
+  type BlockingKid,
+} from "./store";
 
 // Family server actions. Each is a public POST endpoint: it reads the user from the session,
 // parses its form fields with zod, and checks membership before touching a family.
@@ -48,4 +59,56 @@ export async function resetInvite(formData: FormData) {
   if (!me) notFound();
   await rotateInvite(await getDb(), familyId.data, me.id);
   redirect("/settings");
+}
+
+export type LeaveState =
+  | { status: "idle" }
+  | { status: "blocked"; kids: BlockingKid[] }
+  /** The last adult: type the family's name. `mismatch` when what they typed didn't match. */
+  | { status: "confirm"; familyName: string; mismatch: boolean };
+
+/**
+ * Leave your family (the confirm sheet on /account). On success, the no-family home. Otherwise
+ * what the sheet should show instead: the kids blocking you, or the family-name confirmation.
+ */
+export async function leaveFamilyAction(
+  _previous: LeaveState,
+  formData: FormData,
+): Promise<LeaveState> {
+  const user = await getCurrentUser();
+  if (!user) redirect(signInRedirectPath(ACCOUNT_PATH, ""));
+  const familyId = familyIdInput.safeParse(formData.get("familyId"));
+  if (!familyId.success) notFound();
+  const typed = confirmNameInput.parse(formData.get("confirmName"));
+  const result = await leaveFamily(await getDb(), user.id, familyId.data, typed);
+  switch (result.status) {
+    case "left":
+    case "family_deleted":
+      redirect("/");
+    case "not_member":
+      notFound();
+    case "blocked":
+      return { status: "blocked", kids: result.kids };
+    case "confirm_family_delete":
+      return { status: "confirm", familyName: result.family.name, mismatch: typed !== null };
+  }
+}
+
+export type RemoveMemberState = { status: "idle" } | { status: "blocked"; kids: BlockingKid[] };
+
+/**
+ * Remove an adult from the family (the confirm sheet on their page). The family's creator only;
+ * anyone else, and any id that isn't another adult in the family, is a 404.
+ */
+export async function removeMemberAction(
+  _previous: RemoveMemberState,
+  formData: FormData,
+): Promise<RemoveMemberState> {
+  const memberId = memberIdInput.safeParse(formData.get("memberId"));
+  const actor = await requireEditor(memberId.success ? memberPath(memberId.data) : "/");
+  if (!memberId.success) notFound();
+  const result = await removeMember(await getDb(), actor, memberId.data);
+  if (result.status === "not_found") notFound();
+  if (result.status === "blocked") return { status: "blocked", kids: result.kids };
+  redirect("/");
 }
