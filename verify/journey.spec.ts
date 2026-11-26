@@ -242,11 +242,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
       await expect(ben.locator("button.gift")).toHaveCount(ANN_WISHES.length + 1);
       for (const wish of ANN_WISHES) await expect(tile(ben, wish.title)).toBeVisible();
       // Ann's top wish comes first, tagged; the rest (the mug last) keep the order she added them in.
-      const order = [
-        ...ANN_WISHES.filter((w) => w.top),
-        ...ANN_WISHES.filter((w) => !w.top),
-        MUG,
-      ];
+      const order = [...ANN_WISHES.filter((w) => w.top), ...ANN_WISHES.filter((w) => !w.top), MUG];
       await expect(ben.locator("button.gift .t-title")).toHaveText(order.map((w) => w.title));
       for (const wish of ANN_WISHES) {
         await expect(tile(ben, wish.title).getByText("Top wish")).toHaveCount(wish.top ? 1 : 0);
