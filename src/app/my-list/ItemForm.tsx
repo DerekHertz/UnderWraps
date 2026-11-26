@@ -92,6 +92,7 @@ export function ItemForm({
     event.currentTarget.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
   }
 
+  const link = useRef<HTMLInputElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const price = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -102,7 +103,8 @@ export function ItemForm({
 
   /**
    * Fills the name, price and picture from the page at `raw`, but only fields that are still empty
-   * when the answer comes back: anything the user typed, before or during the lookup, stays.
+   * when the answer comes back: anything the user typed, before or during the lookup, stays. An
+   * answer for a link the user has since changed is dropped; the new link gets its own lookup.
    */
   async function autofill(raw: string) {
     const url = normalizeProductUrl(raw);
@@ -116,6 +118,11 @@ export function ItemForm({
       () => ({}) as Awaited<ReturnType<typeof previewLink>>,
     );
     if (mine !== latest.current) return;
+    if (normalizeProductUrl(link.current?.value ?? "") !== url) {
+      lookedUp.current = null;
+      setLookup("idle");
+      return;
+    }
     const filled: ItemField[] = [];
     if (preview.title && empty(title.current)) {
       title.current!.value = preview.title;
@@ -179,6 +186,7 @@ export function ItemForm({
             <Icon name="link" />
             <input
               {...field("url")}
+              ref={link}
               type="url"
               inputMode="url"
               autoComplete="off"
@@ -266,6 +274,7 @@ export function ItemForm({
               className={INPUT}
             />
           </div>
+          <p className="text-label text-ink-2">The picture loads from the store&apos;s site.</p>
         </Field>
         <Field
           label={

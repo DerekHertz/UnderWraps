@@ -67,6 +67,33 @@ describe("link autofill", () => {
     expect(form.image.value).toBe(MUG.imageUrl);
   });
 
+  it("drops a lookup's answer when the link changed while it was pending", async () => {
+    const KITE = "https://shop.example.test/kite";
+    let answerMug!: (preview: LinkPreview) => void;
+    previewLink.mockImplementation((url) =>
+      url === LINK
+        ? new Promise((resolve) => (answerMug = resolve))
+        : Promise.resolve({ title: "Delta kite", priceCents: 4000 }),
+    );
+    const form = renderForm();
+    const user = userEvent.setup();
+    await paste(form.link, LINK);
+    expect(form.status().textContent).toBe("Looking up that link…");
+    await user.clear(form.link);
+    await user.type(form.link, KITE);
+    await act(async () => answerMug(MUG));
+    expect([form.title.value, form.price.value, form.image.value]).toEqual(["", "", ""]);
+
+    await user.tab();
+    await vi.waitFor(() => expect(form.status().textContent).toMatch(/Filled in from the link/));
+    expect(previewLink).toHaveBeenLastCalledWith(KITE);
+    expect([form.title.value, form.price.value, form.image.value]).toEqual([
+      "Delta kite",
+      "40",
+      "",
+    ]);
+  });
+
   it("says so when the link has nothing to give, and leaves the fields alone", async () => {
     previewLink.mockResolvedValue({});
     const form = renderForm();
