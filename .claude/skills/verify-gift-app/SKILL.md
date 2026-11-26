@@ -55,8 +55,10 @@ The journey is `verify/journey.spec.ts`: one test per viewport project (`phone` 
 | 14  | `owner-view-no-claims`    | Ann's pages show no claim, and her network responses carry none (see below) |
 | 15  | `unclaim`                 | Ben unclaims it                                                             |
 | 16  | `manager-sees-kid-claims` | Ben claims for Maya; Ann, her manager, sees "Ben Okafor is getting it"      |
+| 17  | `account`                 | Ben opens Account from the header, renames himself; both homes show it      |
+| 18  | `sign-out`                | Ben signs out from Account; `/` sends him back to sign-in                   |
 
-A failing step blocks the rest (they print `SKIP`, blocked by the first failure), except steps 14 and 15, which never block: an owner-view or unclaim failure is reported alongside everything after it, so step 16 still runs (it claims a different wish on a different list).
+A failing step blocks the rest (they print `SKIP`, blocked by the first failure), except steps 14 and 15, which never block: an owner-view or unclaim failure is reported alongside everything after it, so steps 16 to 18 still run (16 claims a different wish on a different list).
 
 Owner view (step 14) reuses the approach of `e2e/claim-redaction.spec.ts`: `e2e/responses.ts` `recordResponses()` records every HTML, RSC and server-action response Ann's browser receives while she does a full load, a client navigation and a server action (editing a price). It asserts the claimed wish was rendered in Ann's own `/my-list` responses of all three channels (`GET html`, `GET rsc`, `POST rsc`; the family home doesn't count), no response contains the claim id (read from the test-only `/test/my-claims` page on Ben's side: evidence, not a driving shortcut), none matches `/claim/i`, and her own `/my-list` responses never name Ben. The family home legitimately names Ben as a member, so the name check is limited to the list.
 
@@ -77,7 +79,7 @@ After you touch redaction, break it on purpose once and confirm `pnpm verify` ex
 
 1. Copy `src/db/claims.ts` and `src/claims/redaction.ts` to a temp folder outside the repo (`cp` or `Copy-Item`). Do not edit either file again until step 4.
 2. In `src/db/claims.ts` drop `, ne(claims.ownerMemberId, viewer)` from the `where` of `claimsVisibleTo`. In `src/claims/redaction.ts` change the call to `if (list.owner.id === viewer.id) return ownerView(list, viewer);` and the function to `function ownerView(list: UnredactedList, viewer: Viewer): OwnerListView { return { viewerIs: "owner", owner: list.owner, items: viewerView(list, viewer).items }; }`.
-3. `pnpm verify` must exit non-zero with only `FAIL 11 owner-view-no-claims` (`GET html .../my-list names the claimer`, `24/26`).
+3. `pnpm verify` must exit non-zero with only `FAIL 14 owner-view-no-claims` (`GET html .../my-list names the claimer`, `34/36`).
 4. Copy the two saved files back over the originals. That reverses exactly your two temporary edits and keeps every other change in the tree, including any unfinished redaction work in those same files; `git checkout` or `git restore` on `src` would throw it away.
 
 ## Cleanup

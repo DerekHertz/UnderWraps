@@ -93,12 +93,12 @@ describe("itemInput", () => {
 
   it("title required, note max length", () => {
     expect(errorsFor({ title: "  " })).toEqual({ title: "Say what it is." });
-    expect(errorsFor({ title: "x".repeat(121) }).title).toBe("Keep it under 120 characters.");
+    expect(errorsFor({ title: "x".repeat(121) }).title).toBe("Use 120 characters or fewer.");
     expect(parse({ title: `  ${"x".repeat(120)}  ` }).data?.title).toHaveLength(120);
 
     expect(parse({ note: "x".repeat(NOTE_MAX) }).success).toBe(true);
     expect(errorsFor({ note: "x".repeat(NOTE_MAX + 1) })).toEqual({
-      note: "Keep the note under 500 characters.",
+      note: "Use 500 characters or fewer.",
     });
     expect(parse({ note: "  " }).data?.note).toBeNull();
     expect(parse({ note: " Agave, not black. " }).data?.note).toBe("Agave, not black.");

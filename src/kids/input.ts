@@ -11,7 +11,7 @@ export const kidNameInput = z
   .string({ error: "Give them a name." })
   .trim()
   .min(1, "Give them a name.")
-  .max(KID_NAME_MAX, `Keep the name under ${KID_NAME_MAX} characters.`);
+  .max(KID_NAME_MAX, `Use ${KID_NAME_MAX} characters or fewer.`);
 
 /**
  * A member id from a form field or URL, in the lowercase spelling Postgres stores and returns, so
