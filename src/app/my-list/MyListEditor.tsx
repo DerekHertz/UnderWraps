@@ -11,6 +11,7 @@ import { cx } from "@/ui/cx";
 import { EmptyState } from "@/ui/EmptyState";
 import { clothFor, formatPrice } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
+import { ProductImage } from "@/ui/ProductImage";
 import { Sheet } from "@/ui/Sheet";
 import { PriorityTag } from "@/ui/Tag";
 import { ItemForm } from "./ItemForm";
@@ -153,8 +154,12 @@ function WishCard({
 }) {
   return (
     <Card cloth={clothFor(item.id)} className="h-full">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto]">
-        <div className="pt-3.5 pr-2 pb-1 pl-4">
+      <div className="flex gap-3 pt-3.5 pr-4 pb-1 pl-4">
+        <ProductImage
+          src={item.imageUrl}
+          className="size-16 flex-none rounded-md border-[1.5px] border-line"
+        />
+        <div className="min-w-0 flex-1">
           {item.priority && <PriorityTag className="mb-1.5" />}
           <h2 className="text-lead leading-[1.3] font-bold break-words">{item.title}</h2>
           <a
@@ -170,9 +175,7 @@ function WishCard({
           )}
         </div>
         {item.priceCents !== null && (
-          <p className="pt-3.5 pr-4 pl-2 font-display text-section">
-            {formatPrice(item.priceCents)}
-          </p>
+          <p className="font-display text-section">{formatPrice(item.priceCents)}</p>
         )}
       </div>
       <div className="flex gap-1 px-2 pb-1.5">

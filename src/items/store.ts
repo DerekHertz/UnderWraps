@@ -17,6 +17,7 @@ export type EditorItem = {
   url: string;
   priceCents: number | null;
   note: string | null;
+  imageUrl: string | null;
   /** A top wish: shown first, with a tag the family sees. */
   priority: boolean;
 };
@@ -27,6 +28,7 @@ const editorColumns = {
   url: items.url,
   priceCents: items.priceCents,
   note: items.note,
+  imageUrl: items.imageUrl,
   priority: items.priority,
 };
 
@@ -78,6 +80,7 @@ export async function addItem(db: Db, list: EditableList, input: ItemInput): Pro
       url: input.url,
       priceCents: input.priceCents,
       note: input.note,
+      imageUrl: input.imageUrl,
       priority: input.priority,
     })
     .returning(editorColumns);
@@ -98,6 +101,7 @@ export async function updateItem(
       url: input.url,
       priceCents: input.priceCents,
       note: input.note,
+      imageUrl: input.imageUrl,
       priority: input.priority,
     })
     .where(and(eq(items.id, itemId), eq(items.listId, list.id)))

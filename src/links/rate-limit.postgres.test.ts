@@ -1,0 +1,84 @@
+// The link preview's rate limit under real concurrency: PGlite has one connection, so only a real
+// Postgres server can race many hits at once. Set TEST_POSTGRES_URL (see README); CI always does.
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { linkPreviewCounters, users } from "@/db/schema";
+import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
+import { takeHit } from "./rate-limit";
+
+const serverUrl = process.env.TEST_POSTGRES_URL;
+if (!serverUrl && process.env.GITHUB_ACTIONS) {
+  throw new Error("TEST_POSTGRES_URL must be set in CI so these tests don't silently skip");
+}
+
+describe.skipIf(!serverUrl)("takeHit on a real Postgres server", () => {
+  let testDb: TestDatabase;
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase(serverUrl!, { poolMax: 10 });
+  });
+
+  afterAll(async () => {
+    await testDb?.drop();
+  });
+
+  async function newUser() {
+    const [user] = await testDb.db
+      .insert(users)
+      .values({ email: `${crypto.randomUUID()}@example.test` })
+      .returning();
+    return user.id;
+  }
+
+  const counters = (userId: string) =>
+    testDb.db.select().from(linkPreviewCounters).where(eq(linkPreviewCounters.userId, userId));
+
+  it("admits exactly `limit` of many concurrent hits", async () => {
+    const ann = await newUser();
+    const limit = { limit: 30, windowMs: 10 * 60_000 };
+    const results = await Promise.all(
+      Array.from({ length: 50 }, () => takeHit(testDb.db, ann, limit)),
+    );
+    expect(results.filter(Boolean)).toHaveLength(30);
+    expect((await counters(ann))[0].hits).toBe(50);
+  });
+
+  it("loses no count when a request that started first lands after the window moved on", async () => {
+    const ben = await newUser();
+    const limit = { limit: 30, windowMs: 1_000 };
+    await takeHit(testDb.db, ben, limit);
+    // A slow request: its transaction (and so its now()) starts inside the first window...
+    await testDb.db.transaction(async (slow) => {
+      await slow.execute(sql`select now()`);
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      // ...a fast one on another connection finds that window over and opens the next...
+      expect(await takeHit(testDb.db, ben, limit)).toBe(true);
+      // ...then the slow one lands, stamped before the new window began. It still counts.
+      expect(await takeHit(slow, ben, limit)).toBe(true);
+    });
+    const rows = await counters(ben);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].hits).toBe(2);
+  });
+
+  it("starts again in place once the window has run out", async () => {
+    const cal = await newUser();
+    const limit = { limit: 2, windowMs: 60_000 };
+    for (const expected of [true, true, false]) {
+      expect(await takeHit(testDb.db, cal, limit)).toBe(expected);
+    }
+    await testDb.db
+      .update(linkPreviewCounters)
+      .set({ windowStart: sql`now() - interval '61 seconds'` })
+      .where(eq(linkPreviewCounters.userId, cal));
+    expect(await takeHit(testDb.db, cal, limit)).toBe(true);
+    expect((await counters(cal)).map((r) => r.hits)).toEqual([1]);
+  });
+
+  it("goes when its user is deleted", async () => {
+    const dee = await newUser();
+    await takeHit(testDb.db, dee);
+    await testDb.db.delete(users).where(eq(users.id, dee));
+    expect(await counters(dee)).toEqual([]);
+  });
+});

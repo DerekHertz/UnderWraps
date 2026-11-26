@@ -88,6 +88,7 @@ function Tile({ item, ownerName }: { item: ViewerListItem; ownerName: string }) 
     store: storeOf(item.url),
     note: item.note ?? undefined,
     url: item.url,
+    imageUrl: item.imageUrl ?? undefined,
     priority: item.priority,
   };
   // Your own list redirects to /my-list, so this is always someone else's wish.

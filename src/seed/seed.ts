@@ -231,6 +231,7 @@ function parseWish(wish: DemoWish) {
     url: demoProductUrl(wish.slug),
     price: wish.price,
     note: wish.note ?? "",
+    image: "",
     priority: false,
   });
 }

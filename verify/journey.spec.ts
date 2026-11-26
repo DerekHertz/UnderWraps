@@ -2,9 +2,11 @@ import {
   expect as baseExpect,
   test,
   type Browser,
+  type Locator,
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { MUG, startFixtureShop } from "../e2e/fixture-shop";
 import { recordResponses } from "../e2e/responses";
 import { recorder } from "./steps";
 
@@ -12,6 +14,7 @@ import { recorder } from "./steps";
 // joins, Ann adds a kid and wishes (one flagged as a top wish, #53), Ben browses (the top wish
 // first, tagged), unwraps, claims and unclaims, Ann (the list's
 // owner) must never receive a claim, and Ann (Maya's manager) sees Ben's claim on Maya's list.
+// Link autofill (#51) fills a wish from a pretend shop on 127.0.0.1 (e2e/fixture-shop.ts).
 // Fake @example.test users only, through the test-only sign-in of a local `next dev`.
 const expect = baseExpect.configure({ timeout: 20_000 });
 
@@ -92,6 +95,15 @@ async function openGift(page: Page, title: string) {
   return detail;
 }
 
+/** The picture box inside `scope` has loaded a real image. */
+async function expectPicture(scope: Locator) {
+  const img = scope.locator("[data-product-image] img");
+  await expect(img).toBeVisible();
+  await expect
+    .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
+    .toBeGreaterThan(0);
+}
+
 async function closeGift(page: Page) {
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
@@ -121,6 +133,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
   const run = `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const ben = await newPerson(browser, testInfo);
+  const shop = await startFixtureShop();
   let invite = "";
   let claimId = "";
 
@@ -190,20 +203,68 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await addWish(ann, wish, "Add to Maya's list", "Maya's wishes");
     });
 
+    await step(
+      "autofill-link",
+      "Ann pastes a product link and the editor fills in name, price and picture",
+      ann,
+      async () => {
+        await ann.goto("/my-list");
+        await ann.getByTestId("add-wish").click();
+        const sheet = ann.getByRole("dialog");
+        const link = `${shop.origin}/mug`;
+        await ann.evaluate((value) => navigator.clipboard.writeText(value), link);
+        await sheet.getByLabel("Product link").focus();
+        await ann.keyboard.press("ControlOrMeta+V");
+        await expect(sheet.getByRole("status")).toHaveText(
+          "Filled in from the link. Check it over.",
+        );
+        await expect(sheet.getByLabel("What is it?")).toHaveValue(MUG.title);
+        await expect(sheet.getByLabel("Price")).toHaveValue(MUG.price);
+        await expect(sheet.getByLabel(/Picture link/)).toHaveValue(`${shop.origin}/mug.svg`);
+        await expectPicture(sheet);
+      },
+    );
+
+    await step("picture-on-list", "Ann saves it; her card shows the picture", ann, async () => {
+      const sheet = ann.getByRole("dialog");
+      await sheet.getByRole("button", { name: "Add to my list" }).click();
+      await expect(sheet).toBeHidden();
+      const card = ann
+        .getByRole("list", { name: "My wishes" })
+        .getByRole("listitem")
+        .filter({ hasText: MUG.title });
+      await expect(card).toContainText(MUG.shown);
+      await expectPicture(card);
+    });
+
     await step("browse-member-list", "Ben browses Ann's list", ben, async () => {
       await openList(ben, "Ann Whitfield");
-      await expect(ben.locator("button.gift")).toHaveCount(ANN_WISHES.length);
+      await expect(ben.locator("button.gift")).toHaveCount(ANN_WISHES.length + 1);
       for (const wish of ANN_WISHES) await expect(tile(ben, wish.title)).toBeVisible();
-      // Ann's top wish comes first, tagged; the rest keep the order she added them in.
-      const order = [...ANN_WISHES.filter((w) => w.top), ...ANN_WISHES.filter((w) => !w.top)];
+      // Ann's top wish comes first, tagged; the rest (the mug last) keep the order she added them in.
+      const order = [
+        ...ANN_WISHES.filter((w) => w.top),
+        ...ANN_WISHES.filter((w) => !w.top),
+        MUG,
+      ];
       await expect(ben.locator("button.gift .t-title")).toHaveText(order.map((w) => w.title));
       for (const wish of ANN_WISHES) {
         await expect(tile(ben, wish.title).getByText("Top wish")).toHaveCount(wish.top ? 1 : 0);
       }
+      await expect(tile(ben, MUG.title).getByText("Top wish")).toHaveCount(0);
+      await expectPicture(tile(ben, MUG.title));
+    });
+
+    await step("picture-in-detail", "Ben unwraps the mug and sees its picture", ben, async () => {
+      const detail = await openGift(ben, MUG.title);
+      await expect(detail).toContainText(MUG.shown);
+      await expectPicture(detail);
     });
 
     const v60 = ANN_WISHES[0];
     await step("unwrap-tile", "Ben unwraps a tile", ben, async () => {
+      // The mug's detail is still open from the step before.
+      await closeGift(ben);
       const detail = await openGift(ben, v60.title);
       await expect(detail).toContainText(v60.shown);
       await expect(detail.getByText("Ann Whitfield will never see who picked it.")).toBeVisible();
@@ -312,6 +373,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
     );
   } finally {
     await ben.context().close();
+    await shop.close();
     finish();
   }
 });

@@ -195,6 +195,8 @@ export const items = pgTable(
     url: text("url").notNull(),
     priceCents: integer("price_cents"),
     note: text("note"),
+    /** A picture of the product, linked (never stored): filled in from the page or by hand (#51). */
+    imageUrl: text("image_url"),
     // The owner (or a kid's manager) flags the wishes they want most. A list shows these first.
     priority: boolean("priority").notNull().default(false),
     createdAt: createdAt(),
@@ -219,6 +221,10 @@ export const items = pgTable(
     check("items_url_http", sql`${t.url} ~* '^https?://' and char_length(${t.url}) <= 2048`),
     check("items_price_nonnegative", sql`${t.priceCents} >= 0`),
     check("items_note_length", sql`char_length(${t.note}) <= 500`),
+    check(
+      "items_image_url_http",
+      sql`${t.imageUrl} ~* '^https?://' and char_length(${t.imageUrl}) <= 2048`,
+    ),
   ],
 );
 
@@ -299,4 +305,21 @@ export const invites = pgTable(
       .on(t.familyId)
       .where(sql`${t.revokedAt} is null`),
   ],
+);
+
+/**
+ * The link preview's rate limit (#51): one fixed-window counter per user, shared by every server
+ * instance. The window moves on in place, so there are no old windows to clean up, and the row
+ * goes with its user.
+ */
+export const linkPreviewCounters = pgTable(
+  "link_preview_counters",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    hits: integer("hits").notNull(),
+  },
+  (t) => [check("link_preview_counters_hits_positive", sql`${t.hits} > 0`)],
 );

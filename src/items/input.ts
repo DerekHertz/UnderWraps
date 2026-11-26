@@ -10,8 +10,8 @@ export const URL_MAX = 2048;
 /** $1,000,000: far above any wish, far below the int4 column's limit. */
 export const PRICE_MAX_CENTS = 100_000_000;
 
-/** The editor's text fields, named as in the form. */
-export const ITEM_FIELDS = ["title", "url", "price", "note"] as const;
+/** The editor's fields, named as in the form. */
+export const ITEM_FIELDS = ["title", "url", "price", "note", "image"] as const;
 export type ItemField = (typeof ITEM_FIELDS)[number];
 /** The text fields as typed, and the "Top wish" checkbox. */
 export type ItemFormValues = Record<ItemField, string> & { priority: boolean };
@@ -112,9 +112,18 @@ export const itemInput = z
       .trim()
       .max(NOTE_MAX, `Keep the note under ${NOTE_MAX} characters.`)
       .transform((note) => note || null),
+    image: z.string().transform((raw, ctx) => {
+      if (!raw.trim()) return null;
+      const url = normalizeProductUrl(raw);
+      if (url === null || url.length > URL_MAX) {
+        ctx.addIssue({ code: "custom", message: "Paste an image link that starts with https://" });
+        return z.NEVER;
+      }
+      return url;
+    }),
     priority: z.boolean(),
   })
-  .transform(({ price, ...rest }) => ({ ...rest, priceCents: price }))
+  .transform(({ price, image, ...rest }) => ({ ...rest, priceCents: price, imageUrl: image }))
   .brand<"ItemInput">();
 
 /** A wish that passed `itemInput`: the only shape the store will write. */
@@ -148,6 +157,7 @@ export function itemFormValues(formData: FormData): ItemFormValues {
     url: text("url"),
     price: text("price"),
     note: text("note"),
+    image: text("image"),
     priority: formData.has("priority"),
   };
 }

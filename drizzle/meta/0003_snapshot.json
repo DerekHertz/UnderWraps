@@ -1,5 +1,5 @@
 {
-  "id": "59e5b223-89ac-4e11-b1a7-35085765e41c",
+  "id": "2b2e1555-318a-48bd-bbc4-1892d3559c3e",
   "prevId": "517ebb74-afb5-4a60-aec4-934d5701a9a3",
   "version": "7",
   "dialect": "postgresql",
@@ -421,12 +421,11 @@
           "primaryKey": false,
           "notNull": false
         },
-        "priority": {
-          "name": "priority",
-          "type": "boolean",
+        "image_url": {
+          "name": "image_url",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -513,6 +512,10 @@
         "items_note_length": {
           "name": "items_note_length",
           "value": "char_length(\"items\".\"note\") <= 500"
+        },
+        "items_image_url_http": {
+          "name": "items_image_url_http",
+          "value": "\"items\".\"image_url\" ~* '^https?://' and char_length(\"items\".\"image_url\") <= 2048"
         }
       },
       "isRLSEnabled": false
@@ -615,6 +618,52 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.link_preview_counters": {
+      "name": "link_preview_counters",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hits": {
+          "name": "hits",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "link_preview_counters_user_id_users_id_fk": {
+          "name": "link_preview_counters_user_id_users_id_fk",
+          "tableFrom": "link_preview_counters",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "link_preview_counters_hits_positive": {
+          "name": "link_preview_counters_hits_positive",
+          "value": "\"link_preview_counters\".\"hits\" > 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.lists": {

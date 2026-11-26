@@ -28,6 +28,8 @@ export type ListItem = {
   /** Whole cents, or null when the wish has no price. */
   priceCents: number | null;
   note: string | null;
+  /** A linked picture of the product, or null. */
+  imageUrl: string | null;
   /** The owner flagged it as a top wish. Lists show these first. */
   priority: boolean;
 };
@@ -85,6 +87,7 @@ function wishesOf(db: Db, familyId: FamilyId, ownerId: MemberId): Promise<ListIt
       url: items.url,
       priceCents: items.priceCents,
       note: items.note,
+      imageUrl: items.imageUrl,
       priority: items.priority,
     })
     .from(items)

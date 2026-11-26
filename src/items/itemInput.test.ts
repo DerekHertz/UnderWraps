@@ -6,6 +6,7 @@ const BASE: ItemFormValues = {
   url: "https://www.rei.com/product/218439/hydro-flask",
   price: "",
   note: "",
+  image: "",
   priority: false,
 };
 
@@ -102,6 +103,25 @@ describe("itemInput", () => {
     });
     expect(parse({ note: "  " }).data?.note).toBeNull();
     expect(parse({ note: " Agave, not black. " }).data?.note).toBe("Agave, not black.");
+  });
+
+  it("image link is optional, http(s) only, like the product link", () => {
+    expect(parse({}).data?.imageUrl).toBeNull();
+    expect(parse({ image: "   " }).data?.imageUrl).toBeNull();
+    expect(parse({ image: "cdn.example.test/mug.jpg" }).data?.imageUrl).toBe(
+      "https://cdn.example.test/mug.jpg",
+    );
+    for (const image of [
+      "javascript:alert(1)",
+      "data:image/png;base64,AAAA",
+      "file:///etc/passwd",
+      "https://user:pw@cdn.example.test/a.png",
+      `https://cdn.example.test/${"a".repeat(2048)}`,
+    ]) {
+      expect(errorsFor({ image }), image).toEqual({
+        image: "Paste an image link that starts with https://",
+      });
+    }
   });
 
   it("reports every bad field at once", () => {

@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { HOST_RESOLVER_ARG } from "./e2e/fixture-shop";
 import { PORT, TEST_AUTH_PORT, TEST_AUTH_URL } from "./e2e/servers";
 
 const baseURL = `http://localhost:${PORT}`;
@@ -27,6 +28,8 @@ export default defineConfig({
   use: {
     baseURL,
     trace: "on-first-retry",
+    // Link autofill's pretend shop (e2e/fixture-shop.ts) serves the product pictures.
+    launchOptions: { args: [HOST_RESOLVER_ARG] },
   },
   projects: [
     {

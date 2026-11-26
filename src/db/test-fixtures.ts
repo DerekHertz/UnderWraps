@@ -61,7 +61,7 @@ export async function addItem(
   values: Partial<
     Pick<
       typeof items.$inferInsert,
-      "id" | "title" | "url" | "priceCents" | "note" | "priority" | "createdAt"
+      "id" | "title" | "url" | "priceCents" | "note" | "imageUrl" | "priority" | "createdAt"
     >
   > = {},
 ): Promise<ItemId> {
