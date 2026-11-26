@@ -1,0 +1,141 @@
+import {
+  expect as baseExpect,
+  test,
+  type Browser,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
+import { TEST_AUTH_URL } from "./servers";
+
+// Top wishes (#53), as fake users of one family (test sign-in, next dev): the owner ticks "Top
+// wish" in the editor, it survives a reload, and another member sees it first on the list, tagged.
+test.use({ baseURL: TEST_AUTH_URL });
+const expect = baseExpect.configure({ timeout: 20_000 });
+
+const WISHES = [
+  { title: "Hario V60 pour-over kit", url: "https://coffee.example/v60", price: "34" },
+  { title: "Merino hiking socks", url: "https://socks.example/merino", price: "26" },
+];
+
+function runId(testInfo: TestInfo) {
+  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function signInHere(page: Page, email: string, name: string) {
+  const form = page.getByRole("form", { name: "Test sign-in" });
+  await form.getByLabel("Test email").fill(email);
+  await form.getByLabel("Test name").fill(name);
+  await form.getByRole("button", { name: "Sign in as test user" }).click();
+}
+
+/** Another person on the same device size, with their own cookies. */
+async function newPerson(browser: Browser, testInfo: TestInfo) {
+  const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = testInfo.project.use;
+  const context = await browser.newContext({
+    baseURL: TEST_AUTH_URL,
+    viewport,
+    isMobile,
+    hasTouch,
+    userAgent,
+    deviceScaleFactor,
+  });
+  return context.newPage();
+}
+
+function sheet(page: Page) {
+  return page.getByRole("dialog");
+}
+
+function myWishes(page: Page) {
+  return page.getByRole("list", { name: "My wishes" }).getByRole("listitem");
+}
+
+function tiles(page: Page) {
+  return page.locator("button.gift");
+}
+
+async function openAnnsList(page: Page) {
+  await page.goto("/");
+  await page
+    .getByRole("list", { name: "Family members" })
+    .getByRole("link", { name: /^Ann Whitfield/ })
+    .click();
+  await expect(page.getByRole("heading", { level: 1, name: "Ann Whitfield's list" })).toBeVisible();
+}
+
+test("a top wish persists and shows first, tagged, to another member", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.slow();
+  const run = runId(testInfo);
+  await ann.goto("/");
+  await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
+  await ann.getByLabel("Family name").fill("Whitfield");
+  await ann.getByRole("button", { name: "Create family" }).click();
+  await expect(ann.getByRole("heading", { level: 1, name: "The Whitfield family" })).toBeVisible();
+
+  await ann.goto("/my-list");
+  for (const wish of WISHES) {
+    await ann.getByTestId("add-wish").click();
+    await sheet(ann).getByLabel("Product link").fill(wish.url);
+    await sheet(ann).getByLabel("What is it?").fill(wish.title);
+    await sheet(ann).getByLabel("Price").fill(wish.price);
+    await expect(sheet(ann).getByRole("checkbox", { name: "Top wish" })).not.toBeChecked();
+    await sheet(ann).getByRole("button", { name: "Add to my list" }).click();
+    await expect(sheet(ann)).toBeHidden();
+  }
+  await expect(myWishes(ann)).toHaveText([/Hario V60/, /Merino hiking socks/]);
+
+  // Ann flags the socks: they move to the top of her list with the tag.
+  await ann.getByRole("button", { name: `Edit ${WISHES[1].title}` }).click();
+  await sheet(ann).getByRole("checkbox", { name: "Top wish" }).check();
+  await sheet(ann).getByRole("button", { name: "Save changes" }).click();
+  await expect(sheet(ann)).toBeHidden();
+  await expect(myWishes(ann)).toHaveText([/^Top wish\s*Merino hiking socks/, /^Hario V60/]);
+
+  // It's stored, not just on screen: a fresh load shows it, and the edit form opens ticked.
+  await ann.reload();
+  await expect(myWishes(ann)).toHaveText([/^Top wish\s*Merino hiking socks/, /^Hario V60/]);
+  await ann.getByRole("button", { name: `Edit ${WISHES[1].title}` }).click();
+  await expect(sheet(ann).getByRole("checkbox", { name: "Top wish" })).toBeChecked();
+  await sheet(ann).getByRole("button", { name: "Cancel" }).click();
+
+  // Ben joins and sees the socks first, tagged on the tile and in the detail.
+  await ann.goto("/settings");
+  const link = await ann.getByLabel("Invite link").inputValue();
+  const ben = await newPerson(browser, testInfo);
+  try {
+    await ben.goto(link);
+    await signInHere(ben, `ben-${run}@example.test`, "Ben Okafor");
+    await ben.getByRole("button", { name: "Join the family" }).click();
+    await expect(
+      ben.getByRole("heading", { level: 1, name: "The Whitfield family" }),
+    ).toBeVisible();
+
+    await openAnnsList(ben);
+    await expect(tiles(ben)).toHaveCount(2);
+    await expect(tiles(ben).first()).toHaveAccessibleName(/^Top wish Merino hiking socks/);
+    await expect(tiles(ben).nth(1)).toHaveAccessibleName(/^Hario V60/);
+    await tiles(ben).first().click();
+    const detail = sheet(ben);
+    await expect(detail.getByRole("heading", { name: WISHES[1].title })).toBeVisible();
+    await expect(detail.getByText("Top wish")).toBeVisible();
+    await ben.screenshot({ path: testInfo.outputPath(`top-wish-${testInfo.project.name}.png`) });
+    await detail.getByRole("button", { name: "Close" }).click();
+
+    // Ann clears it; Ben's next look has no tag and the original order.
+    await ann.goto("/my-list");
+    await ann.getByRole("button", { name: `Edit ${WISHES[1].title}` }).click();
+    await sheet(ann).getByRole("checkbox", { name: "Top wish" }).uncheck();
+    await sheet(ann).getByRole("button", { name: "Save changes" }).click();
+    await expect(sheet(ann)).toBeHidden();
+
+    await openAnnsList(ben);
+    await expect(tiles(ben).first()).toHaveAccessibleName(/^Hario V60/);
+    await expect(tiles(ben).nth(1)).toHaveAccessibleName(/^Merino hiking socks/);
+    await expect(ben.getByText("Top wish")).toHaveCount(0);
+  } finally {
+    await ben.context().close();
+  }
+});

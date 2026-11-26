@@ -6,6 +6,7 @@ const BASE: ItemFormValues = {
   url: "https://www.rei.com/product/218439/hydro-flask",
   price: "",
   note: "",
+  priority: false,
 };
 
 function parse(fields: Partial<ItemFormValues>) {

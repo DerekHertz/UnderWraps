@@ -122,6 +122,7 @@ describe("getListView", () => {
         url: "https://www.lecreuset.example.test/saucepan",
         priceCents: 210_00,
         note: "The small one!",
+        priority: false,
         claim: null,
       },
       expect.objectContaining({ title: "Gel pens", priceCents: null, note: null }),
@@ -152,6 +153,37 @@ describe("getListView", () => {
       familyId: ben.familyId,
     });
     expect(editor.map((i) => i.title)).toEqual(["Wish 1", "Wish 2", "Wish 3"]);
+  });
+
+  it("lists top wishes first, then in the order they were added", async () => {
+    const { ann, ben } = await whitfields();
+    const wishes = [
+      { title: "Wish 1", priority: false },
+      { title: "Wish 2", priority: true },
+      { title: "Wish 3", priority: false },
+      { title: "Wish 4", priority: true },
+    ];
+    for (const wish of wishes) await addItem(db, ben, wish);
+    const expected = ["Wish 2", "Wish 4", "Wish 1", "Wish 3"];
+
+    const view = await getListView(db, ann, ben.id);
+    expect(view?.items.map((i) => [i.title, i.priority])).toEqual([
+      ["Wish 2", true],
+      ["Wish 4", true],
+      ["Wish 1", false],
+      ["Wish 3", false],
+    ]);
+    // The owner sees the flag and the same order, in their own view and in the editor.
+    const own = await getListView(db, ben, ben.id);
+    expect(own?.items.map((i) => i.title)).toEqual(expected);
+    expect(own?.items.filter((i) => i.priority).map((i) => i.title)).toEqual(["Wish 2", "Wish 4"]);
+    const editor = await itemsOnList(db, {
+      id: ben.listId,
+      memberId: ben.id,
+      ownerKind: "adult",
+      familyId: ben.familyId,
+    });
+    expect(editor.map((i) => i.title)).toEqual(expected);
   });
 
   it("a kid's list names the kid and their managers", async () => {

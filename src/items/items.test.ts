@@ -130,6 +130,7 @@ describe("my list editor", () => {
       url: "https://patagonia.com/product/better-sweater",
       priceCents: 13900,
       note: "Quarter-zip",
+      priority: false,
     });
 
     const edited = { itemId: added.id, title: "Better Sweater, navy", url: "https://rei.com/s" };
@@ -143,6 +144,7 @@ describe("my list editor", () => {
         url: "https://rei.com/s",
         priceCents: 2499,
         note: null,
+        priority: false,
       },
     ]);
 
@@ -188,6 +190,45 @@ describe("my list editor", () => {
     expect(await myItems()).toEqual([annsItem]);
   });
 
+  it("owner can flag a top wish and clear it again", async () => {
+    await founder("Ann");
+    // The form sends the checkbox only when it is ticked, whatever its value.
+    await saveItem({ status: "idle" }, form({ ...SWEATER, priority: "on" }));
+    await saveItem({ status: "idle" }, form({ ...SWEATER, title: "Wool hat" }));
+    expect((await myItems()).map((i) => [i.title, i.priority])).toEqual([
+      ["Patagonia Better Sweater", true],
+      ["Wool hat", false],
+    ]);
+
+    const [sweater, hat] = await myItems();
+    await saveItem({ status: "idle" }, form({ ...SWEATER, itemId: sweater.id }));
+    await saveItem(
+      { status: "idle" },
+      form({ ...SWEATER, itemId: hat.id, title: "Wool hat", priority: "on" }),
+    );
+    expect((await myItems()).map((i) => [i.title, i.priority])).toEqual([
+      ["Wool hat", true],
+      ["Patagonia Better Sweater", false],
+    ]);
+  });
+
+  it("only the list's editor can flag a top wish", async () => {
+    const { who: ann, token } = await founder("Ann");
+    await saveItem({ status: "idle" }, form(SWEATER));
+    const [annsItem] = await myItems();
+
+    const ben = await joiner("Ben", token);
+    const { who: zoe } = await founder("Zoe");
+    for (const intruder of [ben, zoe]) {
+      await signInAs(intruder);
+      const flag = form({ ...SWEATER, itemId: annsItem.id, priority: "on" });
+      expect(await outcome(saveItem({ status: "idle" }, flag))).toEqual({ status: 404 });
+    }
+
+    await signInAs(ann);
+    expect(await myItems()).toEqual([{ ...annsItem, priority: false }]);
+  });
+
   it("signed out cannot mutate item", async () => {
     await founder("Ann");
     await saveItem({ status: "idle" }, form(SWEATER));
@@ -207,13 +248,14 @@ describe("my list editor", () => {
   it("invalid input returns field errors and the typed values, and saves nothing", async () => {
     await founder("Ann");
     const bad = { title: "Lamp", url: "javascript:alert(1)", price: "-5", note: "" };
-    expect(await saveItem({ status: "idle" }, form(bad))).toEqual({
+    // A ticked "Top wish" comes back ticked, so the redrawn form keeps it.
+    expect(await saveItem({ status: "idle" }, form({ ...bad, priority: "on" }))).toEqual({
       status: "invalid",
       errors: {
         url: "Paste a web link that starts with https://",
         price: "Price can't be negative.",
       },
-      values: bad,
+      values: { ...bad, priority: true },
     });
     expect(await myItems()).toEqual([]);
   });

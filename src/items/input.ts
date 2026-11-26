@@ -10,10 +10,11 @@ export const URL_MAX = 2048;
 /** $1,000,000: far above any wish, far below the int4 column's limit. */
 export const PRICE_MAX_CENTS = 100_000_000;
 
-/** The editor's fields, named as in the form. */
+/** The editor's text fields, named as in the form. */
 export const ITEM_FIELDS = ["title", "url", "price", "note"] as const;
 export type ItemField = (typeof ITEM_FIELDS)[number];
-export type ItemFormValues = Record<ItemField, string>;
+/** The text fields as typed, and the "Top wish" checkbox. */
+export type ItemFormValues = Record<ItemField, string> & { priority: boolean };
 
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 
@@ -111,6 +112,7 @@ export const itemInput = z
       .trim()
       .max(NOTE_MAX, `Keep the note under ${NOTE_MAX} characters.`)
       .transform((note) => note || null),
+    priority: z.boolean(),
   })
   .transform(({ price, ...rest }) => ({ ...rest, priceCents: price }))
   .brand<"ItemInput">();
@@ -132,13 +134,22 @@ export function itemFieldErrors(error: z.ZodError): ItemFieldErrors {
   return errors;
 }
 
-/** The editor's fields from a submitted form; a missing or non-text field reads as blank. */
+/**
+ * The editor's fields from a submitted form; a missing or non-text field reads as blank. The
+ * checkbox is sent only when ticked, so its presence is the answer.
+ */
 export function itemFormValues(formData: FormData): ItemFormValues {
   const text = (field: ItemField) => {
     const value = formData.get(field);
     return typeof value === "string" ? value : "";
   };
-  return { title: text("title"), url: text("url"), price: text("price"), note: text("note") };
+  return {
+    title: text("title"),
+    url: text("url"),
+    price: text("price"),
+    note: text("note"),
+    priority: formData.has("priority"),
+  };
 }
 
 export const itemIdInput = z.uuid().transform((id) => id as ItemId);

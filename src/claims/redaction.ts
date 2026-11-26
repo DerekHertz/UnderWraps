@@ -42,8 +42,8 @@ function viewerView({ owner, items, claims }: UnredactedList, viewer: Viewer): V
 }
 
 /** Exactly the wish's own fields, whatever else the loaded row carried. */
-function wishOnly({ id, title, url, priceCents, note }: ListItem): ListItem {
-  return { id, title, url, priceCents, note };
+function wishOnly({ id, title, url, priceCents, note, priority }: ListItem): ListItem {
+  return { id, title, url, priceCents, note, priority };
 }
 
 function asSeenBy(claim: VisibleClaim | undefined, viewer: Viewer): ItemClaim | null {

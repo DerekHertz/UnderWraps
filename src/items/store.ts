@@ -1,7 +1,8 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { ItemId, MemberId } from "@/db/ids";
 import { items, lists, members } from "@/db/schema";
+import { LIST_ORDER } from "@/lists/order";
 import type { EditableList } from "./can-edit-list";
 import type { ItemInput } from "./input";
 
@@ -16,6 +17,8 @@ export type EditorItem = {
   url: string;
   priceCents: number | null;
   note: string | null;
+  /** A top wish: shown first, with a tag the family sees. */
+  priority: boolean;
 };
 
 const editorColumns = {
@@ -24,6 +27,7 @@ const editorColumns = {
   url: items.url,
   priceCents: items.priceCents,
   note: items.note,
+  priority: items.priority,
 };
 
 const listColumns = {
@@ -54,13 +58,13 @@ export async function listOfItem(db: Db, itemId: ItemId): Promise<EditableList |
   return list ?? null;
 }
 
-/** The list's wishes, oldest first so new ones land at the end. */
+/** The list's wishes in list order: top wishes first, then oldest first. */
 export function itemsOnList(db: Db, list: EditableList): Promise<EditorItem[]> {
   return db
     .select(editorColumns)
     .from(items)
     .where(eq(items.listId, list.id))
-    .orderBy(asc(items.seq));
+    .orderBy(...LIST_ORDER);
 }
 
 export async function addItem(db: Db, list: EditableList, input: ItemInput): Promise<EditorItem> {
@@ -74,6 +78,7 @@ export async function addItem(db: Db, list: EditableList, input: ItemInput): Pro
       url: input.url,
       priceCents: input.priceCents,
       note: input.note,
+      priority: input.priority,
     })
     .returning(editorColumns);
   return item;
@@ -93,6 +98,7 @@ export async function updateItem(
       url: input.url,
       priceCents: input.priceCents,
       note: input.note,
+      priority: input.priority,
     })
     .where(and(eq(items.id, itemId), eq(items.listId, list.id)))
     .returning({ id: items.id });

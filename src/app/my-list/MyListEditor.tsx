@@ -12,6 +12,7 @@ import { EmptyState } from "@/ui/EmptyState";
 import { clothFor, formatPrice } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
+import { PriorityTag } from "@/ui/Tag";
 import { ItemForm } from "./ItemForm";
 import { listWords, type ListWords } from "./listWords";
 
@@ -154,6 +155,7 @@ function WishCard({
     <Card cloth={clothFor(item.id)} className="h-full">
       <div className="grid grid-cols-[minmax(0,1fr)_auto]">
         <div className="pt-3.5 pr-2 pb-1 pl-4">
+          {item.priority && <PriorityTag className="mb-1.5" />}
           <h2 className="text-lead leading-[1.3] font-bold break-words">{item.title}</h2>
           <a
             href={item.url}

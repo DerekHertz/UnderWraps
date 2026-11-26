@@ -9,12 +9,14 @@ import { recordResponses } from "../e2e/responses";
 import { recorder } from "./steps";
 
 // Every M1 flow, driven like a real user: Ann creates the Whitfield family, copies the invite, Ben
-// joins, Ann adds a kid and wishes, Ben browses, unwraps, claims and unclaims, Ann (the list's
+// joins, Ann adds a kid and wishes (one flagged as a top wish, #53), Ben browses (the top wish
+// first, tagged), unwraps, claims and unclaims, Ann (the list's
 // owner) must never receive a claim, and Ann (Maya's manager) sees Ben's claim on Maya's list.
 // Fake @example.test users only, through the test-only sign-in of a local `next dev`.
 const expect = baseExpect.configure({ timeout: 20_000 });
 
-type Wish = { title: string; url: string; price: string; shown: string };
+/** `top`: Ann ticks "Top wish" for it. */
+type Wish = { title: string; url: string; price: string; shown: string; top?: boolean };
 
 const ANN_WISHES: Wish[] = [
   {
@@ -34,6 +36,7 @@ const ANN_WISHES: Wish[] = [
     url: "https://puzzles.example/songbirds",
     price: "19",
     shown: "$19",
+    top: true,
   },
 ];
 const MAYA_WISHES: Wish[] = [
@@ -102,10 +105,12 @@ async function addWish(page: Page, wish: Wish, submit: string, listName: string)
   await sheet.getByLabel("Product link").fill(wish.url);
   await sheet.getByLabel("What is it?").fill(wish.title);
   await sheet.getByLabel("Price").fill(wish.price);
+  if (wish.top) await sheet.getByRole("checkbox", { name: "Top wish" }).check();
   await sheet.getByRole("button", { name: submit }).click();
   await expect(sheet).toBeHidden();
   const card = page.getByRole("list", { name: listName }).getByRole("listitem");
   await expect(card.filter({ hasText: wish.title })).toContainText(wish.shown);
+  if (wish.top) await expect(card.first()).toContainText(`Top wish${wish.title}`);
   await expect(
     card.filter({ hasText: wish.title }).getByRole("link", { name: new URL(wish.url).hostname }),
   ).toHaveAttribute("href", wish.url);
@@ -189,6 +194,12 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
       await openList(ben, "Ann Whitfield");
       await expect(ben.locator("button.gift")).toHaveCount(ANN_WISHES.length);
       for (const wish of ANN_WISHES) await expect(tile(ben, wish.title)).toBeVisible();
+      // Ann's top wish comes first, tagged; the rest keep the order she added them in.
+      const order = [...ANN_WISHES.filter((w) => w.top), ...ANN_WISHES.filter((w) => !w.top)];
+      await expect(ben.locator("button.gift .t-title")).toHaveText(order.map((w) => w.title));
+      for (const wish of ANN_WISHES) {
+        await expect(tile(ben, wish.title).getByText("Top wish")).toHaveCount(wish.top ? 1 : 0);
+      }
     });
 
     const v60 = ANN_WISHES[0];

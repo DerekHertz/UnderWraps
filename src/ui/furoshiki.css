@@ -431,7 +431,10 @@
   font: 400 var(--text-tile-price) / 1.15 var(--font-display);
   color: var(--color-cobalt);
 }
-.gift .tag .claim-tag {
+.gift .tag .t-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   margin-bottom: 4px;
 }
 
