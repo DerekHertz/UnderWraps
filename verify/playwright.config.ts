@@ -1,5 +1,6 @@
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { HOST_RESOLVER_ARG } from "../e2e/fixture-shop";
 
 // `pnpm verify` (scripts/verify.mjs) runs this config. It boots its own `next dev` with the
 // test-only sign-in on VERIFY_PORT (default 3200; 3100/3101 belong to the e2e suite) against a
@@ -29,7 +30,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: "list",
   timeout: 240_000,
-  use: { baseURL, trace: "retain-on-failure" },
+  // Link autofill's pretend shop (e2e/fixture-shop.ts) serves the product pictures.
+  use: { baseURL, trace: "retain-on-failure", launchOptions: { args: [HOST_RESOLVER_ARG] } },
   projects: [
     {
       name: "phone",

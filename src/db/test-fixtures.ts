@@ -59,7 +59,10 @@ export async function addItem(
   db: Db,
   owner: TestMember,
   values: Partial<
-    Pick<typeof items.$inferInsert, "id" | "title" | "url" | "priceCents" | "note" | "createdAt">
+    Pick<
+      typeof items.$inferInsert,
+      "id" | "title" | "url" | "priceCents" | "note" | "imageUrl" | "createdAt"
+    >
   > = {},
 ): Promise<ItemId> {
   const [item] = await db

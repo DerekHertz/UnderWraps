@@ -38,6 +38,7 @@ describe("schema", () => {
         "kid_managers",
         "lists",
         "members",
+        "rate_limit_hits",
         "sessions",
         "users",
       ]);

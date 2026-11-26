@@ -194,6 +194,8 @@ export const items = pgTable(
     url: text("url").notNull(),
     priceCents: integer("price_cents"),
     note: text("note"),
+    /** A picture of the product, linked (never stored): filled in from the page or by hand (#51). */
+    imageUrl: text("image_url"),
     createdAt: createdAt(),
     // Insertion order, which is the order a list shows. createdAt can't carry that: now() is the
     // transaction's start time, so items added together share it. The database hands this out.
@@ -216,6 +218,10 @@ export const items = pgTable(
     check("items_url_http", sql`${t.url} ~* '^https?://' and char_length(${t.url}) <= 2048`),
     check("items_price_nonnegative", sql`${t.priceCents} >= 0`),
     check("items_note_length", sql`char_length(${t.note}) <= 500`),
+    check(
+      "items_image_url_http",
+      sql`${t.imageUrl} ~* '^https?://' and char_length(${t.imageUrl}) <= 2048`,
+    ),
   ],
 );
 
@@ -295,5 +301,22 @@ export const invites = pgTable(
     uniqueIndex("invites_one_active_per_family")
       .on(t.familyId)
       .where(sql`${t.revokedAt} is null`),
+  ],
+);
+
+/**
+ * Fixed-window request counters for rate limits that must hold across server instances (the link
+ * preview, #51). One row per key and window; a key's older windows are deleted as it is counted.
+ */
+export const rateLimitHits = pgTable(
+  "rate_limit_hits",
+  {
+    key: text("key").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    hits: integer("hits").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.key, t.windowStart] }),
+    check("rate_limit_hits_positive", sql`${t.hits} > 0`),
   ],
 );
