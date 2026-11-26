@@ -434,6 +434,22 @@
 .gift .tag .claim-tag {
   margin-bottom: 4px;
 }
+/* The product picture, pinned to the tag's top right. Missing or broken, ProductImage renders
+   nothing and the tag is the plain one above. */
+.gift .tag:has(.t-photo) {
+  --photo: 44px;
+  padding-right: calc(var(--photo) + 20px);
+  min-height: calc(var(--photo) + 26px);
+}
+.gift .t-photo {
+  position: absolute;
+  top: 16px;
+  right: 10px;
+  width: var(--photo);
+  aspect-ratio: 1;
+  border: 1.5px solid var(--color-line);
+  border-radius: var(--radius-sm);
+}
 
 /* Claimed by someone else: the cloth and knot go grey and the price steps back. Never in owner view:
    the owner tile has no data-claim at all. */

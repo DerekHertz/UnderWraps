@@ -20,7 +20,7 @@ Preconditions:
 
 - **Browse.** `ben.goto("/")`, choose the link starting `Ann Whitfield` in the `Family members` list. Heading `Ann Whitfield's list`; exactly three `button.gift` tiles, each showing its title.
 - **Unwrap.** Click the `Hario V60 pour-over kit` tile. A dialog opens with that title as its heading, the price `$34`, and the line `Ann Whitfield will never see who picked it.`
-- **Proof.** Screenshots `08-browse-member-list`, `09-unwrap-tile` (dialog open).
+- **Proof.** Screenshots `10-browse-member-list`, `12-unwrap-tile` (dialog open).
 
 ## Gotchas
 

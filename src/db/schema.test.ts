@@ -36,6 +36,7 @@ describe("schema", () => {
         "invites",
         "items",
         "kid_managers",
+        "link_preview_counters",
         "lists",
         "members",
         "sessions",

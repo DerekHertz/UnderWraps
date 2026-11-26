@@ -11,7 +11,7 @@ export const URL_MAX = 2048;
 export const PRICE_MAX_CENTS = 100_000_000;
 
 /** The editor's fields, named as in the form. */
-export const ITEM_FIELDS = ["title", "url", "price", "note"] as const;
+export const ITEM_FIELDS = ["title", "url", "price", "note", "image"] as const;
 export type ItemField = (typeof ITEM_FIELDS)[number];
 export type ItemFormValues = Record<ItemField, string>;
 
@@ -111,8 +111,17 @@ export const itemInput = z
       .trim()
       .max(NOTE_MAX, `Use ${NOTE_MAX} characters or fewer.`)
       .transform((note) => note || null),
+    image: z.string().transform((raw, ctx) => {
+      if (!raw.trim()) return null;
+      const url = normalizeProductUrl(raw);
+      if (url === null || url.length > URL_MAX) {
+        ctx.addIssue({ code: "custom", message: "Paste an image link that starts with https://" });
+        return z.NEVER;
+      }
+      return url;
+    }),
   })
-  .transform(({ price, ...rest }) => ({ ...rest, priceCents: price }))
+  .transform(({ price, image, ...rest }) => ({ ...rest, priceCents: price, imageUrl: image }))
   .brand<"ItemInput">();
 
 /** A wish that passed `itemInput`: the only shape the store will write. */
@@ -138,7 +147,13 @@ export function itemFormValues(formData: FormData): ItemFormValues {
     const value = formData.get(field);
     return typeof value === "string" ? value : "";
   };
-  return { title: text("title"), url: text("url"), price: text("price"), note: text("note") };
+  return {
+    title: text("title"),
+    url: text("url"),
+    price: text("price"),
+    note: text("note"),
+    image: text("image"),
+  };
 }
 
 export const itemIdInput = z.uuid().transform((id) => id as ItemId);

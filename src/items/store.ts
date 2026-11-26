@@ -16,6 +16,7 @@ export type EditorItem = {
   url: string;
   priceCents: number | null;
   note: string | null;
+  imageUrl: string | null;
 };
 
 const editorColumns = {
@@ -24,6 +25,7 @@ const editorColumns = {
   url: items.url,
   priceCents: items.priceCents,
   note: items.note,
+  imageUrl: items.imageUrl,
 };
 
 const listColumns = {
@@ -74,6 +76,7 @@ export async function addItem(db: Db, list: EditableList, input: ItemInput): Pro
       url: input.url,
       priceCents: input.priceCents,
       note: input.note,
+      imageUrl: input.imageUrl,
     })
     .returning(editorColumns);
   return item;
@@ -93,6 +96,7 @@ export async function updateItem(
       url: input.url,
       priceCents: input.priceCents,
       note: input.note,
+      imageUrl: input.imageUrl,
     })
     .where(and(eq(items.id, itemId), eq(items.listId, list.id)))
     .returning({ id: items.id });

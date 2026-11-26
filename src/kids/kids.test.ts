@@ -222,6 +222,7 @@ describe("kid profiles", () => {
         url: "https://lego.com/en-us/product/10329",
         priceCents: 4999,
         note: null,
+        imageUrl: null,
       },
     ]);
     // It went on Robin's list, not Ann's.
