@@ -11,7 +11,7 @@ import { ProductImage } from "./ProductImage";
 import { closeGift, finishUntie, openGift, useOpenStage } from "./openGift";
 import { Sprig } from "./season/decor";
 import { Sheet } from "./Sheet";
-import { ClaimTag, PriorityTag } from "./Tag";
+import { ClaimTag, GroupTag, PriorityTag } from "./Tag";
 
 /** What the tile shows about a wish. No claim data lives here: that comes with the viewer. */
 export type GiftDisplay = {
@@ -108,6 +108,7 @@ export function WrappedTile(props: WrappedTileProps) {
         data-state={phase}
         data-viewer={viewer.role}
         data-claim={viewer.role === "member" ? viewer.claim.status : undefined}
+        data-bought={claim?.bought ? "" : undefined}
         data-priority={item.priority ? "" : undefined}
         onClick={open}
       >
@@ -148,6 +149,8 @@ export function WrappedTile(props: WrappedTileProps) {
               {item.priority && <PriorityTag />}
               {item.priority && claim && " "}
               {claim && <ClaimTag claim={claim} />}
+              {claim?.group && " "}
+              {claim?.group && <GroupTag group={claim.group} />}
             </span>
           )}
           {(item.priority || claim) && " "}

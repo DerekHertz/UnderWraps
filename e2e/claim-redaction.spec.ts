@@ -2,6 +2,7 @@ import {
   expect as baseExpect,
   test,
   type Browser,
+  type Locator,
   type Page,
   type TestInfo,
 } from "@playwright/test";
@@ -111,7 +112,7 @@ async function openGift(page: Page, title: string) {
 }
 
 async function closeGift(page: Page) {
-  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
 }
 
@@ -134,11 +135,26 @@ async function shoot(page: Page, testInfo: TestInfo, name: string) {
   await testInfo.attach(file, { body, contentType: "image/png" });
 }
 
+/** Bought state and group gifts (#52), in any wording a page or payload might use. */
+const GROUP_OR_BOUGHT = /.{0,80}(bought|chip.?in|group gift|contribut|in on it|organiz).{0,80}/gi;
+
 test("owner payload has no claim data", async ({ page: ann, browser }, testInfo) => {
   test.setTimeout(180_000);
   const { ben, cal } = await whitfields(ann, browser, testInfo);
   const annId = await openList(ben, "Ann Whitfield");
   await claim(ben, ANN_WISHES[0].title);
+  // #52: Ben marks it bought and opens it to chip-in, and Cal chips in. All of it is claim data.
+  const benDetail = await openGift(ben, ANN_WISHES[0].title);
+  await benDetail.getByRole("button", { name: "Mark bought" }).click();
+  await expect(benDetail.getByText("Bought by you")).toBeVisible();
+  await benDetail.getByRole("button", { name: "Open to chip-in" }).click();
+  await expect(benDetail.getByRole("button", { name: "Close chip-in" })).toBeVisible();
+  await closeGift(ben);
+  await openList(cal, "Ann Whitfield");
+  const calDetail = await openGift(cal, ANN_WISHES[0].title);
+  await calDetail.getByRole("button", { name: "Chip in" }).click();
+  await expect(calDetail.getByRole("button", { name: "Leave group gift" })).toBeVisible();
+  await closeGift(cal);
   await ben.goto("/test/my-claims");
   const claimIdItems = ben.getByRole("list", { name: "My claim ids" }).getByRole("listitem");
   await expect(claimIdItems).toHaveCount(1);
@@ -180,17 +196,21 @@ test("owner payload has no claim data", async ({ page: ann, browser }, testInfo)
     expect.arrayContaining(["GET html", "GET rsc", "POST rsc"]),
   );
   for (const r of captured) {
+    // Neither the organizer nor the contributor (the family home rightly names both as members).
     expect(r.body, `${r.method} ${r.kind} ${r.url}`).not.toContain("Ben Okafor");
+    expect(r.body, `${r.method} ${r.kind} ${r.url}`).not.toContain("Cal Whitfield");
   }
   for (const r of all) {
     const where = `${r.method} ${r.kind} ${r.url}`;
     expect(r.body, where).not.toContain(claimId);
     expect(r.body.match(/.{0,80}claim.{0,80}/gi) ?? [], where).toEqual([]);
+    expect(r.body.match(GROUP_OR_BOUGHT) ?? [], where).toEqual([]);
   }
 
   // The claim is still there for everyone else.
-  await openList(cal, "Ann Whitfield");
-  await expect(tile(cal, ANN_WISHES[0].title)).toContainText("Ben Okafor is getting it");
+  await cal.reload();
+  await expect(tile(cal, ANN_WISHES[0].title)).toContainText("Ben Okafor bought it");
+  await expect(tile(cal, ANN_WISHES[0].title)).toContainText("Group gift · 2 in · you're in");
   await ben.context().close();
   await cal.context().close();
 });
@@ -240,14 +260,21 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   await cal.reload();
   await expect(tile(cal, v60).locator(".claim-tag")).toHaveCount(0);
 
-  // The stale tab still offers Unclaim. Pressing it changes nothing and catches the tab up.
+  // The stale tab still offers Unclaim. Its claim is gone, so pressing it is a 404 that changes
+  // nothing; reloading catches the tab up.
   const stale = await openGift(staleTab, v60);
   await expect(stale.getByText("Claimed by you")).toBeVisible();
+  const posted = staleTab.waitForResponse(
+    (r) => r.request().method() === "POST" && r.request().headers()["next-action"] !== undefined,
+  );
   await stale.getByRole("button", { name: "Unclaim" }).click();
-  await expect(stale.getByText("Only the person who claimed it can unclaim it.")).toBeVisible();
-  await expect(stale.getByRole("button", { name: "I'll get this" })).toBeEnabled();
-  await expect(stale.getByText("Claimed by you")).toHaveCount(0);
+  expect((await posted).status()).toBe(404);
+  await expect(
+    staleTab.getByRole("heading", { name: "This page could not be found." }),
+  ).toBeVisible();
   await shoot(staleTab, testInfo, "stale-unclaim-detail");
+  await staleTab.reload();
+  await expect(tile(staleTab, v60).locator(".claim-tag")).toHaveCount(0);
   await cal.reload();
   await expect(tile(cal, v60).locator(".claim-tag")).toHaveCount(0);
   await ben.context().close();
@@ -274,4 +301,189 @@ test("manager sees claim on kid list", async ({ page: ann, browser }, testInfo) 
   await expect(tile(cal, MAYA_WISHES[1].title)).toContainText("Ann Whitfield is getting it");
   await ben.context().close();
   await cal.context().close();
+});
+
+test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const { ben, cal } = await whitfields(ann, browser, testInfo);
+  const [v60, socks, puzzle] = ANN_WISHES.map((w) => w.title);
+
+  // Ben claims the V60 and opens it to chip-in.
+  await openList(ben, "Ann Whitfield");
+  await claim(ben, v60);
+  const organizer = await openGift(ben, v60);
+  await organizer.getByRole("button", { name: "Open to chip-in" }).click();
+  await expect(organizer.getByText("Group gift · 1 in")).toBeVisible();
+  await expect(organizer.getByText("In on it: Ben Okafor")).toBeVisible();
+  await closeGift(ben);
+
+  // Cal sees an open group gift and chips in.
+  await openList(cal, "Ann Whitfield");
+  await expect(tile(cal, v60)).toContainText("Ben Okafor is getting it");
+  await expect(tile(cal, v60)).toContainText("Group gift · 1 in");
+  const joining = await openGift(cal, v60);
+  await expect(joining.getByText("Ben Okafor is organizing.", { exact: false })).toBeVisible();
+  await joining.getByRole("button", { name: "Chip in" }).click();
+  await expect(joining.getByText("Group gift · 2 in · you're in")).toBeVisible();
+  await expect(joining.getByText("In on it: Ben Okafor and Cal Whitfield")).toBeVisible();
+  await expect(joining.getByRole("button", { name: "Leave group gift" })).toBeVisible();
+  await shoot(cal, testInfo, "group-contributor-detail");
+  await closeGift(cal);
+
+  // Ann, whose wish it is, sees nothing of it.
+  await ann.goto("/my-list");
+  await expect(ann.getByText(v60)).toBeVisible();
+  await expect(ann.locator(".claim-tag, .group-tag")).toHaveCount(0);
+  await expect(ann.getByText(/bought|chip|group gift|getting it/i)).toHaveCount(0);
+  await shoot(ann, testInfo, "group-owner-view");
+
+  // Ben marks it bought, and gets two more gifts on his own: socks (bought) and the puzzle.
+  await ben.reload();
+  const buying = await openGift(ben, v60);
+  await expect(buying.getByText("Group gift · 2 in")).toBeVisible();
+  await buying.getByRole("button", { name: "Mark bought" }).click();
+  await expect(buying.getByText("Bought by you")).toBeVisible();
+  // Unclaiming now would drop Cal: it asks, and Ben keeps it.
+  await buying.getByRole("button", { name: "Unclaim" }).click();
+  const ask = buying.getByRole("alertdialog", { name: "Unclaim this gift?" });
+  await expect(ask).toContainText("It's marked bought. 1 person chipped in");
+  await shoot(ben, testInfo, "group-unclaim-confirm");
+  await ask.getByRole("button", { name: "Keep it" }).click();
+  await expect(buying.getByRole("button", { name: "Unclaim" })).toBeVisible();
+  await closeGift(ben);
+  await claim(ben, socks);
+  await claim(ben, puzzle);
+
+  // Ben's shopping list, from the family home: his two solo gifts count, the group gift doesn't.
+  await ben.goto("/");
+  await ben.getByRole("link", { name: "My shopping list" }).click();
+  await expect(ben.getByRole("heading", { level: 1, name: "My shopping list" })).toBeVisible();
+  const forAnn = ben.getByRole("list", { name: "Gifts for Ann Whitfield" });
+  const socksRow = forAnn.getByRole("listitem").filter({ hasText: socks });
+  await socksRow.getByRole("button", { name: "Bought" }).click();
+  await expect(socksRow.getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const totals = ben.getByRole("region", { name: "Totals" });
+  await expect(totals).toContainText("You're getting 2 gifts");
+  await expect(totals).toContainText("for 1 person · 1 bought · $26 spent");
+  await expect(totals).toContainText("Plus 1 group gift");
+  const groupRow = forAnn.getByRole("listitem").filter({ hasText: v60 });
+  await expect(groupRow).toContainText("Group");
+  await expect(groupRow).toContainText("Bought");
+  await expect(groupRow).toContainText("Group gift you organize · with Cal Whitfield");
+  await expect(groupRow.getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(forAnn.getByRole("listitem").filter({ hasText: puzzle })).toContainText("No price");
+  await shoot(ben, testInfo, "shopping-organizer");
+
+  // Cal's, from the account page: in on Ben's gift, without the organizer's switch.
+  await cal.goto("/account");
+  await cal.getByRole("main").getByRole("link", { name: "My shopping list" }).click();
+  await expect(cal.getByRole("region", { name: "Totals" })).toContainText(
+    "You're in on 1 group gift",
+  );
+  const calRow = cal
+    .getByRole("list", { name: "Gifts for Ann Whitfield" })
+    .getByRole("listitem")
+    .filter({ hasText: v60 });
+  await expect(calRow).toContainText("Group gift · Ben Okafor organizes · you're in");
+  await expect(calRow).toContainText("Bought");
+  await expect(calRow.getByRole("button")).toHaveCount(0);
+  await shoot(cal, testInfo, "shopping-contributor");
+
+  // Cal leaves the group; Ben's list shows nobody else in.
+  await openList(cal, "Ann Whitfield");
+  const leaving = await openGift(cal, v60);
+  await leaving.getByRole("button", { name: "Leave group gift" }).click();
+  await expect(leaving.getByRole("button", { name: "Chip in" })).toBeVisible();
+  await closeGift(cal);
+  await ben.reload();
+  await expect(groupRow).toContainText("Group gift you organize · nobody else in yet");
+
+  // From a claimed gift's detail straight to the shopping list: the list must be usable, not left
+  // inert behind the detail's modal, which stays in the hidden page after the navigation.
+  await openList(ben, "Ann Whitfield");
+  const fromDetail = await openGift(ben, puzzle);
+  await fromDetail.getByRole("link", { name: "My shopping list" }).click();
+  await expect(ben.getByRole("heading", { level: 1, name: "My shopping list" })).toBeVisible();
+  const puzzleRow = forAnn.getByRole("listitem").filter({ hasText: puzzle });
+  await puzzleRow.getByRole("button", { name: "Bought" }).click({ timeout: 10_000 });
+  await expect(puzzleRow.getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(totals).toContainText("1 bought gift has no price");
+  await ben.context().close();
+  await cal.context().close();
+});
+
+/** Presses the Bought switch in `row` and returns the HTTP status of the server action it posts. */
+async function pressBought(page: Page, row: Locator) {
+  const posted = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.request().headers()["next-action"] !== undefined,
+  );
+  await row.getByRole("button", { name: "Bought" }).click();
+  return (await posted).status();
+}
+
+test("a stale shopping list's Bought is a 404 once its claim is gone, and marks no newer claim", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const { ben, cal } = await whitfields(ann, browser, testInfo);
+  await cal.context().close();
+  const socks = ANN_WISHES[1].title;
+  const socksRow = (page: Page) =>
+    page
+      .getByRole("list", { name: "Gifts for Ann Whitfield" })
+      .getByRole("listitem")
+      .filter({ hasText: socks });
+
+  await openList(ben, "Ann Whitfield");
+  await claim(ben, socks);
+
+  // Ben's shopping list, left open in a second tab.
+  const stale = await ben.context().newPage();
+  await stale.goto("/shopping");
+  await expect(socksRow(stale).getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+
+  // In the first tab Ben unclaims the socks and claims them again: a new claim on the same wish.
+  const detail = await openGift(ben, socks);
+  await detail.getByRole("button", { name: "Unclaim" }).click();
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  await expect(detail.getByText("Claimed by you")).toBeVisible();
+  await closeGift(ben);
+
+  // The old tab's Bought names the first claim: a 404, and the new claim isn't bought.
+  expect(await pressBought(stale, socksRow(stale))).toBe(404);
+  await ben.goto("/shopping");
+  await expect(socksRow(ben).getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(ben.getByRole("region", { name: "Totals" })).toContainText("0 bought");
+
+  // A fresh list in the second tab, then Ben leaves the family from the first: its Bought is a
+  // 404 too, not a 200 with a reason.
+  await stale.goto("/shopping");
+  await expect(socksRow(stale).getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await ben.goto("/test/leave-family");
+  await ben.getByRole("button", { name: "Leave family" }).click();
+  await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
+  expect(await pressBought(stale, socksRow(stale))).toBe(404);
+  await ben.context().close();
 });

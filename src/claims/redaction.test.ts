@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
+import { eq } from "drizzle-orm";
+import { claims } from "@/db/schema";
+import type { ClaimId } from "@/db/ids";
 import {
   addAdult,
   addItem,
   addKid,
   claim,
+  contribute,
   createFamily,
   type TestMember,
 } from "@/db/test-fixtures";
@@ -39,6 +43,29 @@ async function claimed(owner: TestMember, claimer: TestMember, title = "Hario V6
   return { itemId, claimId: row.id };
 }
 
+/**
+ * `claimer` organizes a group gift on `owner`'s list: bought, still open to chip-in, with each of
+ * `contributors` in.
+ */
+async function groupGift(
+  owner: TestMember,
+  claimer: TestMember,
+  contributors: TestMember[],
+  title = "Stand mixer",
+) {
+  const itemId = await addItem(db, owner, { title });
+  const [row] = await claim(db, itemId, owner, claimer.id);
+  await db
+    .update(claims)
+    .set({ boughtAt: new Date(), chipInOpen: true })
+    .where(eq(claims.id, row.id));
+  for (const c of contributors) await contribute(db, row, c.id);
+  return { itemId, claimId: row.id };
+}
+
+/** Claim data in any spelling: the claim itself, bought state, chip-in and its contributors. */
+const CLAIM_WORDS = /claim|bought|chip|group|contribut/i;
+
 /** Every object key anywhere in `value`. */
 function allKeys(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(allKeys);
@@ -64,8 +91,24 @@ describe("redactForViewer", () => {
     expect(view?.viewerIs).toBe("owner");
   });
 
+  it("owner view has no bought, chip-in or contributor data", async () => {
+    const { ann, ben, cal } = await whitfields();
+    const { claimId } = await groupGift(ann, ben, [cal]);
+
+    const view = await getListView(db, ann, ann.id);
+
+    expect(view?.items.map((i) => i.title)).toEqual(["Stand mixer"]);
+    expect(allKeys(view).filter((key) => CLAIM_WORDS.test(key))).toEqual([]);
+    const json = JSON.stringify(view);
+    expect(json).not.toMatch(CLAIM_WORDS);
+    for (const leak of ["Ben Okafor", "Cal Whitfield", ben.id, cal.id, claimId]) {
+      expect(json).not.toContain(leak);
+    }
+    expect(view?.viewerIs).toBe("owner");
+  });
+
   it("owner view stays claim-free even when claims were loaded for it", async () => {
-    const { ann, ben } = await whitfields();
+    const { ann, ben, cal } = await whitfields();
     const { itemId } = await claimed(ann, ben);
     const loaded = (await getListView(db, ben, ann.id)) as ViewerListView;
 
@@ -74,13 +117,26 @@ describe("redactForViewer", () => {
       {
         owner: loaded.owner,
         items: loaded.items,
-        claims: [{ itemId, claimerMemberId: ben.id, claimerName: "Ben Okafor" }],
+        claims: [
+          {
+            id: crypto.randomUUID() as ClaimId,
+            itemId,
+            claimerMemberId: ben.id,
+            claimerName: "Ben Okafor",
+            bought: true,
+            chipInOpen: true,
+            contributors: [{ memberId: cal.id, name: "Cal Whitfield" }],
+          },
+        ],
       },
       ann,
     );
 
-    expect(allKeys(view).filter((key) => /claim/i.test(key))).toEqual([]);
-    expect(JSON.stringify(view)).not.toContain("Ben Okafor");
+    expect(allKeys(view).filter((key) => CLAIM_WORDS.test(key))).toEqual([]);
+    const json = JSON.stringify(view);
+    expect(json).not.toMatch(CLAIM_WORDS);
+    expect(json).not.toContain("Ben Okafor");
+    expect(json).not.toContain("Cal Whitfield");
     expect(view.viewerIs).toBe("owner");
   });
 
@@ -96,11 +152,23 @@ describe("redactForViewer", () => {
     expect(view?.items).toEqual([
       expect.objectContaining({
         title: "LEGO treehouse",
-        claim: { byMe: false, claimerName: "Ben Okafor" },
+        claim: {
+          id: expect.any(String),
+          byMe: false,
+          claimerName: "Ben Okafor",
+          bought: false,
+          group: null,
+        },
       }),
       expect.objectContaining({
         title: "Paint set",
-        claim: { byMe: true, claimerName: "Ann Whitfield" },
+        claim: {
+          id: expect.any(String),
+          byMe: true,
+          claimerName: "Ann Whitfield",
+          bought: false,
+          group: null,
+        },
       }),
       expect.objectContaining({ title: "Kite", claim: null }),
     ]);
@@ -115,15 +183,78 @@ describe("redactForViewer", () => {
     const asCal = await getListView(db, cal, ann.id);
 
     expect(asBen?.items.map((i) => ("claim" in i ? i.claim : "absent"))).toEqual([
-      { byMe: true, claimerName: "Ben Okafor" },
+      { id: expect.any(String), byMe: true, claimerName: "Ben Okafor", bought: false, group: null },
       null,
     ]);
     expect(asCal?.items.map((i) => ("claim" in i ? i.claim : "absent"))).toEqual([
-      { byMe: false, claimerName: "Ben Okafor" },
+      {
+        id: expect.any(String),
+        byMe: false,
+        claimerName: "Ben Okafor",
+        bought: false,
+        group: null,
+      },
       null,
     ]);
     // Who claimed is a name, never an id.
     expect(JSON.stringify(asCal)).not.toContain(ben.id);
+  });
+
+  it("manager sees bought and group gifts on kid list", async () => {
+    const { ann, ben, cal, maya } = await whitfields();
+    await groupGift(maya, ben, [cal], "LEGO treehouse");
+
+    const view = await getListView(db, ann, maya.id);
+
+    expect(view?.items).toEqual([
+      expect.objectContaining({
+        title: "LEGO treehouse",
+        claim: {
+          id: expect.any(String),
+          byMe: false,
+          claimerName: "Ben Okafor",
+          bought: true,
+          group: { open: true, count: 2, imIn: false, names: null },
+        },
+      }),
+    ]);
+  });
+
+  it("everyone sees how many are in; only the people in it see who", async () => {
+    const { ann, ben, cal } = await whitfields();
+    const dee = await addAdult(db, ann.familyId, "Dee Whitfield");
+    await groupGift(ann, ben, [cal], "Stand mixer");
+
+    const [asBen, asCal, asDee] = await Promise.all(
+      [ben, cal, dee].map((viewer) => getListView(db, viewer, ann.id)),
+    );
+    const claimOf = (view: typeof asBen) => (view as ViewerListView).items[0].claim;
+
+    const names = ["Ben Okafor", "Cal Whitfield"];
+    expect(claimOf(asBen)).toEqual({
+      id: expect.any(String),
+      byMe: true,
+      claimerName: "Ben Okafor",
+      bought: true,
+      group: { open: true, count: 2, imIn: false, names },
+    });
+    expect(claimOf(asCal)).toEqual({
+      id: expect.any(String),
+      byMe: false,
+      claimerName: "Ben Okafor",
+      bought: true,
+      group: { open: true, count: 2, imIn: true, names },
+    });
+    expect(claimOf(asDee)).toEqual({
+      id: expect.any(String),
+      byMe: false,
+      claimerName: "Ben Okafor",
+      bought: true,
+      group: { open: true, count: 2, imIn: false, names: null },
+    });
+    // Never an id, and the names only to the people in it.
+    expect(JSON.stringify(asDee)).not.toContain("Cal Whitfield");
+    expect(JSON.stringify([asBen, asCal, asDee])).not.toContain(cal.id);
   });
 
   it("types keep the views apart: a viewer's list is not an owner's, and owners' wishes have no claim", () => {

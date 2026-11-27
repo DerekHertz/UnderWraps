@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { cx } from "./cx";
 
 const FOCUSABLE =
@@ -43,6 +50,17 @@ export function Sheet({
       dialog.close();
     }
   }, [open]);
+
+  // With Cache Components, navigating away hides this page in React's <Activity> instead of
+  // unmounting it, and its DOM stays in the document. An open modal <dialog> left there would keep
+  // the next page inert, so close it whenever the page is hidden or unmounted; the effect above
+  // reopens it if the page comes back still open.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
+  }, []);
 
   function trapTab(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.key !== "Tab") return;
