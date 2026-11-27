@@ -158,7 +158,7 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
     });
   }
 
-  const CLAIM_LOCK = /from "claims".*for (share|update)/is;
+  const CLAIM_LOCK = /from "claims"[\s\S]*for (share|update)/i;
 
   describe("chip-in vs unclaim", () => {
     it("an unclaim that waited on a chip-in counts the newcomer and asks first", async () => {
@@ -282,9 +282,12 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
         const joined = [c, d, e].filter((r) => r.ok).length;
         expect(await contributorsOn(item)).toHaveLength(joined);
         for (const r of [c, d, e]) expect([true, "not_open"]).toContain(r.ok || r.reason);
-        expect(await chipIn(db, adult(cal), item)).toEqual(
-          c.ok ? { ok: true } : { ok: false, reason: "not_open" },
-        );
+        // Whoever lost the race stays out: the group is closed now.
+        const late = [cal, dee, eve].filter((_, i) => ![c, d, e][i].ok);
+        for (const member of late) {
+          expect(await chipIn(db, adult(member), item)).toEqual({ ok: false, reason: "not_open" });
+        }
+        expect(await contributorsOn(item)).toHaveLength(joined);
       }
     });
   });
@@ -383,7 +386,7 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
   describe("against #50's departures", () => {
     it("a chip-in by someone who is leaving waits for them to go, then is not_found", async () => {
       const { cal, item } = await openGroup();
-      const hold = await paused(/from "members".*for update/is);
+      const hold = await paused(/from "members"[\s\S]*for update/i);
 
       const leaving = departure(hold.db, cal);
       await hold.reached;

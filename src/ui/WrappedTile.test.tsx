@@ -150,6 +150,19 @@ describe("WrappedTile", () => {
     expect(tile().dataset.claim).toBe("other");
   });
 
+  it("a bought group gift says who bought it and how many are in, in the tag and the name", () => {
+    const group = { open: true, count: 3, imIn: true, names: null };
+    render(
+      <WrappedTile
+        item={socks}
+        ownerName="Aunt Dee"
+        viewer={claimedBy("Grandma Ruth", { bought: true, group })}
+      />,
+    );
+    expectName(/^Ruth bought it Group gift · 3 in · you're in Merino hiking socks/);
+    expect(tile().dataset.bought).toBe("");
+  });
+
   it("a top wish says so on the tag, beside a claim, and in the detail", async () => {
     setReducedMotion(true);
     render(

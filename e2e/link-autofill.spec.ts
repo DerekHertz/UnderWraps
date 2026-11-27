@@ -180,7 +180,7 @@ test("a broken picture falls back to the plain card, tile and detail", async ({
   const detail = page.getByRole("dialog");
   await expect(detail.getByRole("heading", { name: "Box kite" })).toBeVisible();
   await expect(detail.locator("[data-product-image]")).toHaveCount(0);
-  await detail.getByRole("button", { name: "Close" }).click();
+  await detail.getByRole("button", { name: "Close", exact: true }).click();
   await expect(detail).toBeHidden();
 
   await tile(MUG.title).click();

@@ -3,9 +3,13 @@
 import { useState, useTransition } from "react";
 import { setBought } from "@/claims/actions";
 import { Button } from "@/ui/Button";
+import { cx } from "@/ui/cx";
 import { Icon } from "@/ui/icons";
 
-/** "Bought", pressed or not, for a gift you organize. The action re-renders the list and totals. */
+/**
+ * "Bought", a switch (pressed: a green check; not: an empty circle), for a gift you organize. The
+ * action re-renders the list and its totals.
+ */
 export function BoughtToggle({ itemId, bought }: { itemId: string; bought: boolean }) {
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string>();
@@ -13,7 +17,9 @@ export function BoughtToggle({ itemId, bought }: { itemId: string; bought: boole
     <>
       <Button
         size="sm"
-        variant={bought ? "secondary" : "ghost"}
+        variant="secondary"
+        // Over the secondary variant's own border, fill and ink.
+        className={cx(bought && "border-me-ink! bg-me-bg! text-me-ink!")}
         aria-pressed={bought}
         disabled={pending}
         onClick={() =>
@@ -24,7 +30,7 @@ export function BoughtToggle({ itemId, bought }: { itemId: string; bought: boole
           })
         }
       >
-        <Icon name={bought ? "check" : "bag"} />
+        <Icon name={bought ? "check" : "circle"} />
         <span>Bought</span>
       </Button>
       {notice && (

@@ -25,6 +25,7 @@ const PATHS = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  circle: <circle cx="12" cy="12" r="7.5" />,
   people: (
     <>
       <circle cx="9" cy="8" r="3.2" />

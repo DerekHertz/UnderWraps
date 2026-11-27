@@ -49,6 +49,8 @@ This app replaces the chat history with one list per person:
 - A family home with a card per person: wish count, and for kids, who manages them.
 - A wishlist editor. Each wish has a title, a product link, an optional price and an optional note. Links must be http or https.
 - "I'll get this" and "Unclaim" on other people's wishes. Only the person who claimed a wish can unclaim it. Of any number of simultaneous claims, one wins.
+- Marking a claimed gift bought, and group gifts: the claimer (the organizer) can open a gift to chip-in, and other family members join or leave it. Just who's in, no amounts; money is settled outside the app. Unclaiming a bought gift, or one others chipped in on, asks first.
+- My shopping list (`/shopping`): every gift you're getting, grouped by person, with a bought switch and totals (claimed, bought, spent from known prices). Group gifts are listed but kept out of spent. It's linked from the family home, the account page and a claimed gift's detail; the phone header has no room for a sixth item.
 - Kid profiles. An adult adds a kid, edits the kid's list, claims on it like anyone else, and can remove the kid, which deletes their list and its claims.
 - A design built for phones first. The e2e suite runs every spec at 390×844 and 1440×900.
 
@@ -85,6 +87,8 @@ erDiagram
     members ||--o{ claims : "claims as an adult"
     lists ||--o{ items : "holds"
     items ||--o| claims : "at most one"
+    claims ||--o{ claim_contributors : "group gift"
+    members ||--o{ claim_contributors : "chips in"
 
     members {
         uuid id PK
@@ -104,7 +108,13 @@ erDiagram
     claims {
         uuid id PK
         uuid item_id FK "unique: one claim per item"
-        uuid claimer_member_id FK "an adult, never the owner"
+        uuid claimer_member_id FK "an adult, never the owner: the organizer"
+        timestamptz bought_at "null until bought"
+        bool chip_in_open
+    }
+    claim_contributors {
+        uuid claim_id FK "with the claim's family, owner and organizer"
+        uuid member_id FK "an adult, never the owner or organizer"
     }
 ```
 
@@ -157,28 +167,32 @@ Hiding a claim in the UI (a CSS class, a conditional in a client component) stil
 
 ### How it works
 
-- **One read path.** `claimsVisibleTo` (`src/db/claims.ts`) filters in SQL: it returns nothing when the viewer owns the list or belongs to a different family.
-- **One redaction step.** `redactForViewer` gives the owner an `OwnerListView`. It rebuilds each wish from its own fields (`id`, `title`, `url`, `priceCents`, `note`), so no claim key exists on the object, even if claims were loaded for it. Everyone else gets a `ViewerListView` where each wish has `claim: { byMe, claimerName } | null`. The claimer's id is never sent.
+- **One read path.** `claimsVisibleTo` (`src/db/claims.ts`) filters in SQL: it returns nothing when the viewer owns the list or belongs to a different family. Bought state and contributors are claim data and come only with the claims it returns.
+- **One redaction step.** `redactForViewer` gives the owner an `OwnerListView`. It rebuilds each wish from its own fields (`id`, `title`, `url`, `priceCents`, `note`), so no claim key exists on the object, even if claims were loaded for it. Everyone else gets a `ViewerListView` where each wish has `claim: { byMe, claimerName, bought, group } | null`. A group gift says whether it's open, how many are in and whether you are; who's in goes only to the people in it. No claimer's or contributor's id is ever sent.
 - **Types keep the views apart.** `OwnerListView` has no claim field, so code that renders it can't read one. TypeScript doesn't reject extra keys spread into an owner item, so the runtime tests carry the weight too.
-- **No side door to the table.** ESLint rejects importing the `claims` table from the schema module anywhere outside `src/db/` and `src/claims/`. It does not see dynamic `import()` or `require()`.
-- **Action results say little.** `claimItem` and `unclaimItem` return `{ ok: true }` or `{ ok: false, reason }`, never a claimer. An owner who tries to claim their own wish gets `own_item` whether or not the wish is claimed.
+- **No side door to the table.** ESLint rejects importing the `claims` and `claimContributors` tables from the schema module anywhere outside `src/db/` and `src/claims/`. It does not see dynamic `import()` or `require()`.
+- **Action results say little.** Every claim action (claim, unclaim, bought, chip-in open or closed, chip in, leave) returns `{ ok: true }` or `{ ok: false, reason }`, never a claimer or contributor. An owner acting on their own wish gets `own_item` whatever its claim looks like, and their page isn't re-rendered into the response.
 - **No list read is cached.** List pages read the session, so they render per request. Only the claim-free shell is prerendered.
 
-A kid never signs in, so a kid's list is never viewed by its owner. The adults who manage a kid see claims on it like everyone else.
+A kid never signs in, so a kid's list is never viewed by its owner. The adults who manage a kid see claims on it like everyone else, and may claim, organize or chip in on their kid's wishes.
+
+### Group gifts and their races
+
+There is still one claim per wish; a group gift is that claim plus `claim_contributors` rows. The database keeps a contributor in the item's family and away from the owner and the organizer (composite FK onto the claim, two checks), and drops their rows with the claim or with the member. Each claim action locks exactly one claim row, first: chip in and leave share-lock it, unclaim takes it for update, and bought or open/close update it. So a chip-in never lands in a closed or unclaimed gift, and an unclaim that asks for confirmation counted everyone who was in. None of them takes the user, family, invite or member locks that joining, leaving or removing a member takes, so they can't deadlock with those. `src/claims/group.postgres.test.ts` runs the races on a real Postgres server.
 
 ### How the tests prove it
 
-- `src/claims/redaction.test.ts` checks that the owner view has no key matching `/claim/i` and no claimer name in its JSON, including when claims were loaded for the owner.
+- `src/claims/redaction.test.ts` checks that the owner view has no key matching `/claim/i` and no claimer name in its JSON, including when claims were loaded for the owner, and (#52) no key or string about bought state, chip-in or contributors, with no contributor's name.
 - `src/db/claims.test.ts` and `src/claims/claims.test.ts` cover the SQL filter, the `own_item` answer, and "exactly one of many concurrent claims succeeds". `src/claims/claims.postgres.test.ts` runs the race on a real Postgres server.
-- `e2e/claim-redaction.spec.ts` signs in as three people. It records every HTML, RSC and server action response the owner's browser receives across a full load, client navigations and an edit, then asserts that none contains the claim's id, none matches `/claim/i`, and the owner's list responses never name the claimer.
+- `e2e/claim-redaction.spec.ts` signs in as three people. It records every HTML, RSC and server action response the owner's browser receives across a full load, client navigations and an edit, then asserts that none contains the claim's id, none matches `/claim/i` or mentions bought or a group gift, and the owner's list responses never name the claimer or a contributor. Its group-gift test runs the whole #52 flow at both sizes.
 - The broken-variant check: in [#9](https://github.com/DerekHertz/gift-app/issues/9), `redactForViewer` was changed to leave a `claim` key on the owner's items, while `claimsVisibleTo` still withheld the claimer's name in SQL. Two tests in `src/claims/redaction.test.ts` failed, "owner view contains no claim fields" and "owner view stays claim-free even when claims were loaded for it", and so did the owner e2e test, which named the leaking `/my-list` response. All passed on the fix ([proof in #37](https://github.com/DerekHertz/gift-app/pull/37)).
-- `pnpm verify` step 14, `owner-view-no-claims`, repeats the owner check in a real browser. Its recipe in `.claude/skills/verify-gift-app/SKILL.md` is the stronger variant: it breaks both files, so the SQL also returns the owner's claims and the redaction keeps them. The run then exits non-zero naming that step, because the owner's `/my-list` HTML names the claimer.
+- `pnpm verify` step 15, `owner-view-no-claims`, repeats the owner check in a real browser. Its recipe in `.claude/skills/verify-gift-app/SKILL.md` is the stronger variant: it breaks both files, so the SQL also returns the owner's claims and the redaction keeps them. The run then exits non-zero naming that step, because the owner's `/my-list` HTML names the claimer.
 
 ## How verification works
 
 - **Unit and integration tests (Vitest).** `pnpm test` runs `src/**/*.test.ts(x)`, `scripts/**/*.test.ts` and `next.config.test.ts` (`vitest.config.mts`). Database tests use a fresh in-memory PGlite database that applies the real migrations. Multi-session behavior that PGlite can't run, such as concurrent claims and the kid-manager trigger under two connections, lives in `*.postgres.test.ts` files. They run when `TEST_POSTGRES_URL` names a Postgres server where the role may create databases, and skip otherwise.
 - **End-to-end tests (Playwright).** `pnpm test:e2e` builds the app and runs it with `next start` on port 3100. A second `next dev` server on port 3101 has the test-only sign-in on, because that form can never exist in a production build. Two projects run every spec: `phone` (390×844, touch) and `laptop` (1440×900). Each run gets a fresh PGlite database in a temp folder.
-- **`pnpm verify`.** One command, 15 steps, a real Chromium at both sizes, on its own `next dev` and a disposable database. It signs in, creates a family, copies the invite, joins as a second user, adds a kid and wishes, unwraps a tile, claims and unclaims, checks the owner's view and network responses for claim data, checks that a kid's manager sees the claims, renames the second user on their account page and signs them out. It skips some flows the e2e suite covers, such as resetting the invite link, removing a wish, and renaming or removing a kid. It writes a screenshot per step per viewport to `verification-artifacts/<timestamp>/` and exits non-zero naming the failing step.
+- **`pnpm verify`.** One command, 22 steps, a real Chromium at both sizes, on its own `next dev` and a disposable database. It signs in, creates a family, copies the invite, joins as a second user, adds a kid and wishes, unwraps a tile, claims, marks bought and unclaims, checks the owner's view and network responses for claim, bought and group-gift data, checks that a kid's manager sees the claims, runs a group gift and both members' shopping lists, renames the second user on their account page and signs them out. It skips some flows the e2e suite covers, such as resetting the invite link, removing a wish, and renaming or removing a kid. It writes a screenshot per step per viewport to `verification-artifacts/<timestamp>/` and exits non-zero naming the failing step.
 - **CI.** GitHub Actions runs five jobs on every pull request and every push to `main`: Lint (ESLint and Prettier), Typecheck, Unit tests (against a `postgres:17` service, so the real-Postgres tests run), E2E (Playwright, Chromium) and Verify (non-required). The first four are required by project policy. Verify runs `pnpm verify` and uploads its screenshots as the `verification-artifacts` artifact; it reports pass or fail on every PR but doesn't block a merge.
 
 ## Local setup
@@ -243,7 +257,7 @@ Requires Node 22 (22.13+) and pnpm. Only the Node 22 line is supported (`engines
 | `pnpm typecheck`        | `next typegen && tsc --noEmit`                                                                                                                                                                                                                 |
 | `pnpm test`             | Vitest unit tests (`src/**/*.test.ts(x)`, `scripts/**/*.test.ts`, `next.config.test.ts`)                                                                                                                                                       |
 | `pnpm test:e2e`         | Playwright (Chromium, `phone` 390×844 + `laptop` 1440×900) runs `next build`, starts a fresh `next start` on port 3100 (`E2E_PORT`), then tests it; `pnpm e2e` is an alias                                                                     |
-| `pnpm verify`           | Drives the main journey (15 steps; not invite reset, wish removal, kid rename or removal) like a real user at 390×844 and 1440×900 on its own local `next dev` with fake data; see [How verification works](#how-verification-works) and below |
+| `pnpm verify`           | Drives the main journey (22 steps; not invite reset, wish removal, kid rename or removal) like a real user at 390×844 and 1440×900 on its own local `next dev` with fake data; see [How verification works](#how-verification-works) and below |
 | `pnpm db:seed`          | Loads the demo family (see [Demo data](#demo-data))                                                                                                                                                                                            |
 | `pnpm smoke:prod <url>` | Read-only checks that a deployed URL is a production build: `/sign-in` and `/api/auth/providers` offer Google only, `/dev/ui` is a 404, and `/test/seed-list` signed out is a 404 or a redirect to `/sign-in`                                  |
 | `pnpm smoke:local`      | `next build` + `next start` on a free port with a throwaway PGlite database, then the same checks                                                                                                                                              |

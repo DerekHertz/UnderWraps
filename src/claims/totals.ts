@@ -1,5 +1,7 @@
 // The shopping list's types and totals. Pure, so the page and the tests share one definition.
 
+import type { MemberId } from "@/db/ids";
+
 /**
  * solo: you claimed it and nobody else is in. organizer: you claimed it as a group gift (open to
  * chip-in, or others are in). contributor: someone else organizes it and you chipped in.
@@ -22,7 +24,7 @@ export type ShoppingEntry = {
 };
 
 /** The gifts you're getting for one person. */
-export type ShoppingPerson = { id: string; displayName: string; entries: ShoppingEntry[] };
+export type ShoppingPerson = { id: MemberId; displayName: string; entries: ShoppingEntry[] };
 
 /**
  * Only the gifts you're getting on your own count: `claimed` and `bought` are those, and `spent` is

@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { getMyShoppingList } from "@/claims/queries";
 import type { ShoppingEntry, ShoppingPerson, ShoppingTotals } from "@/claims/totals";
 import { APP_NAME } from "@/config/app";
-import type { MemberId } from "@/db/ids";
 import { memberPath } from "@/lists/paths";
 import { Card } from "@/ui/Card";
 import { joinNames } from "@/ui/claim";
@@ -70,26 +69,38 @@ function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** "You're getting 3 gifts · for 2 people · 1 bought · $34 spent", and what isn't counted. */
+/**
+ * "You're getting 3 gifts · for 2 people · 1 bought · $34 spent", and what isn't counted: bought
+ * gifts with no price, and group gifts, whose cost is settled outside the app.
+ */
 function Totals({ totals, people }: { totals: ShoppingTotals; people: number }) {
+  const { claimed, bought, unpriced, group } = totals;
   const notes = [
-    totals.unpriced > 0 &&
-      `${plural(totals.unpriced, "bought gift")} ${totals.unpriced === 1 ? "has" : "have"} no price, so ${totals.unpriced === 1 ? "it isn't" : "they aren't"} in spent.`,
-    totals.group > 0 &&
-      `Plus ${plural(totals.group, "group gift")}, shared outside the app and not counted here.`,
-  ].filter(Boolean);
+    unpriced > 0 &&
+      (unpriced === 1
+        ? "1 bought gift has no price, so it isn't in spent."
+        : `${unpriced} bought gifts have no price, so they aren't in spent.`),
+    group > 0 &&
+      claimed > 0 &&
+      `Plus ${plural(group, "group gift")}, settled outside the app and not counted here.`,
+    claimed === 0 && "Group gifts are settled outside the app, so nothing is counted here.",
+  ].filter((note): note is string => typeof note === "string");
   return (
-    <Card className="grid gap-1 p-[18px] laptop:p-6">
-      <section aria-label="Totals">
+    <Card className="p-[18px] laptop:p-6">
+      <section aria-label="Totals" className="grid gap-1">
         <h2 className="font-display text-section">
-          You&apos;re getting {plural(totals.claimed, "gift")}
+          {claimed > 0
+            ? `You're getting ${plural(claimed, "gift")}`
+            : `You're in on ${plural(group, "group gift")}`}
         </h2>
-        <p className="text-label text-ink-2">
-          for {plural(people, "person", "people")} · {totals.bought} bought ·{" "}
-          <b className="text-ink">{formatPrice(totals.spentCents)} spent</b>
-        </p>
+        {claimed > 0 && (
+          <p className="text-label text-ink-2">
+            for {plural(people, "person", "people")} · {bought} bought ·{" "}
+            <b className="text-ink">{formatPrice(totals.spentCents)} spent</b>
+          </p>
+        )}
         {notes.map((note) => (
-          <p key={note as string} className="mt-1 text-label text-ink-2">
+          <p key={note} className="text-label text-ink-2">
             {note}
           </p>
         ))}
@@ -108,7 +119,7 @@ function Person({ person }: { person: ShoppingPerson }) {
           For {person.displayName}
         </h2>
         <Link
-          href={memberPath(person.id as MemberId)}
+          href={memberPath(person.id)}
           className="-mr-1.5 inline-flex min-h-11 shrink-0 items-center gap-1 font-bold text-ink-2 no-underline"
         >
           <span>List</span>
@@ -124,37 +135,46 @@ function Person({ person }: { person: ShoppingPerson }) {
   );
 }
 
+/**
+ * One gift: its name (linking to the shop), its price ("Group" for a group gift), the group, and
+ * the bought switch for the organizer; a contributor sees a Bought chip instead.
+ */
 function Entry({ entry }: { entry: ShoppingEntry }) {
   const organizes = entry.role !== "contributor";
+  const price = entry.group
+    ? "Group"
+    : entry.priceCents === null
+      ? "No price"
+      : formatPrice(entry.priceCents);
   return (
     <li>
-      <Card className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 p-3.5 laptop:p-4">
-        <a
-          href={entry.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="min-h-11 font-bold break-words text-ink"
-        >
-          {entry.title}
-        </a>
-        <span className="font-display text-lead text-cobalt">
-          {entry.group
-            ? "Group"
-            : entry.priceCents === null
-              ? "No price"
-              : formatPrice(entry.priceCents)}
-        </span>
-        <p className="col-span-2 flex flex-wrap items-center gap-1.5 text-label text-ink-2">
-          {entry.bought && (
-            <span className="inline-flex items-center gap-1 rounded-pill bg-me-bg py-[3px] pr-[9px] pl-1.5 text-meta font-bold text-me-ink">
-              <Icon name="check" size={15} />
-              Bought
-            </span>
-          )}
-          {entry.group && <span>{groupWords(entry)}</span>}
-        </p>
+      <Card className="grid gap-1 px-3.5 py-2 laptop:px-4">
+        <div className="flex items-start justify-between gap-3">
+          <a
+            href={entry.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center font-bold break-words text-ink"
+          >
+            {entry.title}
+          </a>
+          <span className="inline-flex min-h-11 shrink-0 items-center font-display text-lead text-cobalt">
+            {price}
+          </span>
+        </div>
+        {(entry.group || (!organizes && entry.bought)) && (
+          <p className="flex flex-wrap items-center gap-1.5 text-label text-ink-2">
+            {!organizes && entry.bought && (
+              <span className="inline-flex items-center gap-1 rounded-pill bg-me-bg py-[3px] pr-[9px] pl-1.5 text-meta font-bold text-me-ink">
+                <Icon name="check" size={15} />
+                Bought
+              </span>
+            )}
+            {entry.group && <span>{groupWords(entry)}</span>}
+          </p>
+        )}
         {organizes && (
-          <div className="col-span-2 flex flex-wrap items-center gap-2">
+          <div className="pb-1.5">
             <BoughtToggle itemId={entry.itemId} bought={entry.bought} />
           </div>
         )}

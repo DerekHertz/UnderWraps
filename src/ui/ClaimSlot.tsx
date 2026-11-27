@@ -72,7 +72,7 @@ export function ClaimSlot({
             <>
               <Button
                 variant={claim.bought ? "ghost" : "secondary"}
-                onClick={() => on.onBought?.(!claim.bought)}
+                onClick={bind(on.onBought, !claim.bought)}
                 disabled={pending}
               >
                 <Icon name={claim.bought ? "retry" : "check"} />
@@ -80,13 +80,13 @@ export function ClaimSlot({
               </Button>
               <Button
                 variant="ghost"
-                onClick={() => on.onChipInOpen?.(!claim.group?.open)}
+                onClick={bind(on.onChipInOpen, !claim.group?.open)}
                 disabled={pending}
               >
                 <Icon name="people" />
                 <span>{claim.group?.open ? "Close chip-in" : "Open to chip-in"}</span>
               </Button>
-              <Button variant="ghost" onClick={() => on.onUnclaim?.(false)} disabled={pending}>
+              <Button variant="ghost" onClick={bind(on.onUnclaim, false)} disabled={pending}>
                 Unclaim
               </Button>
             </>
@@ -175,7 +175,7 @@ function ConfirmUnclaim({
       <p className="font-bold">Unclaim this gift?</p>
       <p className="text-label text-ink-2">{lost.join(" ")}</p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => onUnclaim?.(true)} disabled={pending}>
+        <Button size="sm" onClick={bind(onUnclaim, true)} disabled={pending}>
           Yes, unclaim
         </Button>
         <Button size="sm" variant="ghost" onClick={onCancelUnclaim} disabled={pending}>
@@ -184,6 +184,14 @@ function ConfirmUnclaim({
       </div>
     </div>
   );
+}
+
+/**
+ * `handler` called with `value`, or nothing without a handler: the /dev gallery renders this on the
+ * server, where a button can't carry a function.
+ */
+function bind<T>(handler: ((value: T) => void) | undefined, value: T) {
+  return handler && (() => handler(value));
 }
 
 function ShoppingLink() {
