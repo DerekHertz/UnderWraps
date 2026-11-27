@@ -48,6 +48,7 @@ This app replaces the chat history with one list per person:
 - Create a family and share one invite link (`/join/<token>`). A "Reset link" button revokes the old link and issues a new one.
 - A family home with a card per person: wish count, and for kids, who manages them.
 - A wishlist editor. Each wish has a title, a product link, an optional price and an optional note. Links must be http or https.
+- Many wishes at once: paste a list of links from anywhere, check each looked-up draft (name, price, picture, note, top wish) and add or discard it. Share a link from a phone straight into a new wish (Android share target; an iPhone Shortcut, set up at `/help/share`).
 - "I'll get this" and "Unclaim" on other people's wishes. Only the person who claimed a wish can unclaim it. Of any number of simultaneous claims, one wins.
 - Kid profiles. An adult adds a kid, edits the kid's list, claims on it like anyone else, and can remove the kid, which deletes their list and its claims.
 - A design built for phones first. The e2e suite runs every spec at 390×844 and 1440×900.
@@ -310,6 +311,12 @@ Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setu
 - Every mutation takes the actor from the session (`editor.ts`), loads the target list from the database (the item's own list, or the actor's for an add) and asks `canEditList(actor, list)` (`can-edit-list.ts`) before writing. Anything else is a 404. A client-sent item id only names the target.
 - `canEditList` allows the list's owner, or the adult who manages the kid that owns it (a `kid_managers` row in the same family). It is the one check for every list mutation.
 - `/my-list` reads its wishes through `getListView` (as the list's owner), so it gets the owner's claim-free view (see Claims below). The kid editor reads only wishes.
+
+### Bulk import and sharing (#59)
+
+`src/drafts/`: pasted text goes through `extractLinks` (`src/links/extract.ts`: http(s) links, deduplicated, at most 25). `queueImport` stores them as `wish_drafts` rows on the target list, in one transaction that locks the list (at most 50 drafts), skips links the list already has, and reserves the whole batch against the import rate limit (`reserveImport`, `link_import_counters`: 100 links an hour per user, all or nothing; single-link autofill keeps its own 30 per 10 minutes). The import screen then asks `lookUpDrafts` for three at a time; each call takes waiting drafts in one `UPDATE ... RETURNING`, so a link is fetched at most once, through the same `previewUrl` (SSRF-guarded fetcher and parser) as autofill. Each draft is reviewed in the single-wish editor and approved (`approveDraft`: `itemInput`, then delete the draft and add the wish in one transaction) or discarded. Drafts are never read outside the import screen. Every action goes through `canEditList`, so a kid's manager imports onto the kid's list and anyone else gets a 404.
+
+`/add?url=` (and `?text=`, for Android apps that share text) opens My list with the new-wish sheet on that link; the browser looks it up after render through the rate-limited `previewLink`. `src/app/manifest.ts` declares the Android share target; `/help/share` has the iPhone Shortcut steps, with this site's origin filled in.
 
 ### Kids
 
