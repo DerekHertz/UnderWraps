@@ -428,8 +428,8 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
   });
 
   describe("against the family's deletion (#50's last adult leaving)", () => {
-    // Each claim write locks its actor's member row before any claim row (step 4 of #50's lock
-    // order), so a deletion that holds every member row can't also be waiting on its claim lock.
+    // Each claim write holds the family row FOR SHARE before any claim row, and the deletion
+    // locks the family row first, so neither can be holding what the other waits for.
     for (const [name, act] of [
       ["a chip-in", (on: Db, g: Group) => chipIn(on, adult(g.cal), g.item)],
       ["a leave", (on: Db, g: Group) => leaveChipIn(on, adult(g.dee), g.item)],

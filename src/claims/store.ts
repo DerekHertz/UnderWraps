@@ -2,7 +2,7 @@ import { and, count, eq, sql } from "drizzle-orm";
 import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { ItemId } from "@/db/ids";
-import { claimContributors, claims, items, members } from "@/db/schema";
+import { claimContributors, claims, families, items, members } from "@/db/schema";
 
 // Claiming, buying and chipping in, on any database handle (the app's, or a test's). The actor
 // comes from the session; a client-sent item id only names the item. Results say what happened and
@@ -16,19 +16,18 @@ import { claimContributors, claims, items, members } from "@/db/schema";
 // unclaim. That includes the adult who manages a kid: the kid owns their list, and parents buying
 // for their own kids is the point, so a manager may claim, organize or chip in on their kid's wish.
 //
-// Lock order. Every write here is one transaction that follows the family-wide order in
-// src/family/store.ts (#50): it starts at step 4, the acting adult's member row FOR KEY SHARE
-// (lockActor), and only then reads the item and locks exactly one claim row, then that claim's
-// contributor rows:
+// Locks. Every write here is one transaction that takes the family row FOR SHARE first
+// (withFamilyWrite), rechecks under it that the actor is still an adult in the family, and only
+// then reads the item and locks exactly one claim row, then that claim's contributor rows:
 // - chip in and leave take the claim row FOR SHARE, so any number of them run side by side;
 // - unclaim takes it FOR UPDATE, and marking bought or opening/closing chip-in update it, so each
 //   waits for the chip-ins and leaves in flight and they wait for it. A chip-in that waited re-reads
 //   the row, and finds it closed or gone.
-// A departure (leave, remove, or the last adult deleting the family) holds member rows while its
-// cascade reaches items, claims and contributor rows. Taking the actor's member row first means a
-// claim write either finishes before the departure gets that row or waits for it and then finds
-// the actor gone ("not_found"); it never holds a claim lock the departure is waiting on while it
-// waits for a member row. The insert of a contributor row KEY SHAREs the same member row again.
+// The family row is the one serialization point against membership changes (#50): a leave, a
+// removal or the last adult deleting the family locks it FOR NO KEY UPDATE or stronger, which
+// conflicts with FOR SHARE. So a claim write either finishes before a departure starts, or waits
+// for it and then finds the actor (or the item) gone: "not_found". Claim writes don't conflict
+// with each other at the family row; they meet only at the claim row.
 
 export type ClaimResult =
   { ok: true } | { ok: false; reason: "already_claimed" | "own_item" | "not_found" };
@@ -64,22 +63,36 @@ type Target =
   | { ok: false; reason: "own_item" | "not_found" };
 
 /**
- * Step 4 of the lock order: the acting adult's member row, FOR KEY SHARE, for the rest of the
- * transaction. False when they are no longer an adult member of their family.
+ * Runs `fn` in one transaction holding the actor's family row FOR SHARE, once the actor is
+ * rechecked under that lock: still an adult member of the family. Null when they aren't (or the
+ * family is gone). The single entry point for claim writes; #50's family-write helper can take its
+ * place without changing the callers.
  */
-async function lockActor(tx: Tx, actor: AdultMember): Promise<boolean> {
-  const [me] = await tx
-    .select({ id: members.id })
-    .from(members)
-    .where(
-      and(
-        eq(members.id, actor.id),
-        eq(members.familyId, actor.familyId),
-        eq(members.kind, "adult"),
-      ),
-    )
-    .for("key share");
-  return me !== undefined;
+function withFamilyWrite<R>(
+  db: Db,
+  actor: AdultMember,
+  fn: (tx: Tx) => Promise<R>,
+): Promise<R | null> {
+  return db.transaction(async (tx) => {
+    const [family] = await tx
+      .select({ id: families.id })
+      .from(families)
+      .where(eq(families.id, actor.familyId))
+      .for("share");
+    if (!family) return null;
+    const [me] = await tx
+      .select({ id: members.id })
+      .from(members)
+      .where(
+        and(
+          eq(members.id, actor.id),
+          eq(members.familyId, actor.familyId),
+          eq(members.kind, "adult"),
+        ),
+      );
+    if (!me) return null;
+    return fn(tx);
+  });
 }
 
 /**
@@ -99,9 +112,9 @@ async function claimable(tx: Tx, actor: AdultMember, itemId: ItemId): Promise<Ta
 type Refusal = Exclude<Target, { ok: true }>;
 
 /**
- * Runs `write` in one transaction that first locks the actor (step 4) and checks the item is one
- * they may act on. A write that loses a race with a deletion (of the item, or of the actor's
- * membership) is "not_found".
+ * A claim write: under withFamilyWrite, checks the item is one the actor may act on, then runs
+ * `write`. A write that loses a race with a deletion (of the item, or of the actor's membership)
+ * is "not_found".
  */
 async function claimWrite<R>(
   db: Db,
@@ -110,12 +123,12 @@ async function claimWrite<R>(
   write: (tx: Tx, item: { ownerMemberId: AdultMember["id"] }) => Promise<R>,
 ): Promise<R | Refusal> {
   try {
-    return await db.transaction(async (tx): Promise<R | Refusal> => {
-      if (!(await lockActor(tx, actor))) return { ok: false, reason: "not_found" };
+    const result = await withFamilyWrite(db, actor, async (tx): Promise<R | Refusal> => {
       const target = await claimable(tx, actor, itemId);
       if (!target.ok) return target;
       return write(tx, target.item);
     });
+    return result ?? { ok: false, reason: "not_found" };
   } catch (error) {
     if (isForeignKeyViolation(error)) return { ok: false, reason: "not_found" };
     throw error;
