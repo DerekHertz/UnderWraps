@@ -2,7 +2,7 @@ import { and, count, eq, sql } from "drizzle-orm";
 import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { ItemId } from "@/db/ids";
-import { claimContributors, claims, items } from "@/db/schema";
+import { claimContributors, claims, items, members } from "@/db/schema";
 
 // Claiming, buying and chipping in, on any database handle (the app's, or a test's). The actor
 // comes from the session; a client-sent item id only names the item. Results say what happened and
@@ -16,18 +16,19 @@ import { claimContributors, claims, items } from "@/db/schema";
 // unclaim. That includes the adult who manages a kid: the kid owns their list, and parents buying
 // for their own kids is the point, so a manager may claim, organize or chip in on their kid's wish.
 //
-// Lock order. Every transaction here locks exactly one claim row, first, and only then touches
-// that claim's contributor rows:
+// Lock order. Every write here is one transaction that follows the family-wide order in
+// src/family/store.ts (#50): it starts at step 4, the acting adult's member row FOR KEY SHARE
+// (lockActor), and only then reads the item and locks exactly one claim row, then that claim's
+// contributor rows:
 // - chip in and leave take the claim row FOR SHARE, so any number of them run side by side;
 // - unclaim takes it FOR UPDATE, and marking bought or opening/closing chip-in update it, so each
 //   waits for the chip-ins and leaves in flight and they wait for it. A chip-in that waited re-reads
 //   the row, and finds it closed or gone.
-// None of them locks a user, family, invite or member row. src/family/store.ts takes those, in that
-// order, when someone joins, leaves or is removed, and a departure then deletes the member row,
-// which cascades into their claims and contributor rows. So a departure may wait here for a claim
-// lock, but nothing here waits for a departure, with one exception that can't close a cycle: a
-// chip-in's foreign-key check KEY SHARE-locks the contributor's own member row, last. If that
-// member is the one leaving, the chip-in waits for them to go and then answers "not_found".
+// A departure (leave, remove, or the last adult deleting the family) holds member rows while its
+// cascade reaches items, claims and contributor rows. Taking the actor's member row first means a
+// claim write either finishes before the departure gets that row or waits for it and then finds
+// the actor gone ("not_found"); it never holds a claim lock the departure is waiting on while it
+// waits for a member row. The insert of a contributor row KEY SHAREs the same member row again.
 
 export type ClaimResult =
   { ok: true } | { ok: false; reason: "already_claimed" | "own_item" | "not_found" };
@@ -63,11 +64,30 @@ type Target =
   | { ok: false; reason: "own_item" | "not_found" };
 
 /**
+ * Step 4 of the lock order: the acting adult's member row, FOR KEY SHARE, for the rest of the
+ * transaction. False when they are no longer an adult member of their family.
+ */
+async function lockActor(tx: Tx, actor: AdultMember): Promise<boolean> {
+  const [me] = await tx
+    .select({ id: members.id })
+    .from(members)
+    .where(
+      and(
+        eq(members.id, actor.id),
+        eq(members.familyId, actor.familyId),
+        eq(members.kind, "adult"),
+      ),
+    )
+    .for("key share");
+  return me !== undefined;
+}
+
+/**
  * The item, if it is in the actor's family and isn't theirs. An item on another family's list is
  * "not_found", the same as one that doesn't exist.
  */
-async function claimable(db: Db, actor: AdultMember, itemId: ItemId): Promise<Target> {
-  const [item] = await db
+async function claimable(tx: Tx, actor: AdultMember, itemId: ItemId): Promise<Target> {
+  const [item] = await tx
     .select({ ownerMemberId: items.ownerMemberId })
     .from(items)
     .where(and(eq(items.id, itemId), eq(items.familyId, actor.familyId)));
@@ -76,32 +96,52 @@ async function claimable(db: Db, actor: AdultMember, itemId: ItemId): Promise<Ta
   return { ok: true, item };
 }
 
+type Refusal = Exclude<Target, { ok: true }>;
+
+/**
+ * Runs `write` in one transaction that first locks the actor (step 4) and checks the item is one
+ * they may act on. A write that loses a race with a deletion (of the item, or of the actor's
+ * membership) is "not_found".
+ */
+async function claimWrite<R>(
+  db: Db,
+  actor: AdultMember,
+  itemId: ItemId,
+  write: (tx: Tx, item: { ownerMemberId: AdultMember["id"] }) => Promise<R>,
+): Promise<R | Refusal> {
+  try {
+    return await db.transaction(async (tx): Promise<R | Refusal> => {
+      if (!(await lockActor(tx, actor))) return { ok: false, reason: "not_found" };
+      const target = await claimable(tx, actor, itemId);
+      if (!target.ok) return target;
+      return write(tx, target.item);
+    });
+  } catch (error) {
+    if (isForeignKeyViolation(error)) return { ok: false, reason: "not_found" };
+    throw error;
+  }
+}
+
 /**
  * `actor` is getting `itemId`. Anyone in the item's family may claim it except its owner. The
  * `claims_item_unique` constraint is the only thing that decides a race: the insert does nothing on
  * conflict, so of any number of concurrent claims exactly one row lands and every other caller gets
  * "already_claimed", never an error.
  */
-export async function claimItem(db: Db, actor: AdultMember, itemId: ItemId): Promise<ClaimResult> {
-  const target = await claimable(db, actor, itemId);
-  if (!target.ok) return target;
-  try {
-    const inserted = await db
+export function claimItem(db: Db, actor: AdultMember, itemId: ItemId): Promise<ClaimResult> {
+  return claimWrite(db, actor, itemId, async (tx, item): Promise<ClaimResult> => {
+    const inserted = await tx
       .insert(claims)
       .values({
         itemId,
-        ownerMemberId: target.item.ownerMemberId,
+        ownerMemberId: item.ownerMemberId,
         familyId: actor.familyId,
         claimerMemberId: actor.id,
       })
       .onConflictDoNothing({ target: claims.itemId })
       .returning({ id: claims.id });
     return inserted.length === 1 ? { ok: true } : { ok: false, reason: "already_claimed" };
-  } catch (error) {
-    // The item was deleted between the lookup and the insert (claims_item_fk).
-    if (isForeignKeyViolation(error)) return { ok: false, reason: "not_found" };
-    throw error;
-  }
+  });
 }
 
 /**
@@ -109,15 +149,13 @@ export async function claimItem(db: Db, actor: AdultMember, itemId: ItemId): Pro
  * one others chipped in on, asks first ("confirm") and goes only when `confirmed`; its contributors
  * go with it.
  */
-export async function unclaimItem(
+export function unclaimItem(
   db: Db,
   actor: AdultMember,
   itemId: ItemId,
   { confirmed = false }: { confirmed?: boolean } = {},
 ): Promise<UnclaimResult> {
-  const target = await claimable(db, actor, itemId);
-  if (!target.ok) return target;
-  return db.transaction(async (tx): Promise<UnclaimResult> => {
+  return claimWrite(db, actor, itemId, async (tx): Promise<UnclaimResult> => {
     const [claim] = await tx
       .select({ id: claims.id, boughtAt: claims.boughtAt })
       .from(claims)
@@ -159,20 +197,20 @@ export function setChipIn(
   return updateOwnClaim(db, actor, itemId, { chipInOpen: open });
 }
 
-async function updateOwnClaim(
+function updateOwnClaim(
   db: Db,
   actor: AdultMember,
   itemId: ItemId,
   set: Partial<{ boughtAt: ReturnType<typeof sql> | null; chipInOpen: boolean }>,
 ): Promise<OrganizerResult> {
-  const target = await claimable(db, actor, itemId);
-  if (!target.ok) return target;
-  const updated = await db
-    .update(claims)
-    .set(set)
-    .where(and(eq(claims.itemId, itemId), eq(claims.claimerMemberId, actor.id)))
-    .returning({ id: claims.id });
-  return updated.length === 1 ? { ok: true } : { ok: false, reason: "not_claimer" };
+  return claimWrite(db, actor, itemId, async (tx): Promise<OrganizerResult> => {
+    const updated = await tx
+      .update(claims)
+      .set(set)
+      .where(and(eq(claims.itemId, itemId), eq(claims.claimerMemberId, actor.id)))
+      .returning({ id: claims.id });
+    return updated.length === 1 ? { ok: true } : { ok: false, reason: "not_claimer" };
+  });
 }
 
 /** The claim on `itemId`, share-locked for a chip-in or a leave (see the lock order above). */
@@ -195,42 +233,32 @@ async function shareLockClaim(tx: Tx, actor: AdultMember, itemId: ItemId) {
  * `actor` chips in on the group gift for `itemId`. Chipping in twice, or twice at once, leaves
  * them in once.
  */
-export async function chipIn(db: Db, actor: AdultMember, itemId: ItemId): Promise<ChipInResult> {
-  const target = await claimable(db, actor, itemId);
-  if (!target.ok) return target;
-  try {
-    return await db.transaction(async (tx): Promise<ChipInResult> => {
-      const claim = await shareLockClaim(tx, actor, itemId);
-      if (claim?.claimerMemberId === actor.id) return { ok: false, reason: "organizer" };
-      if (!claim?.chipInOpen) return { ok: false, reason: "not_open" };
-      await tx
-        .insert(claimContributors)
-        .values({
-          claimId: claim.id,
-          familyId: claim.familyId,
-          ownerMemberId: claim.ownerMemberId,
-          claimerMemberId: claim.claimerMemberId,
-          memberId: actor.id,
-        })
-        .onConflictDoNothing();
-      return { ok: true };
-    });
-  } catch (error) {
-    // The actor left or was removed from the family mid-request (claim_contributors_member_fk).
-    if (isForeignKeyViolation(error)) return { ok: false, reason: "not_found" };
-    throw error;
-  }
+export function chipIn(db: Db, actor: AdultMember, itemId: ItemId): Promise<ChipInResult> {
+  return claimWrite(db, actor, itemId, async (tx): Promise<ChipInResult> => {
+    const claim = await shareLockClaim(tx, actor, itemId);
+    if (claim?.claimerMemberId === actor.id) return { ok: false, reason: "organizer" };
+    if (!claim?.chipInOpen) return { ok: false, reason: "not_open" };
+    await tx
+      .insert(claimContributors)
+      .values({
+        claimId: claim.id,
+        familyId: claim.familyId,
+        ownerMemberId: claim.ownerMemberId,
+        claimerMemberId: claim.claimerMemberId,
+        memberId: actor.id,
+      })
+      .onConflictDoNothing();
+    return { ok: true };
+  });
 }
 
 /** `actor` leaves the group gift for `itemId`. Only their own row goes. */
-export async function leaveChipIn(
+export function leaveChipIn(
   db: Db,
   actor: AdultMember,
   itemId: ItemId,
 ): Promise<LeaveChipInResult> {
-  const target = await claimable(db, actor, itemId);
-  if (!target.ok) return target;
-  return db.transaction(async (tx): Promise<LeaveChipInResult> => {
+  return claimWrite(db, actor, itemId, async (tx): Promise<LeaveChipInResult> => {
     const claim = await shareLockClaim(tx, actor, itemId);
     if (claim?.claimerMemberId === actor.id) return { ok: false, reason: "organizer" };
     if (!claim) return { ok: false, reason: "not_in" };

@@ -58,6 +58,8 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
     return { familyId, ann, ben, cal, dee, eve, item };
   }
 
+  type Group = Awaited<ReturnType<typeof openGroup>>;
+
   async function claimOn(itemId: ItemId) {
     const [row] = await db.select().from(claims).where(eq(claims.itemId, itemId));
     return row;
@@ -82,6 +84,12 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
        where c.id is null or m.id is null`,
     );
     return Number(rows[0].n);
+  }
+
+  /** A rejected query as its Postgres code (40P01 is a deadlock) and first line. */
+  function failure(reason: unknown) {
+    const error = reason as { message?: string; cause?: { code?: string } };
+    return `${error.cause?.code ?? "?"} ${String(error.message).split("\n")[0]}`;
   }
 
   /** Sessions of this test database waiting on a lock right now. */
@@ -158,6 +166,32 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
     });
   }
 
+  /**
+   * The last adult's leave (#50): user, family and invite locks, then the family row deleted. Its
+   * cascade deletes every member row in one statement, and only then their lists, items, claims and
+   * contributor rows, so it holds all the family's member rows while it waits on any claim.
+   */
+  function familyDeletion(on: Db, last: TestMember) {
+    return on.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ userId: members.userId })
+        .from(members)
+        .where(eq(members.id, last.id));
+      await tx.select().from(users).where(eq(users.id, row.userId!)).for("no key update");
+      await tx
+        .select({ id: families.id })
+        .from(families)
+        .where(eq(families.id, last.familyId))
+        .for("no key update");
+      await tx
+        .select({ id: invites.id })
+        .from(invites)
+        .where(eq(invites.familyId, last.familyId))
+        .for("update");
+      await tx.delete(families).where(eq(families.id, last.familyId));
+    });
+  }
+
   const CLAIM_LOCK = /from "claims"[\s\S]*for (share|update)/i;
 
   describe("chip-in vs unclaim", () => {
@@ -212,7 +246,17 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
           expect(joined).toBe(0);
           expect(await claimOn(item)).toBeUndefined();
         } else {
-          expect(u).toEqual({ ok: false, reason: "confirm", bought: false, contributors: joined });
+          // It asked about whoever was in when it ran (more may have joined after) and dropped
+          // nobody.
+          expect(u).toEqual({
+            ok: false,
+            reason: "confirm",
+            bought: false,
+            contributors: expect.any(Number),
+          });
+          const asked = (u as { contributors: number }).contributors;
+          expect(asked).toBeGreaterThanOrEqual(1);
+          expect(asked).toBeLessThanOrEqual(joined);
           expect(await contributorsOn(item)).toHaveLength(joined);
         }
       }
@@ -383,6 +427,59 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
     });
   });
 
+  describe("against the family's deletion (#50's last adult leaving)", () => {
+    // Each claim write locks its actor's member row before any claim row (step 4 of #50's lock
+    // order), so a deletion that holds every member row can't also be waiting on its claim lock.
+    for (const [name, act] of [
+      ["a chip-in", (on: Db, g: Group) => chipIn(on, adult(g.cal), g.item)],
+      ["a leave", (on: Db, g: Group) => leaveChipIn(on, adult(g.dee), g.item)],
+      [
+        "an unclaim",
+        (on: Db, g: Group) => unclaimItem(on, adult(g.ben), g.item, { confirmed: true }),
+      ],
+    ] as const) {
+      it(`${name} holding its claim lock, then the family deleted: no deadlock`, async () => {
+        const g = await openGroup();
+        await chipIn(db, adult(g.dee), g.item);
+        const hold = await paused(CLAIM_LOCK);
+
+        const acting = act(hold.db, g);
+        await hold.reached;
+        const deleting = familyDeletion(db, g.ann);
+        await until(async () => (await waitingOnLocks()) === 1);
+        hold.release();
+
+        const results = await Promise.allSettled([acting, deleting]);
+        expect(results.map((r) => (r.status === "rejected" ? failure(r.reason) : "ok"))).toEqual([
+          "ok",
+          "ok",
+        ]);
+        expect(await claimOn(g.item)).toBeUndefined();
+        expect(await orphans()).toBe(0);
+      });
+    }
+
+    it("free-for-all: every claim action and the deletion, never an error", async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const g = await openGroup();
+        await chipIn(db, adult(g.dee), g.item);
+        const results = await Promise.allSettled([
+          chipIn(db, adult(g.cal), g.item),
+          chipIn(db, adult(g.eve), g.item),
+          leaveChipIn(db, adult(g.dee), g.item),
+          setBought(db, adult(g.ben), g.item, true),
+          setChipIn(db, adult(g.ben), g.item, false),
+          unclaimItem(db, adult(g.ben), g.item, { confirmed: round % 2 === 0 }),
+          familyDeletion(db, g.ann),
+        ]);
+        const failures = results.filter((r) => r.status === "rejected");
+        expect(failures.map((f) => failure((f as PromiseRejectedResult).reason))).toEqual([]);
+        expect(await claimOn(g.item)).toBeUndefined();
+      }
+      expect(await orphans()).toBe(0);
+    });
+  });
+
   describe("against #50's departures", () => {
     it("a chip-in by someone who is leaving waits for them to go, then is not_found", async () => {
       const { cal, item } = await openGroup();
@@ -439,7 +536,7 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
           rotateInvite(db, familyId, ann.id),
         ]);
         const failures = results.filter((r) => r.status === "rejected");
-        expect(failures.map((f) => String((f as PromiseRejectedResult).reason))).toEqual([]);
+        expect(failures.map((f) => failure((f as PromiseRejectedResult).reason))).toEqual([]);
       }
       expect(await orphans()).toBe(0);
     });
