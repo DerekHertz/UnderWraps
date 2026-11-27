@@ -81,12 +81,8 @@
           "name": "accounts_user_id_users_id_fk",
           "tableFrom": "accounts",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -94,10 +90,7 @@
       "compositePrimaryKeys": {
         "accounts_provider_provider_account_id_pk": {
           "name": "accounts_provider_provider_account_id_pk",
-          "columns": [
-            "provider",
-            "provider_account_id"
-          ]
+          "columns": ["provider", "provider_account_id"]
         }
       },
       "uniqueConstraints": {},
@@ -180,18 +173,8 @@
           "name": "claim_contributors_claim_fk",
           "tableFrom": "claim_contributors",
           "tableTo": "claims",
-          "columnsFrom": [
-            "claim_id",
-            "family_id",
-            "owner_member_id",
-            "claimer_member_id"
-          ],
-          "columnsTo": [
-            "id",
-            "family_id",
-            "owner_member_id",
-            "claimer_member_id"
-          ],
+          "columnsFrom": ["claim_id", "family_id", "owner_member_id", "claimer_member_id"],
+          "columnsTo": ["id", "family_id", "owner_member_id", "claimer_member_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -199,16 +182,8 @@
           "name": "claim_contributors_member_fk",
           "tableFrom": "claim_contributors",
           "tableTo": "members",
-          "columnsFrom": [
-            "member_id",
-            "family_id",
-            "member_kind"
-          ],
-          "columnsTo": [
-            "id",
-            "family_id",
-            "kind"
-          ],
+          "columnsFrom": ["member_id", "family_id", "member_kind"],
+          "columnsTo": ["id", "family_id", "kind"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -216,10 +191,7 @@
       "compositePrimaryKeys": {
         "claim_contributors_claim_id_member_id_pk": {
           "name": "claim_contributors_claim_id_member_id_pk",
-          "columns": [
-            "claim_id",
-            "member_id"
-          ]
+          "columns": ["claim_id", "member_id"]
         }
       },
       "uniqueConstraints": {},
@@ -340,16 +312,8 @@
           "name": "claims_item_fk",
           "tableFrom": "claims",
           "tableTo": "items",
-          "columnsFrom": [
-            "item_id",
-            "owner_member_id",
-            "family_id"
-          ],
-          "columnsTo": [
-            "id",
-            "owner_member_id",
-            "family_id"
-          ],
+          "columnsFrom": ["item_id", "owner_member_id", "family_id"],
+          "columnsTo": ["id", "owner_member_id", "family_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -357,16 +321,8 @@
           "name": "claims_claimer_fk",
           "tableFrom": "claims",
           "tableTo": "members",
-          "columnsFrom": [
-            "claimer_member_id",
-            "family_id",
-            "claimer_kind"
-          ],
-          "columnsTo": [
-            "id",
-            "family_id",
-            "kind"
-          ],
+          "columnsFrom": ["claimer_member_id", "family_id", "claimer_kind"],
+          "columnsTo": ["id", "family_id", "kind"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -376,19 +332,12 @@
         "claims_item_unique": {
           "name": "claims_item_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "item_id"
-          ]
+          "columns": ["item_id"]
         },
         "claims_id_family_owner_claimer_unique": {
           "name": "claims_id_family_owner_claimer_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "family_id",
-            "owner_member_id",
-            "claimer_member_id"
-          ]
+          "columns": ["id", "family_id", "owner_member_id", "claimer_member_id"]
         }
       },
       "policies": {},
@@ -515,12 +464,8 @@
           "name": "invites_family_id_families_id_fk",
           "tableFrom": "invites",
           "tableTo": "families",
-          "columnsFrom": [
-            "family_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["family_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -528,16 +473,8 @@
           "name": "invites_creator_fk",
           "tableFrom": "invites",
           "tableTo": "members",
-          "columnsFrom": [
-            "created_by_member_id",
-            "family_id",
-            "creator_kind"
-          ],
-          "columnsTo": [
-            "id",
-            "family_id",
-            "kind"
-          ],
+          "columnsFrom": ["created_by_member_id", "family_id", "creator_kind"],
+          "columnsTo": ["id", "family_id", "kind"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -547,9 +484,7 @@
         "invites_token_unique": {
           "name": "invites_token_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "token"
-          ]
+          "columns": ["token"]
         }
       },
       "policies": {},
@@ -681,16 +616,8 @@
           "name": "items_list_fk",
           "tableFrom": "items",
           "tableTo": "lists",
-          "columnsFrom": [
-            "list_id",
-            "owner_member_id",
-            "family_id"
-          ],
-          "columnsTo": [
-            "id",
-            "member_id",
-            "family_id"
-          ],
+          "columnsFrom": ["list_id", "owner_member_id", "family_id"],
+          "columnsTo": ["id", "member_id", "family_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -700,11 +627,7 @@
         "items_id_owner_family_unique": {
           "name": "items_id_owner_family_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "owner_member_id",
-            "family_id"
-          ]
+          "columns": ["id", "owner_member_id", "family_id"]
         }
       },
       "policies": {},
@@ -806,16 +729,8 @@
           "name": "kid_managers_kid_fk",
           "tableFrom": "kid_managers",
           "tableTo": "members",
-          "columnsFrom": [
-            "kid_member_id",
-            "family_id",
-            "kid_kind"
-          ],
-          "columnsTo": [
-            "id",
-            "family_id",
-            "kind"
-          ],
+          "columnsFrom": ["kid_member_id", "family_id", "kid_kind"],
+          "columnsTo": ["id", "family_id", "kind"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -823,16 +738,8 @@
           "name": "kid_managers_manager_fk",
           "tableFrom": "kid_managers",
           "tableTo": "members",
-          "columnsFrom": [
-            "manager_member_id",
-            "family_id",
-            "manager_kind"
-          ],
-          "columnsTo": [
-            "id",
-            "family_id",
-            "kind"
-          ],
+          "columnsFrom": ["manager_member_id", "family_id", "manager_kind"],
+          "columnsTo": ["id", "family_id", "kind"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -840,10 +747,7 @@
       "compositePrimaryKeys": {
         "kid_managers_kid_member_id_manager_member_id_pk": {
           "name": "kid_managers_kid_member_id_manager_member_id_pk",
-          "columns": [
-            "kid_member_id",
-            "manager_member_id"
-          ]
+          "columns": ["kid_member_id", "manager_member_id"]
         }
       },
       "uniqueConstraints": {},
@@ -880,12 +784,8 @@
           "name": "link_import_counters_user_id_users_id_fk",
           "tableFrom": "link_import_counters",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -930,12 +830,8 @@
           "name": "link_preview_counters_user_id_users_id_fk",
           "tableFrom": "link_preview_counters",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -988,14 +884,8 @@
           "name": "lists_member_fk",
           "tableFrom": "lists",
           "tableTo": "members",
-          "columnsFrom": [
-            "member_id",
-            "family_id"
-          ],
-          "columnsTo": [
-            "id",
-            "family_id"
-          ],
+          "columnsFrom": ["member_id", "family_id"],
+          "columnsTo": ["id", "family_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1005,18 +895,12 @@
         "lists_member_unique": {
           "name": "lists_member_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "member_id"
-          ]
+          "columns": ["member_id"]
         },
         "lists_id_member_family_unique": {
           "name": "lists_id_member_family_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "member_id",
-            "family_id"
-          ]
+          "columns": ["id", "member_id", "family_id"]
         }
       },
       "policies": {},
@@ -1073,12 +957,8 @@
           "name": "members_family_id_families_id_fk",
           "tableFrom": "members",
           "tableTo": "families",
-          "columnsFrom": [
-            "family_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["family_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1086,12 +966,8 @@
           "name": "members_user_id_users_id_fk",
           "tableFrom": "members",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1101,27 +977,17 @@
         "members_family_user_unique": {
           "name": "members_family_user_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "family_id",
-            "user_id"
-          ]
+          "columns": ["family_id", "user_id"]
         },
         "members_id_family_unique": {
           "name": "members_id_family_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "family_id"
-          ]
+          "columns": ["id", "family_id"]
         },
         "members_id_family_kind_unique": {
           "name": "members_id_family_kind_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "family_id",
-            "kind"
-          ]
+          "columns": ["id", "family_id", "kind"]
         }
       },
       "policies": {},
@@ -1166,12 +1032,8 @@
           "name": "sessions_user_id_users_id_fk",
           "tableFrom": "sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1224,9 +1086,7 @@
         "users_email_unique": {
           "name": "users_email_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "email"
-          ]
+          "columns": ["email"]
         }
       },
       "policies": {},
@@ -1312,12 +1172,8 @@
           "name": "wish_drafts_list_id_lists_id_fk",
           "tableFrom": "wish_drafts",
           "tableTo": "lists",
-          "columnsFrom": [
-            "list_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["list_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1327,10 +1183,7 @@
         "wish_drafts_list_url_unique": {
           "name": "wish_drafts_list_url_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "list_id",
-            "url"
-          ]
+          "columns": ["list_id", "url"]
         }
       },
       "policies": {},
@@ -1363,10 +1216,7 @@
     "public.member_kind": {
       "name": "member_kind",
       "schema": "public",
-      "values": [
-        "adult",
-        "kid"
-      ]
+      "values": ["adult", "kid"]
     }
   },
   "schemas": {},
