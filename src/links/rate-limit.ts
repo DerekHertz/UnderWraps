@@ -99,6 +99,8 @@ export async function reserveImport(
   return {
     ok: false,
     left: Math.max(0, limit - (row?.hits ?? 0)),
-    retryInMinutes: Math.max(1, Math.ceil((row?.msLeft ?? 0) / 60_000)),
+    // now() is when this transaction began, which can be before a concurrent import opened the
+    // window: never more than one window to wait.
+    retryInMinutes: Math.max(1, Math.ceil(Math.min(row?.msLeft ?? 0, windowMs) / 60_000)),
   };
 }

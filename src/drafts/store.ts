@@ -3,7 +3,10 @@ import type { Db } from "@/db";
 import type { DraftId } from "@/db/ids";
 import { items, lists, wishDrafts, type DraftLookup } from "@/db/schema";
 import type { EditableList } from "@/items/can-edit-list";
+import type { ExtractedLinks } from "@/links/extract";
 import type { LinkPreview } from "@/links/parse";
+import { reserveImport } from "@/links/rate-limit";
+import { DRAFTS_MAX } from "./limits";
 
 // Imported wishes waiting for approval (#59), on any database handle. As with src/items/store.ts,
 // callers decide who may edit the list (canEditList) first, and every query is pinned to that
@@ -129,4 +132,58 @@ export async function deleteDraft(db: Db, list: EditableList, id: DraftId): Prom
     .where(and(eq(wishDrafts.id, id), eq(wishDrafts.listId, list.id)))
     .returning({ id: wishDrafts.id });
   return deleted.length === 1;
+}
+
+export type ImportResult =
+  | {
+      status: "imported";
+      /** New drafts, waiting to be looked up. */
+      added: number;
+      /** Links the list already has, as a wish or a draft. */
+      already: number;
+      repeats: number;
+      overLimit: number;
+      unusable: number;
+    }
+  /** No usable link in the text. */
+  | { status: "empty"; unusable: number }
+  /** The list can only take `room` more drafts (DRAFTS_MAX in all). Nothing was added. */
+  | { status: "full"; room: number }
+  /** The import limit has room for only `left` links now. Nothing was added or charged. */
+  | { status: "limited"; left: number; retryInMinutes: number };
+
+/**
+ * Queues `found.links` on the list as drafts waiting for a lookup: each one the list doesn't
+ * already have (as a wish or a draft), as long as they all fit under DRAFTS_MAX and the whole
+ * batch fits in `userId`'s import rate limit, which is charged for it here (reserveImport). One
+ * transaction, holding the list: a refused batch leaves no trace, and two imports to one list
+ * can neither overfill it nor queue the same link twice.
+ */
+export function queueImport(
+  db: Db,
+  list: EditableList,
+  userId: string,
+  found: ExtractedLinks,
+): Promise<ImportResult> {
+  return db.transaction(async (tx): Promise<ImportResult> => {
+    await lockListForImport(tx, list);
+    const onList = await linksOnList(tx, list, found.links);
+    const fresh = found.links.filter((url) => !onList.has(url));
+    const counts = {
+      already: onList.size,
+      repeats: found.repeats,
+      overLimit: found.overLimit,
+      unusable: found.unusable,
+    };
+    if (fresh.length === 0) return { status: "imported", added: 0, ...counts };
+    const room = DRAFTS_MAX - (await countDrafts(tx, list));
+    if (fresh.length > room) return { status: "full", room: Math.max(0, room) };
+    const reservation = await reserveImport(tx, userId, fresh.length);
+    if (!reservation.ok) {
+      const { left, retryInMinutes } = reservation;
+      return { status: "limited", left, retryInMinutes };
+    }
+    await addDrafts(tx, list, fresh);
+    return { status: "imported", added: fresh.length, ...counts };
+  });
 }

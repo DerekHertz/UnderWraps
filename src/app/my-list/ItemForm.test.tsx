@@ -33,10 +33,7 @@ afterEach(cleanup);
 
 type FormProps = Parameters<typeof ItemForm>[0];
 
-function renderForm(
-  item: FormProps["item"] = null,
-  extra: Partial<FormProps> = {},
-) {
+function renderForm(item: FormProps["item"] = null, extra: Partial<FormProps> = {}) {
   render(<ItemForm item={item} words={listWords()} titleId="t" onDone={() => {}} {...extra} />);
   const field = (label: RegExp) => screen.getByLabelText<HTMLInputElement>(label);
   return {

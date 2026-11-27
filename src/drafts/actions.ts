@@ -20,19 +20,12 @@ import { addItem } from "@/items/store";
 import { memberIdInput } from "@/kids/input";
 import { extractLinks, PASTE_MAX } from "@/links/extract";
 import { previewUrl } from "@/links/preview";
-import { reserveImport } from "@/links/rate-limit";
 import { previewOptions } from "@/links/test-fixture";
 import { DRAFTS_MAX, LOOKUP_CHUNK } from "./limits";
+
+export type { ImportResult };
 import { requireImportList } from "./queries";
-import {
-  addDrafts,
-  countDrafts,
-  deleteDraft,
-  fillDraft,
-  linksOnList,
-  lockListForImport,
-  takeForLookup,
-} from "./store";
+import { deleteDraft, fillDraft, queueImport, takeForLookup, type ImportResult } from "./store";
 
 // Bulk import (#59). Each action is a public POST endpoint: the actor comes from the session, the
 // list from the database (their own, or the kid's the input names, if they manage that kid), and
@@ -55,30 +48,10 @@ function draftTarget(raw: unknown): DraftId {
   return id.data;
 }
 
-export type ImportResult =
-  | {
-      status: "imported";
-      /** New drafts, waiting to be looked up. */
-      added: number;
-      /** Links the list already has, as a wish or a draft. */
-      already: number;
-      repeats: number;
-      overLimit: number;
-      unusable: number;
-    }
-  /** No usable link in the text. */
-  | { status: "empty"; unusable: number }
-  /** The list can only take `room` more drafts (DRAFTS_MAX in all). Nothing was added. */
-  | { status: "full"; room: number }
-  /** The import limit has room for only `left` links now. Nothing was added or charged. */
-  | { status: "limited"; left: number; retryInMinutes: number };
-
 /**
- * Turns the links in pasted `text` into drafts on the list: each different http(s) link, up to
- * IMPORT_MAX, that the list doesn't already have. The batch is charged to the import rate limit
- * whole, up front, or not at all (reserveImport), so once it is in, every draft gets its lookup.
- * One transaction, holding the list, so a refused batch leaves no trace and two imports to one
- * list can't overfill it.
+ * Turns the links in pasted `text` into drafts on the list (queueImport): each different http(s)
+ * link, up to IMPORT_MAX, that the list doesn't already have, charged whole to the import rate
+ * limit, so once a batch is in, every draft in it gets its lookup.
  */
 export async function importLinks(input: {
   kidId?: unknown;
@@ -90,31 +63,7 @@ export async function importLinks(input: {
   const found = extractLinks(text);
   if (found.links.length === 0) return { status: "empty", unusable: found.unusable };
 
-  const db = await getDb();
-  const result = await db.transaction(async (tx): Promise<ImportResult> => {
-    await lockListForImport(tx, list);
-    const onList = await linksOnList(tx, list, found.links);
-    const fresh = found.links.filter((url) => !onList.has(url));
-    const counts = {
-      already: onList.size,
-      repeats: found.repeats,
-      overLimit: found.overLimit,
-      unusable: found.unusable,
-    };
-    if (fresh.length === 0) return { status: "imported", added: 0, ...counts };
-    const room = DRAFTS_MAX - (await countDrafts(tx, list));
-    if (fresh.length > room) return { status: "full", room: Math.max(0, room) };
-    const reservation = await reserveImport(tx, user.id, fresh.length);
-    if (!reservation.ok) {
-      return {
-        status: "limited",
-        left: reservation.left,
-        retryInMinutes: reservation.retryInMinutes,
-      };
-    }
-    await addDrafts(tx, list, fresh);
-    return { status: "imported", added: fresh.length, ...counts };
-  });
+  const result = await queueImport(await getDb(), list, user.id, found);
   if (result.status === "imported" && result.added > 0) refresh();
   return result;
 }

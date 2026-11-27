@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { startTransition, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { approveAllDrafts, discardDraft, importLinks, lookUpDrafts } from "@/drafts/actions";
-import type { ImportResult } from "@/drafts/actions";
+import type { ImportResult } from "@/drafts/store";
 import { LOOKUP_CHUNK } from "@/drafts/limits";
 import { SHARE_HELP_PATH } from "@/drafts/paths";
 import type { Draft } from "@/drafts/store";

@@ -11,11 +11,28 @@ export { FIXTURE_HOST };
 /** Chromium flag: load FIXTURE_HOST images from the local fixture server. */
 export const HOST_RESOLVER_ARG = `--host-resolver-rules=MAP ${FIXTURE_HOST} 127.0.0.1`;
 
+export type FixtureProduct = { path: string; title: string; price: string; shown: string };
+
 export const MUG = {
+  path: "/mug",
   title: "Speckled enamel camp mug",
   price: "18.50",
   shown: "$18.50",
 } as const;
+export const KITE = {
+  path: "/kite",
+  title: "Rainbow delta kite",
+  price: "42",
+  shown: "$42",
+} as const;
+export const LAMP = {
+  path: "/lamp",
+  title: "Brass reading lamp",
+  price: "64.99",
+  shown: "$64.99",
+} as const;
+/** Everything the shop sells, by path; each picture is at `${path}.svg`. */
+export const PRODUCTS: readonly FixtureProduct[] = [MUG, KITE, LAMP];
 
 // A simple drawing of the product, as a shop's product photo would be.
 const MUG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
@@ -26,19 +43,26 @@ const MUG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
 <circle cx="80" cy="140" r="2.5"/><circle cx="118" cy="132" r="3"/><circle cx="104" cy="98" r="2"/></g>
 <ellipse cx="96" cy="62" rx="50" ry="8" fill="#3c4f86"/></svg>`;
 
-function productPage(origin: string) {
+function productPage(origin: string, item: FixtureProduct) {
   const product = {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: MUG.title,
-    image: `${origin}/mug.svg`,
-    offers: { "@type": "Offer", price: MUG.price, priceCurrency: "USD" },
+    name: item.title,
+    image: `${origin}${item.path}.svg`,
+    offers: { "@type": "Offer", price: item.price, priceCurrency: "USD" },
   };
-  return `<!doctype html><html><head><title>${MUG.title} | Fixture Shop</title>
-<meta property="og:title" content="${MUG.title}">
+  return `<!doctype html><html><head><title>${item.title} | Fixture Shop</title>
+<meta property="og:title" content="${item.title}">
 <script type="application/ld+json">${JSON.stringify(product)}</script>
-</head><body><h1>${MUG.title}</h1></body></html>`;
+</head><body><h1>${item.title}</h1></body></html>`;
 }
+
+/** The mug drawing in another colour, so each product's picture is told apart in screenshots. */
+const SVG_COLORS: Record<string, string> = {
+  "/mug": "#2a3b6b",
+  "/kite": "#b8432f",
+  "/lamp": "#8a6d1f",
+};
 
 export type FixtureShop = {
   /** The shop as the app and browser reach it: http://shop.fixture.test:<port>. */
@@ -54,10 +78,16 @@ export async function startFixtureShop(): Promise<FixtureShop> {
   let origin = "";
   const server = http.createServer((req, res) => {
     requests.push({ path: req.url ?? "", cookie: req.headers.cookie !== undefined });
-    if (req.url === "/mug") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(productPage(origin));
-    } else if (req.url === "/mug.svg") {
-      res.writeHead(200, { "content-type": "image/svg+xml" }).end(MUG_SVG);
+    const page = PRODUCTS.find((p) => p.path === req.url);
+    const picture = PRODUCTS.find((p) => `${p.path}.svg` === req.url);
+    if (page) {
+      res
+        .writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end(productPage(origin, page));
+    } else if (picture) {
+      res
+        .writeHead(200, { "content-type": "image/svg+xml" })
+        .end(MUG_SVG.replaceAll("#2a3b6b", SVG_COLORS[picture.path]));
     } else {
       res.writeHead(404, { "content-type": "text/plain" }).end("not found");
     }

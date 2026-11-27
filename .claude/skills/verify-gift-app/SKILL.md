@@ -55,10 +55,13 @@ The journey is `verify/journey.spec.ts`: one test per viewport project (`phone` 
 | 14  | `owner-view-no-claims`    | Ann's pages show no claim, and her network responses carry none (see below) |
 | 15  | `unclaim`                 | Ben unclaims it                                                             |
 | 16  | `manager-sees-kid-claims` | Ben claims for Maya; Ann, her manager, sees "Ben Okafor is getting it"      |
-| 17  | `account`                 | Ben opens Account from the header, renames himself; both homes show it      |
-| 18  | `sign-out`                | Ben signs out from Account; `/` sends him back to sign-in                   |
+| 17  | `import-links`            | Ben pastes a note with 3 shop links + noise; 3 drafts fill in (#59)         |
+| 18  | `import-review`           | Ben adds one (note, top wish), discards one, adds the rest with "Add all"   |
+| 19  | `share-add`               | Ben opens `/add?text=...<link>`; the new-wish sheet fills in; he adds it    |
+| 20  | `account`                 | Ben opens Account from the header, renames himself; both homes show it      |
+| 21  | `sign-out`                | Ben signs out from Account; `/` sends him back to sign-in                   |
 
-A failing step blocks the rest (they print `SKIP`, blocked by the first failure), except steps 14 and 15, which never block: an owner-view or unclaim failure is reported alongside everything after it, so steps 16 to 18 still run (16 claims a different wish on a different list).
+A failing step blocks the rest (they print `SKIP`, blocked by the first failure), except steps 14 and 15, which never block: an owner-view or unclaim failure is reported alongside everything after it, so steps 16 to 21 still run (16 claims a different wish on a different list).
 
 Owner view (step 14) reuses the approach of `e2e/claim-redaction.spec.ts`: `e2e/responses.ts` `recordResponses()` records every HTML, RSC and server-action response Ann's browser receives while she does a full load, a client navigation and a server action (editing a price). It asserts the claimed wish was rendered in Ann's own `/my-list` responses of all three channels (`GET html`, `GET rsc`, `POST rsc`; the family home doesn't count), no response contains the claim id (read from the test-only `/test/my-claims` page on Ben's side: evidence, not a driving shortcut), none matches `/claim/i`, and her own `/my-list` responses never name Ben. The family home legitimately names Ben as a member, so the name check is limited to the list.
 
