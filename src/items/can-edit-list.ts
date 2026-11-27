@@ -18,7 +18,7 @@ export type EditableList = {
  * only by that adult, a kid's list only by the adult who manages the kid (`kid_managers`, #6).
  * The owner's kind comes from the database, so a kid's id posing as the actor is never the owner.
  * Pages ask this to decide what to show; a draft write asks it again under its locks
- * (src/drafts/store.ts, lockListForEdit).
+ * (src/drafts/store.ts, withDraftWrite).
  */
 export async function canEditList(
   db: Db,

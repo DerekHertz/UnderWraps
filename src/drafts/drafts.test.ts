@@ -85,9 +85,9 @@ beforeEach(() => {
 
 type Outcome = { redirect: string } | { status: number } | { value: unknown };
 
-async function outcome(run: Promise<unknown>): Promise<Outcome> {
+async function outcome(run: Promise<unknown> | (() => Promise<unknown>)): Promise<Outcome> {
   try {
-    return { value: await run };
+    return { value: await (typeof run === "function" ? run() : run) };
   } catch (error) {
     if (isRedirectError(error)) return { redirect: getURLFromRedirectError(error) };
     if (isHTTPAccessFallbackError(error)) return { status: getAccessFallbackHTTPStatus(error) };
@@ -496,16 +496,18 @@ describe("whose drafts", () => {
     const { who: zoe } = await founder("Zoe");
     for (const intruder of [ben, zoe]) {
       await signInAs(intruder);
+      // Each attempt starts only when it's awaited, so none rejects with nothing listening.
       for (const attempt of [
-        importLinks({ kidId: robin, text: `${SHOP}/sneaky` }),
-        lookUpDrafts({ kidId: robin, ids: [draft.id] }),
-        approveDraft(
-          { status: "idle" },
-          form({ kidId: robin, draftId: draft.id, ...strings(VALID) }),
-        ),
-        discardDraft({ kidId: robin, draftId: draft.id }),
-        approveAllDrafts({ kidId: robin, drafts: [{ draftId: draft.id, values: VALID }] }),
-        getImportScreen(robin),
+        () => importLinks({ kidId: robin, text: `${SHOP}/sneaky` }),
+        () => lookUpDrafts({ kidId: robin, ids: [draft.id] }),
+        () =>
+          approveDraft(
+            { status: "idle" },
+            form({ kidId: robin, draftId: draft.id, ...strings(VALID) }),
+          ),
+        () => discardDraft({ kidId: robin, draftId: draft.id }),
+        () => approveAllDrafts({ kidId: robin, drafts: [{ draftId: draft.id, values: VALID }] }),
+        () => getImportScreen(robin),
       ]) {
         expect(await outcome(attempt)).toEqual({ status: 404 });
       }

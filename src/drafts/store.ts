@@ -54,8 +54,9 @@ export async function countDrafts(db: Db, list: EditableList): Promise<number> {
 /**
  * Runs `write` in one transaction that holds `editor`'s right to edit `list` until it commits, and
  * returns its result. Null, with nothing written, when they may not edit it by the time the locks
- * are held: the kid was removed, or the editor's link to the kid went. Every draft write that
- * inserts or deletes rows (an import, an approval, a discard) goes through here.
+ * are held: the kid was removed, or the editor's link to the kid went. Every draft write goes
+ * through here: an import, an approval, a discard, and both halves of a lookup (taking the drafts,
+ * then storing what was found; the page fetches between them hold no lock).
  *
  * Locks, in this order:
  * 1. The family row, FOR SHARE: membership changes (removing a kid, src/kids/store.ts) take it FOR
@@ -120,7 +121,9 @@ export async function addDrafts(db: Db, list: EditableList, urls: string[]): Pro
 /**
  * Takes the drafts among `ids` that are still waiting for a lookup, and marks them looked up
  * ("nothing" found, until fillDraft says otherwise) in the same statement. Whoever takes a draft is
- * the only one who fetches its link, so each link is fetched at most once.
+ * the only one who fetches its link, so each link is fetched at most once. Run it, and fillDraft,
+ * inside withDraftWrite. A lookup whose editor lost the list before it could store its results
+ * leaves the drafts it took as "nothing".
  */
 export function takeForLookup(
   db: Db,

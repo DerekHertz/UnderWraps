@@ -84,17 +84,29 @@ const lookupIds = z.array(draftIdInput).min(1).max(LOOKUP_CHUNK);
  * same guarded fetcher and parser as single-link autofill (previewUrl). The import already paid
  * for them, so this charges nothing more; a draft that was already taken (by another tab, or an
  * earlier call) is skipped, never fetched twice.
+ *
+ * Two short withDraftWrite transactions, with the page fetches between them and no lock held, so a
+ * change to the family never waits on the network: one takes the drafts, the other stores what was
+ * found. If the editor can no longer edit the list by then, nothing is stored, and it's a 404.
  */
 export async function lookUpDrafts(input: { kidId?: unknown; ids?: unknown }): Promise<void> {
-  const { list } = await requireImportList(kidTarget(input?.kidId));
+  const { editor, list } = await requireImportList(kidTarget(input?.kidId));
   const ids = lookupIds.safeParse(input?.ids);
   if (!ids.success) notFound();
   const db = await getDb();
-  const taken = await takeForLookup(db, list, ids.data);
-  const options = previewOptions(isTestAuthEnabled(processAuthEnv()));
-  await Promise.all(
-    taken.map(async ({ id, url }) => fillDraft(db, list, id, await previewUrl(url, options))),
-  );
+  const taken = await withDraftWrite(db, editor, list, (tx) => takeForLookup(tx, list, ids.data));
+  if (!taken) notFound();
+  if (taken.length > 0) {
+    const options = previewOptions(isTestAuthEnabled(processAuthEnv()));
+    const found = await Promise.all(
+      taken.map(async ({ id, url }) => ({ id, preview: await previewUrl(url, options) })),
+    );
+    const stored = await withDraftWrite(db, editor, list, async (tx) => {
+      for (const { id, preview } of found) await fillDraft(tx, list, id, preview);
+      return true;
+    });
+    if (!stored) notFound();
+  }
   refresh();
 }
 

@@ -21,7 +21,7 @@ import { items, kidManagers, members, users, wishDrafts } from "@/db/schema";
 import { addAdult, addKid, createFamily, type TestMember } from "@/db/test-fixtures";
 import { createTestDatabase, pauseAfter, waitFor, type TestDatabase } from "@/db/test-postgres";
 import { removeKid } from "@/kids/store";
-import { approveAllDrafts, approveDraft, importLinks } from "./actions";
+import { approveAllDrafts, approveDraft, importLinks, lookUpDrafts } from "./actions";
 
 /** The request each action runs in: its connection and who is signed in. */
 const as = await vi.hoisted(async () => {
@@ -49,6 +49,21 @@ vi.mock("@/auth/current", async (importOriginal) => {
   };
 });
 vi.mock("next/cache", () => ({ refresh: () => {} }));
+
+/** The page fetch a lookup makes: each link's page comes back when the test calls `respond`. */
+const pages = vi.hoisted(() => {
+  const waiting: Array<() => void> = [];
+  return {
+    asked: 0,
+    previewUrl: async (url: string) => {
+      pages.asked++;
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return { title: `Page for ${url.split("/").pop()}`, priceCents: 1000 };
+    },
+    respond: () => waiting.splice(0).forEach((resolve) => resolve()),
+  };
+});
+vi.mock("@/links/preview", () => ({ previewUrl: pages.previewUrl }));
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -274,6 +289,101 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
       ann.user.id,
     ]);
     expect(rows).toEqual([]);
+  });
+
+  describe("looking up drafts", () => {
+    /** Maya's two drafts, set back to waiting for a lookup. */
+    async function pending() {
+      const f = await family({ coManager: true });
+      await db
+        .update(wishDrafts)
+        .set({ lookup: "pending", title: null })
+        .where(eq(wishDrafts.listId, f.maya.listId));
+      return f;
+    }
+    const lookupsOn = (listId: ListId) =>
+      db
+        .select({ lookup: wishDrafts.lookup, title: wishDrafts.title })
+        .from(wishDrafts)
+        .where(eq(wishDrafts.listId, listId))
+        .orderBy(wishDrafts.seq);
+
+    /** Holds the family row FOR UPDATE on `client` (as deleting a member does) until commit. */
+    async function holdFamily(client: Client, familyId: TestMember["familyId"]) {
+      await client.query("begin");
+      await client.query("select 1 from families where id = $1 for update", [familyId]);
+    }
+
+    it("taking the drafts and storing what was found both wait for the family row", async () => {
+      const { ann, maya, drafts } = await pending();
+      const a = await session();
+      const b = await session();
+      const asked = pages.asked;
+
+      // Taking the drafts waits while a membership change holds the family row...
+      await holdFamily(b.client, maya.familyId);
+      const looking = as_(ann, a, () => lookUpDrafts({ kidId: maya.id, ids: drafts }));
+      await waitFor(
+        async () => looking.done() || pages.asked > asked || (await waitsOnLock(a.pid)),
+      );
+      expect(pages.asked).toBe(asked);
+      expect(await lookupsOn(maya.listId)).toEqual([
+        { lookup: "pending", title: null },
+        { lookup: "pending", title: null },
+      ]);
+      await b.client.query("commit");
+
+      // ...the pages are fetched with no lock held, so the family can change meanwhile...
+      await waitFor(async () => pages.asked === asked + 2);
+      await holdFamily(b.client, maya.familyId);
+      expect(await lookupsOn(maya.listId)).toEqual([
+        { lookup: "nothing", title: null },
+        { lookup: "nothing", title: null },
+      ]);
+
+      // ...and storing what they found waits for it too.
+      pages.respond();
+      await blockedOrDone(a.pid, looking);
+      expect(looking.done()).toBe(false);
+      expect(await lookupsOn(maya.listId)).toEqual([
+        { lookup: "nothing", title: null },
+        { lookup: "nothing", title: null },
+      ]);
+      await b.client.query("commit");
+
+      expect(await looking).toEqual({ value: undefined });
+      expect(await lookupsOn(maya.listId)).toEqual([
+        { lookup: "filled", title: "Page for mug" },
+        { lookup: "filled", title: "Page for kite" },
+      ]);
+    });
+
+    it("a manager taken off the kid while the pages load gets a 404, and nothing is stored", async () => {
+      const { ann, maya, drafts } = await pending();
+      const a = await session();
+      const b = await session();
+      const asked = pages.asked;
+      const looking = as_(ann, a, () => lookUpDrafts({ kidId: maya.id, ids: drafts }));
+      await waitFor(async () => looking.done() || pages.asked === asked + 2);
+
+      // Ben takes Ann off Maya's managers while her lookup is fetching: it isn't held up by it.
+      await b.client.query("begin");
+      await b.client.query("select 1 from families where id = $1 for no key update", [
+        maya.familyId,
+      ]);
+      await b.client.query(
+        "delete from kid_managers where kid_member_id = $1 and manager_member_id = $2",
+        [maya.id, ann.id],
+      );
+      await b.client.query("commit");
+      pages.respond();
+
+      expect(await looking).toEqual({ status: 404 });
+      expect(await lookupsOn(maya.listId)).toEqual([
+        { lookup: "nothing", title: null },
+        { lookup: "nothing", title: null },
+      ]);
+    });
   });
 
   it("a burst of approvals and imports against a removal never errors", async () => {
