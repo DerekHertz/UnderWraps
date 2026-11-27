@@ -77,7 +77,11 @@ function FamilyCard({ family }: { family: NonNullable<Account["family"]> }) {
         </p>
       </section>
       <DisplayNameForm memberId={family.me.id} displayName={family.me.displayName} />
-      <LeaveFamily family={{ id: family.id, name: family.name }} preview={family.leave} />
+      <LeaveFamily
+        family={{ id: family.id, name: family.name }}
+        memberId={family.me.id}
+        preview={family.leave}
+      />
     </Card>
   );
 }

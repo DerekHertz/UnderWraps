@@ -47,12 +47,13 @@ export async function familyOfUser(db: Db, userId: string): Promise<FamilySummar
   return row ?? null;
 }
 
-export async function familyById(db: Db, familyId: FamilyId): Promise<FamilySummary> {
+/** The family, or null once it has been deleted. */
+export async function familyById(db: Db, familyId: FamilyId): Promise<FamilySummary | null> {
   const [row] = await db
     .select({ id: families.id, name: families.name })
     .from(families)
     .where(eq(families.id, familyId));
-  return row;
+  return row ?? null;
 }
 
 /** Whether `memberId` is a member (adult or kid) of `familyId`. */
@@ -98,21 +99,36 @@ export async function previewInvite(
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-// Lock order (#5, #50). Every transaction that changes who is in a family takes its locks in this
-// order, and only these:
+// Lock order (#5, #50). The one global order for every transaction that writes family data. A
+// writer may start at any step and skip steps, but never takes a lock from an earlier step after a
+// later one. Foreign-key checks count: inserting a row KEY SHAREs every row it references.
 // 1. The row of the one user whose membership changes (lockUser): the creator, the joiner, the
 //    leaver, or the member being removed. Never more than one user row per transaction.
 // 2. The family row, FOR NO KEY UPDATE (lockFamily): reset, leave, remove. Departures queue here,
 //    so each one sees who is still in the family after the one before it.
 // 3. The family's invite rows: reset updates them; leave locks them FOR UPDATE (lockInvites) so a
 //    join already holding its invite finishes first and a later one finds the invite gone.
-// 4. A departing member's own row, FOR UPDATE (lockMember), before reading the kids they manage.
+// 4. One adult's member row: FOR UPDATE for the adult leaving or being removed (lockMember), or
+//    FOR KEY SHARE for the adult a reset or a claim write acts as (src/claims/store.ts).
+// 5. Kid member rows, FOR NO KEY UPDATE, in id order (lockKidsManagedBy): every kid whose
+//    kid_managers link the transaction may delete, before it reads or deletes any link. The
+//    kid_has_manager trigger takes the same lock at commit, and deleting a kid (src/kids/store.ts)
+//    locks that kid's row first, so one transaction at a time changes a kid's managers, and a
+//    remove names the kid it would orphan instead of failing at commit with 23514. A co-manager
+//    screen (Later, #15) must lock the kid row the same way before it adds or deletes a link.
+// 6. Everything else: lists, items, claims, kid_managers links, and the rows a member's or a
+//    family's DELETE cascades to.
+// Claim writes start at step 4: they lock the acting adult before any item or claim row, and so
+// must #52's bought and group-gift writes. A claim insert KEY SHAREs its item and its claimer, and
+// a family's cascade deletes members before items; a claim that took the item first could wait on
+// the adult the cascade holds while the cascade waits on that item (40P01).
 // Join takes its invite FOR SHARE before any family lock (step 3 before 2), and its member and
 // list inserts then KEY SHARE the family row for the foreign-key check. That is deadlock-free only
 // because the family lock is FOR NO KEY UPDATE, which never conflicts with KEY SHARE. Never take
 // FOR UPDATE on a families row in a transaction that also touches its invites. Deleting the family
 // (the last adult leaving) is the one exception, and it runs only after step 3, when no join can
-// still be holding the family's key.
+// still be holding the family's key. It takes no member lock first: an add-kid in flight KEY
+// SHAREs the family row and then the adult's row, so the delete must queue at the family row.
 
 /**
  * Serializes membership changes for one user until the transaction ends. A row lock, not an
@@ -193,14 +209,23 @@ async function lockFamily(tx: Tx, familyId: FamilyId) {
  * Revokes the family's current invite link (if any) and issues a new one. Locks the family row
  * first so concurrent resets queue up and the family always ends with exactly one working link.
  * A join holding the old link finishes first, then the reset revokes it (see the lock order above).
+ * Null, with nothing changed, when the family or `byMemberId`'s place in it is gone once the lock
+ * is held: a leave, remove or family deletion got there first.
  */
 export function rotateInvite(
   db: Db,
   familyId: FamilyId,
   byMemberId: MemberId,
-): Promise<InviteToken> {
+): Promise<InviteToken | null> {
   return db.transaction(async (tx) => {
-    await lockFamily(tx, familyId);
+    if (!(await lockFamily(tx, familyId))) return null;
+    // Leaving and removing queue on the family lock too, so this adult stays until the commit.
+    const [me] = await tx
+      .select({ id: members.id })
+      .from(members)
+      .where(adultIn(familyId, byMemberId))
+      .for("key share");
+    if (!me) return null;
     await tx
       .update(invites)
       .set({ revokedAt: sql`now()` })
@@ -241,6 +266,11 @@ export function confirmsFamilyName(typed: string | null, familyName: string): bo
   return typed !== null && norm(typed) === norm(familyName);
 }
 
+/** `memberId`, as an adult of `familyId`. */
+function adultIn(familyId: FamilyId, memberId: MemberId) {
+  return and(eq(members.id, memberId), eq(members.familyId, familyId), eq(members.kind, "adult"));
+}
+
 /** The family's adults, longest-standing first: who inherits creatorship, in order. */
 function adultsOf(db: Db, familyId: FamilyId) {
   return db
@@ -269,16 +299,6 @@ export async function kidsOnlyManagedBy(db: Db, managerId: MemberId): Promise<Bl
     .orderBy(asc(members.createdAt), asc(members.id));
 }
 
-async function adultOfUser(db: Db, familyId: FamilyId, userId: string) {
-  const [me] = await db
-    .select({ id: members.id })
-    .from(members)
-    .where(
-      and(eq(members.familyId, familyId), eq(members.userId, userId), eq(members.kind, "adult")),
-    );
-  return me ?? null;
-}
-
 async function lockInvites(tx: Tx, familyId: FamilyId) {
   await tx
     .select({ id: invites.id })
@@ -289,6 +309,30 @@ async function lockInvites(tx: Tx, familyId: FamilyId) {
 
 async function lockMember(tx: Tx, memberId: MemberId) {
   await tx.select({ id: members.id }).from(members).where(eq(members.id, memberId)).for("update");
+}
+
+/** Step 5 of the lock order: the kids `managerId` manages, before their links are read. */
+async function lockKidsManagedBy(tx: Tx, managerId: MemberId) {
+  const theirs = tx
+    .select({ kidId: kidManagers.kidMemberId })
+    .from(kidManagers)
+    .where(eq(kidManagers.managerMemberId, managerId));
+  await tx
+    .select({ id: members.id })
+    .from(members)
+    .where(and(eq(members.kind, "kid"), inArray(members.id, theirs)))
+    .orderBy(asc(members.id))
+    .for("no key update");
+}
+
+/**
+ * Who may remove members: the recorded creator, or, for a family created by pre-#50 code with none
+ * recorded, its longest-standing adult (the rule migration 0005 backfilled with).
+ */
+async function creatorOf(db: Db, family: { id: FamilyId; creatorId: MemberId | null }) {
+  if (family.creatorId) return family.creatorId;
+  const [earliest] = await adultsOf(db, family.id).limit(1);
+  return earliest?.id ?? null;
 }
 
 /**
@@ -306,21 +350,29 @@ export async function leavePreview(
 }
 
 /**
- * The user leaves `familyId`. With other adults there, their member row goes (see above); if they
- * were the family's creator, the longest-standing remaining adult becomes it in the same
- * transaction. Refused, with nothing changed, while they are the only manager of a kid. The last
- * adult deletes the whole family instead, and only when `confirmName` names it.
+ * The user leaves their family as `memberId`, the membership their confirm sheet was rendered for.
+ * "not_member", with nothing changed, unless that is still their membership once their user row
+ * is locked: a sheet left open while they were removed (and perhaps rejoined, as a new member)
+ * deletes nothing. With other adults there, their member row goes (see above); if they were the
+ * family's creator, the longest-standing remaining adult becomes it in the same transaction.
+ * Refused, with nothing changed, while they are the only manager of a kid. The last adult deletes
+ * the whole family instead, and only when `confirmName` names it.
  */
 export function leaveFamily(
   db: Db,
   userId: string,
-  familyId: FamilyId,
+  memberId: MemberId,
   confirmName: string | null,
 ): Promise<LeaveResult> {
   return db.transaction(async (tx) => {
     await lockUser(tx, userId);
-    const me = await adultOfUser(tx, familyId, userId);
+    // With the user row locked, no join, leave or remove can change this user's membership.
+    const [me] = await tx
+      .select({ id: members.id, familyId: members.familyId })
+      .from(members)
+      .where(and(eq(members.id, memberId), eq(members.userId, userId), eq(members.kind, "adult")));
     if (!me) return { status: "not_member" };
+    const familyId = me.familyId;
     const family = await lockFamily(tx, familyId);
     await lockInvites(tx, familyId);
     const adults = await adultsOf(tx, familyId);
@@ -332,6 +384,7 @@ export function leaveFamily(
       return { status: "family_deleted" };
     }
     await lockMember(tx, me.id);
+    await lockKidsManagedBy(tx, me.id);
     const kids = await kidsOnlyManagedBy(tx, me.id);
     if (kids.length > 0) return { status: "blocked", kids };
     // Only a family made before #50 can have no creator; it gets one here, by the same rule.
@@ -354,10 +407,10 @@ export async function isFamilyCreator(
   memberId: MemberId,
 ): Promise<boolean> {
   const [family] = await db
-    .select({ id: families.id })
+    .select({ id: families.id, creatorId: families.createdByMemberId })
     .from(families)
-    .where(and(eq(families.id, familyId), eq(families.createdByMemberId, memberId)));
-  return family !== undefined;
+    .where(eq(families.id, familyId));
+  return family !== undefined && (await creatorOf(db, family)) === memberId;
 }
 
 /**
@@ -372,20 +425,26 @@ export function removeMember(
   targetId: MemberId,
 ): Promise<RemoveResult> {
   return db.transaction(async (tx) => {
-    const adultTarget = and(
-      eq(members.id, targetId),
-      eq(members.familyId, actor.familyId),
-      eq(members.kind, "adult"),
-    );
+    const adultTarget = adultIn(actor.familyId, targetId);
     const [target] = await tx.select({ userId: members.userId }).from(members).where(adultTarget);
     if (!target?.userId || targetId === actor.id) return { status: "not_found" };
     await lockUser(tx, target.userId);
     const family = await lockFamily(tx, actor.familyId);
-    if (family?.creatorId !== actor.id) return { status: "not_found" };
+    if (!family) return { status: "not_found" };
+    const creatorId = await creatorOf(tx, family);
+    if (family.creatorId === null && creatorId !== null) {
+      // A family made by pre-#50 code: record who it resolved to, under the family lock.
+      await tx
+        .update(families)
+        .set({ createdByMemberId: creatorId })
+        .where(eq(families.id, family.id));
+    }
+    if (creatorId !== actor.id) return { status: "not_found" };
     // They may have left between the first read and the user lock.
     const [still] = await tx.select({ id: members.id }).from(members).where(adultTarget);
     if (!still) return { status: "not_found" };
     await lockMember(tx, targetId);
+    await lockKidsManagedBy(tx, targetId);
     const kids = await kidsOnlyManagedBy(tx, targetId);
     if (kids.length > 0) return { status: "blocked", kids };
     await tx.delete(members).where(eq(members.id, targetId));

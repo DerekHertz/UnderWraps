@@ -39,7 +39,7 @@ import { getMyFamily } from "./queries";
 
 // Leaving a family and removing members (#50), driven through the server actions and page reads
 // the way a request runs them: only the session cookie is faked (as in ./family.test.ts), and every
-// query goes to a fresh PGlite database. Races are in ./family.postgres.test.ts.
+// query goes to a fresh PGlite database. Races are in ./leave.postgres.test.ts.
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();
@@ -172,16 +172,16 @@ async function kidsOf(manager: Adult, ...names: string[]): Promise<MemberId[]> {
   return (await getKidsIManage()).map((kid) => kid.id);
 }
 
-/** The signed-in adult submits the leave sheet, with the family name typed or not. */
-function leave(familyId: FamilyId, confirmName?: string) {
-  const fields: Record<string, string> = { familyId };
+/** The signed-in adult submits the leave sheet rendered for `memberId`, name typed or not. */
+function leave(memberId: string, confirmName?: string) {
+  const fields: Record<string, string> = { memberId };
   if (confirmName !== undefined) fields.confirmName = confirmName;
   return outcome(leaveFamilyAction(IDLE_LEAVE, form(fields)));
 }
 
-async function leaveAs(who: Adult, familyId: FamilyId, confirmName?: string) {
+async function leaveAs(who: Adult, confirmName?: string) {
   await signInAs(who);
-  return leave(familyId, confirmName);
+  return leave(who.memberId, confirmName);
 }
 
 async function removeAs(actor: Adult, memberId: string) {
@@ -248,7 +248,7 @@ describe("leaving a family", () => {
     await claimAs(ann, benBook);
     await claimAs(ben, annSocks);
 
-    expect(await leaveAs(ben, familyId)).toEqual({ redirect: "/" });
+    expect(await leaveAs(ben)).toEqual({ redirect: "/" });
 
     expect(await memberRow(ben.memberId)).toBeNull();
     expect(await db.select().from(lists).where(eq(lists.memberId, ben.memberId))).toEqual([]);
@@ -282,7 +282,7 @@ describe("leaving a family", () => {
         },
       },
     });
-    expect(await leaveAs(ben, familyId)).toEqual({
+    expect(await leaveAs(ben)).toEqual({
       value: {
         status: "blocked",
         kids: [
@@ -295,7 +295,7 @@ describe("leaving a family", () => {
 
     // Removing a kid takes them off the list; the other still blocks.
     await removeKidAction(form({ kidId: leo }));
-    expect(await leaveAs(ben, familyId)).toEqual({
+    expect(await leaveAs(ben)).toEqual({
       value: { status: "blocked", kids: [{ id: zoe, displayName: "Zoe" }] },
     });
 
@@ -303,7 +303,7 @@ describe("leaving a family", () => {
     await db
       .insert(kidManagers)
       .values({ familyId, kidMemberId: zoe, managerMemberId: ann.memberId });
-    expect(await leaveAs(ben, familyId)).toEqual({ redirect: "/" });
+    expect(await leaveAs(ben)).toEqual({ redirect: "/" });
     expect(await memberRow(zoe)).toMatchObject({ kind: "kid", displayName: "Zoe" });
     expect(await db.select().from(kidManagers).where(eq(kidManagers.kidMemberId, zoe))).toEqual([
       expect.objectContaining({ managerMemberId: ann.memberId }),
@@ -333,19 +333,19 @@ describe("leaving a family", () => {
       family: { leave: { lastAdult: true, blockedBy: [] } },
     });
     // No name yet: the sheet asks for it, and nothing is deleted.
-    expect(await leave(familyId)).toEqual({
+    expect(await leave(ann.memberId)).toEqual({
       value: { status: "confirm", familyName: "Whitfield", typed: "", mismatch: false },
     });
     // The wrong name is refused.
     for (const typed of ["Whitfeld", "Whitfield family", "Castillo"]) {
-      expect(await leave(familyId, typed), typed).toEqual({
+      expect(await leave(ann.memberId, typed), typed).toEqual({
         value: { status: "confirm", familyName: "Whitfield", typed, mismatch: true },
       });
     }
     expect(await rowsIn(familyId)).toEqual(before);
 
     // The name, however it's capitalized or spaced at the ends, deletes everything.
-    expect(await leave(familyId, "  whitfield ")).toEqual({ redirect: "/" });
+    expect(await leave(ann.memberId, "  whitfield ")).toEqual({ redirect: "/" });
     expect(await rowsIn(familyId)).toEqual({
       families: 0,
       members: 0,
@@ -363,7 +363,7 @@ describe("leaving a family", () => {
     const [ann, ben, cleo] = adults;
     expect(await creatorOf(familyId)).toBe(ann.memberId);
 
-    expect(await leaveAs(ann, familyId)).toEqual({ redirect: "/" });
+    expect(await leaveAs(ann)).toEqual({ redirect: "/" });
 
     expect(await creatorOf(familyId)).toBe(ben.memberId);
     // Ben may now remove people; Cleo still may not.
@@ -376,14 +376,17 @@ describe("leaving a family", () => {
     expect(await memberRow(cleo.memberId)).toBeNull();
   });
 
-  it("is a 404 for a family you're not in, and for a malformed id", async () => {
+  it("is a 404 for someone else's membership, and for a malformed id", async () => {
     const { familyId, adults } = await family("Ann", "Ben");
     const outsiders = await family("Cal");
     const [cal] = outsiders.adults;
     const before = await rowsIn(familyId);
 
-    expect(await leaveAs(cal, familyId)).toEqual({ status: 404 });
-    expect(await leaveAs(adults[1], "not-a-uuid" as FamilyId)).toEqual({ status: 404 });
+    await signInAs(cal);
+    expect(await leave(adults[1].memberId)).toEqual({ status: 404 });
+    await signInAs(adults[0]);
+    expect(await leave(adults[1].memberId)).toEqual({ status: 404 });
+    expect(await leave("not-a-uuid")).toEqual({ status: 404 });
     expect(await rowsIn(familyId)).toEqual(before);
     expect(await rowsIn(outsiders.familyId)).toMatchObject({ members: 1 });
   });
@@ -392,7 +395,7 @@ describe("leaving a family", () => {
     const { familyId, adults } = await family("Ann", "Ben");
     const [ann, ben] = adults;
     await wish(ben.memberId, "Old wish");
-    expect(await leaveAs(ben, familyId)).toEqual({ redirect: "/" });
+    expect(await leaveAs(ben)).toEqual({ redirect: "/" });
 
     const benAgain = { ...ben, memberId: ben.memberId };
     await rejoin(benAgain, familyId);
@@ -413,6 +416,66 @@ describe("leaving a family", () => {
     expect(await getMemberList(benAgain.memberId)).toMatchObject({
       list: { items: [{ id: scarf, claim: { byMe: true } }] },
     });
+  });
+});
+
+describe("a confirm sheet left open while the membership changed", () => {
+  it("leave: a sheet from before you were removed and rejoined is a 404 and deletes nothing", async () => {
+    const { familyId, adults } = await family("Ann", "Ben");
+    const [ann, ben] = adults;
+    // Ben opens his leave sheet; it was rendered for this membership.
+    const sheet = { memberId: ben.memberId };
+
+    expect(await removeAs(ann, ben.memberId)).toEqual({ redirect: "/" });
+    await rejoin(ben, familyId);
+    const benNow = await memberIdOf(ben.userId);
+    const scarf = await wish(benNow, "Scarf");
+
+    await signInAs(ben);
+    expect(await outcome(leaveFamilyAction(IDLE_LEAVE, form(sheet)))).toEqual({ status: 404 });
+    expect(await memberRow(benNow)).not.toBeNull();
+    expect(await db.select({ id: items.id }).from(items).where(eq(items.id, scarf))).toEqual([
+      { id: scarf },
+    ]);
+  });
+
+  it("remove: a sheet for someone who has since left and rejoined is a 404", async () => {
+    const { familyId, adults } = await family("Ann", "Ben");
+    const [ann, ben] = adults;
+    // Ann opens the remove sheet on Ben's page.
+    const sheet = { memberId: ben.memberId };
+
+    expect(await leaveAs(ben)).toEqual({ redirect: "/" });
+    await rejoin(ben, familyId);
+    const benNow = await memberIdOf(ben.userId);
+    const scarf = await wish(benNow, "Scarf");
+
+    await signInAs(ann);
+    expect(await outcome(removeMemberAction(IDLE_REMOVE, form(sheet)))).toEqual({ status: 404 });
+    expect(await memberRow(benNow)).not.toBeNull();
+    expect(await db.select({ id: items.id }).from(items).where(eq(items.id, scarf))).toEqual([
+      { id: scarf },
+    ]);
+  });
+});
+
+describe("a family created by pre-#50 code during the rollout (no creator recorded)", () => {
+  it("still lets its longest-standing adult remove members, and records them as creator", async () => {
+    const { familyId, adults } = await family("Ann", "Ben", "Cleo");
+    const [ann, ben, cleo] = adults;
+    // The old create transaction never set the creator.
+    await db.update(families).set({ createdByMemberId: null }).where(eq(families.id, familyId));
+
+    await signInAs(ben);
+    expect(await getMemberList(cleo.memberId)).toMatchObject({ removal: null });
+    expect(await removeAs(ben, cleo.memberId)).toEqual({ status: 404 });
+
+    await signInAs(ann);
+    expect(await getMemberList(cleo.memberId)).toMatchObject({ removal: { blockedBy: [] } });
+    expect(await removeAs(ann, cleo.memberId)).toEqual({ redirect: "/" });
+    expect(await memberRow(cleo.memberId)).toBeNull();
+    expect(await creatorOf(familyId)).toBe(ann.memberId);
+    expect(await memberRow(ben.memberId)).not.toBeNull();
   });
 });
 

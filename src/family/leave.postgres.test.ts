@@ -4,26 +4,28 @@
 //
 // Each race is run in both orders, pinned with a paused transaction, and every test ends by
 // checking the whole database for orphans. A deadlock (40P01) or any other error fails the test.
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AdultMember } from "@/auth/current";
-import { claimItem } from "@/claims/store";
+import { claimItem, unclaimItem } from "@/claims/store";
 import type { Db } from "@/db/client";
 import { isForeignKeyViolation } from "@/db/errors";
-import type { FamilyId, ItemId } from "@/db/ids";
-import { families, invites, items, lists, members, users } from "@/db/schema";
+import type { FamilyId, ItemId, MemberId } from "@/db/ids";
+import { families, invites, items, kidManagers, lists, members, users } from "@/db/schema";
 import { claimRows } from "@/db/test-fixtures";
 import { createTestDatabase, pauseAfter, waitFor, type TestDatabase } from "@/db/test-postgres";
 import { itemInput } from "@/items/input";
 import { addItem, listOfMember, updateItem } from "@/items/store";
+import { addKid, removeKid } from "@/kids/store";
 import {
   activeInviteToken,
   createFamilyWithOwner,
   joinByInvite,
   leaveFamily,
   removeMember,
+  rotateInvite,
   type FamilyUser,
 } from "./store";
 
@@ -115,7 +117,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     return { familyId: family.id, token, people };
   }
 
-  async function wish(owner: AdultMember): Promise<ItemId> {
+  async function wish(owner: { id: MemberId }): Promise<ItemId> {
     const list = (await listOfMember(db, owner.id))!;
     return (await addItem(db, list, EDIT)).id;
   }
@@ -192,7 +194,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
         "insert into claims (item_id, owner_member_id, family_id, claimer_member_id) values ($1, $2, $3, $4)",
         [socks, ann.member.id, familyId, ben.member.id],
       );
-      const leaving = settle(leaveFamily(b.db, ann.id, familyId, null));
+      const leaving = settle(leaveFamily(b.db, ann.id, ann.member.id, null));
       await blockedOrDone(b.pid, leaving);
       await a.client.query("commit");
 
@@ -202,13 +204,13 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     });
 
     it("a claim that arrives mid-leave waits, then finds the wish gone", async () => {
-      const { familyId, people } = await family("Ann", "Ben");
+      const { people } = await family("Ann", "Ben");
       const [ann, ben] = people;
       const socks = await wish(ann.member);
       const [a, b] = [await session(), await session()];
 
       const deleted = pauseAfter(a.client, /^delete from "members"/);
-      const leaving = settle(leaveFamily(a.db, ann.id, familyId, null));
+      const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, null));
       await deleted.reached;
       const claiming = settle(claimItem(b.db, ben.member, socks));
       await blockedOrDone(b.pid, claiming);
@@ -220,11 +222,11 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     });
 
     it("a burst of claims against a leave never errors", async () => {
-      const { familyId, people } = await family("Ann", "Ben", "Cleo");
+      const { people } = await family("Ann", "Ben", "Cleo");
       const [ann, ben, cleo] = people;
       const wishes = await Promise.all([wish(ann.member), wish(ann.member), wish(ann.member)]);
       const results = await Promise.all([
-        settle(leaveFamily(db, ann.id, familyId, null)),
+        settle(leaveFamily(db, ann.id, ann.member.id, null)),
         ...wishes.flatMap((w) => [
           settle(claimItem(db, ben.member, w)),
           settle(claimItem(db, cleo.member, w)),
@@ -246,7 +248,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const lockedInvite = pauseAfter(a.client, /for share/i);
       const joining = settle(joinByInvite(a.db, ben, token));
       await lockedInvite.reached;
-      const leaving = settle(leaveFamily(b.db, ann.id, familyId, FAMILY));
+      const leaving = settle(leaveFamily(b.db, ann.id, ann.member.id, FAMILY));
       await blockedOrDone(b.pid, leaving);
       lockedInvite.release();
 
@@ -267,7 +269,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const [a, b] = [await session(), await session()];
 
       const lockedInvites = pauseAfter(a.client, /from "invites"[\s\S]* for update/i);
-      const leaving = settle(leaveFamily(a.db, ann.id, familyId, FAMILY));
+      const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, FAMILY));
       await lockedInvites.reached;
       const joining = settle(joinByInvite(b.db, ben, token));
       await blockedOrDone(b.pid, joining);
@@ -335,7 +337,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const [a, b] = [await session(), await session()];
 
       const lockedFamily = pauseAfter(a.client, /from "families"[\s\S]* for no key update/i);
-      const leaving = settle(leaveFamily(a.db, ann.id, familyId, null));
+      const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, null));
       await lockedFamily.reached;
       const removing = settle(removeMember(b.db, ann.member, ben.member.id));
       await blockedOrDone(b.pid, removing);
@@ -355,7 +357,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const lockedFamily = pauseAfter(a.client, /from "families"[\s\S]* for no key update/i);
       const removing = settle(removeMember(a.db, ann.member, ben.member.id));
       await lockedFamily.reached;
-      const leaving = settle(leaveFamily(b.db, ann.id, familyId, null));
+      const leaving = settle(leaveFamily(b.db, ann.id, ann.member.id, null));
       await blockedOrDone(b.pid, leaving);
       lockedFamily.release();
 
@@ -370,7 +372,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
         const { familyId, people } = await family("Ann", "Ben", "Cleo", "Dev");
         const [ann, ben, cleo] = people;
         const results = await Promise.all([
-          settle(leaveFamily(db, ann.id, familyId, null)),
+          settle(leaveFamily(db, ann.id, ann.member.id, null)),
           settle(removeMember(db, ann.member, ben.member.id)),
           settle(removeMember(db, ann.member, cleo.member.id)),
         ]);
@@ -393,9 +395,9 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
 
       // Ann has counted the adults (two) and is about to act on it.
       const counted = pauseAfter(a.client, /order by "members"\."created_at"/);
-      const annLeaving = settle(leaveFamily(a.db, ann.id, familyId, FAMILY));
+      const annLeaving = settle(leaveFamily(a.db, ann.id, ann.member.id, FAMILY));
       await counted.reached;
-      const benLeaving = settle(leaveFamily(b.db, ben.id, familyId, FAMILY));
+      const benLeaving = settle(leaveFamily(b.db, ben.id, ben.member.id, FAMILY));
       await blockedOrDone(b.pid, benLeaving);
       counted.release();
 
@@ -416,7 +418,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
         const { familyId, people } = await family("Ann", "Ben");
         if (round % 2) await db.delete(invites).where(eq(invites.familyId, familyId));
         const results = await Promise.all(
-          people.map((p) => settle(leaveFamily(db, p.id, familyId, FAMILY))),
+          people.map((p) => settle(leaveFamily(db, p.id, p.member.id, FAMILY))),
         );
         const statuses = results.map((r) => ("value" in r ? r.value.status : r.error)).sort();
         expect(statuses).toEqual(["family_deleted", "left"]);
@@ -443,6 +445,236 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     expect(await removing).toEqual({ value: { status: "removed" } });
     expect(await exists(items, mug)).toBe(true);
     expect(await claimRows(db, { itemId: mug })).toEqual([]);
+  });
+
+  /** Maya, a kid Ann manages (Ben too, with `coManager`), and her list. */
+  async function kid(ann: Person, coManager?: Person) {
+    const maya = await addKid(db, ann.member, "Maya");
+    if (coManager) {
+      await db.insert(kidManagers).values({
+        familyId: ann.member.familyId,
+        kidMemberId: maya.id,
+        managerMemberId: coManager.member.id,
+      });
+    }
+    return maya.id;
+  }
+
+  async function managersOf(kidId: MemberId) {
+    const rows = await db
+      .select({ id: kidManagers.managerMemberId })
+      .from(kidManagers)
+      .where(eq(kidManagers.kidMemberId, kidId));
+    return rows.map((r) => r.id);
+  }
+
+  describe("the last adult deleting the family vs their claim on their kid's wish", () => {
+    it("deletion first: the claim waits on the adult, then finds the wish gone", async () => {
+      const { familyId, people } = await family("Ann");
+      const [ann] = people;
+      const maya = await kid(ann);
+      const kite = await wish({ id: maya });
+      const [a, b, c] = [await session(), await session(), await session()];
+
+      // C holds Maya's list, so the family's cascade stops there, holding every member row.
+      await c.client.query("begin");
+      await c.client.query("select 1 from lists where member_id = $1 for key share", [maya]);
+      const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, FAMILY));
+      await blockedOrDone(a.pid, leaving);
+      const claiming = settle(claimItem(b.db, ann.member, kite));
+      await blockedOrDone(b.pid, claiming);
+      await c.client.query("commit");
+
+      expect(await leaving).toEqual({ value: { status: "family_deleted" } });
+      expect(await claiming).toEqual({ value: { ok: false, reason: "not_found" } });
+      expect(await exists(families, familyId)).toBe(false);
+    });
+
+    it("claim first: the deletion waits for it, then takes the claim with the family", async () => {
+      const { people } = await family("Ann");
+      const [ann] = people;
+      const maya = await kid(ann);
+      const kite = await wish({ id: maya });
+      const [a, b] = [await session(), await session()];
+
+      const inserted = pauseAfter(a.client, /^insert into "claims"/);
+      const claiming = settle(claimItem(a.db, ann.member, kite));
+      await inserted.reached;
+      const leaving = settle(leaveFamily(b.db, ann.id, ann.member.id, FAMILY));
+      await blockedOrDone(b.pid, leaving);
+      inserted.release();
+
+      expect(await claiming).toEqual({ value: { ok: true } });
+      expect(await leaving).toEqual({ value: { status: "family_deleted" } });
+      expect(await claimRows(db, { itemId: kite })).toEqual([]);
+    });
+
+    it("all at once, repeatedly: claims and unclaims on the kid's wishes never error", async () => {
+      for (let round = 0; round < 6; round++) {
+        const { familyId, people } = await family("Ann");
+        const [ann] = people;
+        const maya = await kid(ann);
+        const owner = { id: maya };
+        const wishes = [await wish(owner), await wish(owner), await wish(owner)];
+        await claimItem(db, ann.member, wishes[0]);
+        const results = await Promise.all([
+          settle(claimItem(db, ann.member, wishes[1])),
+          settle(leaveFamily(db, ann.id, ann.member.id, FAMILY)),
+          settle(claimItem(db, ann.member, wishes[2])),
+          settle(unclaimItem(db, ann.member, wishes[0])),
+        ]);
+        expect(results.filter((r) => "error" in r)).toEqual([]);
+        expect(await exists(families, familyId)).toBe(false);
+      }
+    });
+  });
+
+  describe("removing a co-manager vs the kid's other manager", () => {
+    it("remove first: deleting the kid waits, and both succeed", async () => {
+      const { people } = await family("Ann", "Ben");
+      const [ann, ben] = people;
+      const maya = await kid(ann, ben);
+      const [a, b] = [await session(), await session()];
+
+      const deleted = pauseAfter(a.client, /^delete from "members"/);
+      const removing = settle(removeMember(a.db, ann.member, ben.member.id));
+      await deleted.reached;
+      const removingKid = settle(removeKid(b.db, ann.member, maya));
+      await blockedOrDone(b.pid, removingKid);
+      deleted.release();
+
+      expect(await removing).toEqual({ value: { status: "removed" } });
+      expect(await removingKid).toEqual({ value: true });
+      expect(await exists(members, maya)).toBe(false);
+    });
+
+    it("kid deletion first: the remove waits, then removes Ben", async () => {
+      const { people } = await family("Ann", "Ben");
+      const [ann, ben] = people;
+      const maya = await kid(ann, ben);
+      const [a, b] = [await session(), await session()];
+
+      await a.client.query("begin");
+      await a.client.query("delete from members where id = $1", [maya]);
+      const removing = settle(removeMember(b.db, ann.member, ben.member.id));
+      await blockedOrDone(b.pid, removing);
+      await a.client.query("commit");
+
+      expect(await removing).toEqual({ value: { status: "removed" } });
+      expect(await exists(members, maya)).toBe(false);
+      expect(await exists(members, ben.member.id)).toBe(false);
+    });
+
+    it("Ben leaving vs Ann deleting the kid they share: both succeed", async () => {
+      const { people } = await family("Ann", "Ben");
+      const [ann, ben] = people;
+      const maya = await kid(ann, ben);
+      const [a, b] = [await session(), await session()];
+
+      const deleted = pauseAfter(a.client, /^delete from "members"/);
+      const leaving = settle(leaveFamily(a.db, ben.id, ben.member.id, null));
+      await deleted.reached;
+      const removingKid = settle(removeKid(b.db, ann.member, maya));
+      await blockedOrDone(b.pid, removingKid);
+      deleted.release();
+
+      expect(await leaving).toEqual({ value: { status: "left" } });
+      expect(await removingKid).toEqual({ value: true });
+    });
+
+    it("the other manager's link goes after the check: the remove wins, the link change fails", async () => {
+      const { people } = await family("Ann", "Ben");
+      const [ann, ben] = people;
+      const maya = await kid(ann, ben);
+      const [a, c] = [await session(), await session()];
+
+      // M2 has no co-manager screen, so the link change is raw SQL.
+      const checked = pauseAfter(a.client, /having count\(\*\) = 1/);
+      const removing = settle(removeMember(a.db, ann.member, ben.member.id));
+      await checked.reached;
+      const unlinking = settle(
+        c.client.query(
+          "delete from kid_managers where kid_member_id = $1 and manager_member_id = $2",
+          [maya, ann.member.id],
+        ),
+      );
+      await blockedOrDone(c.pid, unlinking);
+      checked.release();
+
+      expect(await removing).toEqual({ value: { status: "removed" } });
+      expect(await unlinking).toMatchObject({ error: expect.stringMatching(/^23514 /) });
+      expect(await managersOf(maya)).toEqual([ann.member.id]);
+    });
+
+    it("the link goes first: the remove is blocked and names the kid", async () => {
+      const { people } = await family("Ann", "Ben");
+      const [ann, ben] = people;
+      const maya = await kid(ann, ben);
+      await db
+        .delete(kidManagers)
+        .where(
+          and(eq(kidManagers.kidMemberId, maya), eq(kidManagers.managerMemberId, ann.member.id)),
+        );
+
+      expect(await removeMember(db, ann.member, ben.member.id)).toEqual({
+        status: "blocked",
+        kids: [{ id: maya, displayName: "Maya" }],
+      });
+      expect(await managersOf(maya)).toEqual([ben.member.id]);
+    });
+  });
+
+  describe("resetting the invite link vs leaving", () => {
+    it("leave first: the reset finds the member gone and changes nothing", async () => {
+      const { familyId, people } = await family("Ann", "Ben");
+      const [, ben] = people;
+      const before = await activeInviteToken(db, familyId);
+      const [a, b] = [await session(), await session()];
+
+      const lockedFamily = pauseAfter(a.client, /from "families"[\s\S]* for no key update/i);
+      const leaving = settle(leaveFamily(a.db, ben.id, ben.member.id, null));
+      await lockedFamily.reached;
+      const resetting = settle(rotateInvite(b.db, familyId, ben.member.id));
+      await blockedOrDone(b.pid, resetting);
+      lockedFamily.release();
+
+      expect(await leaving).toEqual({ value: { status: "left" } });
+      expect(await resetting).toEqual({ value: null });
+      expect(await activeInviteToken(db, familyId)).toBe(before);
+    });
+
+    it("the last adult deleting the family first: the reset finds it gone", async () => {
+      const { familyId, people } = await family("Ann");
+      const [ann] = people;
+      const [a, b] = [await session(), await session()];
+
+      const lockedFamily = pauseAfter(a.client, /from "families"[\s\S]* for no key update/i);
+      const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, FAMILY));
+      await lockedFamily.reached;
+      const resetting = settle(rotateInvite(b.db, familyId, ann.member.id));
+      await blockedOrDone(b.pid, resetting);
+      lockedFamily.release();
+
+      expect(await leaving).toEqual({ value: { status: "family_deleted" } });
+      expect(await resetting).toEqual({ value: null });
+    });
+
+    it("reset first: the new link is made, then goes with the member who made it", async () => {
+      const { familyId, people } = await family("Ann", "Ben");
+      const [, ben] = people;
+      const [a, b] = [await session(), await session()];
+
+      const revoked = pauseAfter(a.client, /^update "invites"/);
+      const resetting = settle(rotateInvite(a.db, familyId, ben.member.id));
+      await revoked.reached;
+      const leaving = settle(leaveFamily(b.db, ben.id, ben.member.id, null));
+      await blockedOrDone(b.pid, leaving);
+      revoked.release();
+
+      expect(await resetting).toMatchObject({ value: expect.any(String) });
+      expect(await leaving).toEqual({ value: { status: "left" } });
+      expect(await activeInviteToken(db, familyId)).toBeNull();
+    });
   });
 
   it("removing an adult from another family is not_found and changes nothing", async () => {

@@ -123,7 +123,8 @@ export async function renameKid(
 /**
  * Removes a kid `manager` manages, with their list, its items (and any claims on them) and their
  * manager link. It is one DELETE: the foreign-key cascades run inside that statement, so it all
- * goes or none of it does. False, with nothing deleted, when `kidId` is not a kid this adult
+ * goes or none of it does. It locks the kid's row before any of their links, step 5 of the lock
+ * order in src/family/store.ts, which a co-manager's leave or removal follows too. False, with nothing deleted, when `kidId` is not a kid this adult
  * manages (an adult's id included).
  */
 export async function removeKid(db: Db, manager: KidManager, kidId: MemberId): Promise<boolean> {

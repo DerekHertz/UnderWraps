@@ -57,7 +57,8 @@ export async function resetInvite(formData: FormData) {
   if (!familyId.success) notFound();
   const me = await getCurrentMember(familyId.data);
   if (!me) notFound();
-  await rotateInvite(await getDb(), familyId.data, me.id);
+  // Null when a leave, remove or family deletion got there first.
+  if (!(await rotateInvite(await getDb(), familyId.data, me.id))) notFound();
   redirect("/settings");
 }
 
@@ -68,8 +69,10 @@ export type LeaveState =
   | { status: "confirm"; familyName: string; typed: string; mismatch: boolean };
 
 /**
- * Leave your family (the confirm sheet on /account). On success, the no-family home. Otherwise
- * what the sheet should show instead: the kids blocking you, or the family-name confirmation.
+ * Leave your family (the confirm sheet on /account). The sheet sends the membership it was
+ * rendered for, and anything but the signed-in user's current one is a 404 with nothing deleted.
+ * On success, the no-family home. Otherwise what the sheet should show instead: the kids blocking
+ * you, or the family-name confirmation.
  */
 export async function leaveFamilyAction(
   _previous: LeaveState,
@@ -77,10 +80,10 @@ export async function leaveFamilyAction(
 ): Promise<LeaveState> {
   const user = await getCurrentUser();
   if (!user) redirect(signInRedirectPath(ACCOUNT_PATH, ""));
-  const familyId = familyIdInput.safeParse(formData.get("familyId"));
-  if (!familyId.success) notFound();
+  const memberId = memberIdInput.safeParse(formData.get("memberId"));
+  if (!memberId.success) notFound();
   const typed = confirmNameInput.parse(formData.get("confirmName"));
-  const result = await leaveFamily(await getDb(), user.id, familyId.data, typed);
+  const result = await leaveFamily(await getDb(), user.id, memberId.data, typed);
   switch (result.status) {
     case "left":
     case "family_deleted":

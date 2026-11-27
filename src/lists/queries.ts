@@ -40,6 +40,8 @@ export async function getHome(
     familyById(db, familyId),
     getFamilyHomeView(db, viewer),
   ]);
+  // Removed, or the family deleted, since getCurrentMember: a stale membership, like any other.
+  if (!family || !home) notFound();
   return { family, home };
 }
 

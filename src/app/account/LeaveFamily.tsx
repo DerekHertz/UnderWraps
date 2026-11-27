@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { leaveFamilyAction, type LeaveState } from "@/family/actions";
+import type { MemberId } from "@/db/ids";
 import type { BlockingKid, FamilySummary } from "@/family/store";
 import { KIDS_PATH } from "@/kids/paths";
 import { Button, buttonClasses } from "@/ui/Button";
@@ -19,7 +20,16 @@ const TITLE = "font-display text-[28px] leading-[1.1] break-words";
 type Preview = { lastAdult: boolean; blockedBy: BlockingKid[] };
 
 /** "Leave family" on /account, and the sheet that confirms it (or says why you can't yet). */
-export function LeaveFamily({ family, preview }: { family: FamilySummary; preview: Preview }) {
+export function LeaveFamily({
+  family,
+  memberId,
+  preview,
+}: {
+  family: FamilySummary;
+  /** Your membership, as this page found it: the server leaves only if it still is. */
+  memberId: MemberId;
+  preview: Preview;
+}) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -50,7 +60,13 @@ export function LeaveFamily({ family, preview }: { family: FamilySummary; previe
         <span>Leave family</span>
       </button>
       <Sheet open={open} onClose={close} labelledBy={titleId}>
-        <LeaveSheet family={family} preview={preview} titleId={titleId} onCancel={close} />
+        <LeaveSheet
+          family={family}
+          memberId={memberId}
+          preview={preview}
+          titleId={titleId}
+          onCancel={close}
+        />
       </Sheet>
     </section>
   );
@@ -59,11 +75,13 @@ export function LeaveFamily({ family, preview }: { family: FamilySummary; previe
 /** Mounted fresh each time the sheet opens, so a past answer never shows on a new showing. */
 function LeaveSheet({
   family,
+  memberId,
   preview,
   titleId,
   onCancel,
 }: {
   family: FamilySummary;
+  memberId: MemberId;
   preview: Preview;
   titleId: string;
   onCancel: () => void;
@@ -105,7 +123,7 @@ function LeaveSheet({
 
   return (
     <form action={action} className="grid gap-4 px-6 pt-6 pb-7">
-      <input type="hidden" name="familyId" value={family.id} />
+      <input type="hidden" name="memberId" value={memberId} />
       {lastAdult ? (
         <ConfirmDelete
           familyName={state.status === "confirm" ? state.familyName : family.name}
