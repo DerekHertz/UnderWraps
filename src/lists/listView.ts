@@ -6,6 +6,7 @@ import type { Db } from "@/db";
 import { claimsVisibleTo } from "@/db/claims";
 import type { FamilyId, ItemId, MemberId } from "@/db/ids";
 import { items, kidManagers, members, type MemberKind } from "@/db/schema";
+import { LIST_ORDER } from "./order";
 
 // What a family member may see of each other's lists. Every list page, the owner's own list and the
 // family home render from these DTOs and nothing else. getListView reads claims only through
@@ -29,6 +30,8 @@ export type ListItem = {
   note: string | null;
   /** A linked picture of the product, or null. */
   imageUrl: string | null;
+  /** The owner flagged it as a top wish. Lists show these first. */
+  priority: boolean;
 };
 
 /** Someone is getting this wish: whether it's the viewer, and who. Never the claimer's id. */
@@ -85,10 +88,11 @@ function wishesOf(db: Db, familyId: FamilyId, ownerId: MemberId): Promise<ListIt
       priceCents: items.priceCents,
       note: items.note,
       imageUrl: items.imageUrl,
+      priority: items.priority,
     })
     .from(items)
     .where(and(eq(items.ownerMemberId, ownerId), eq(items.familyId, familyId)))
-    .orderBy(asc(items.seq));
+    .orderBy(...LIST_ORDER);
 }
 
 /** Everyone in the viewer's family with their item counts, the viewer's own card first. */

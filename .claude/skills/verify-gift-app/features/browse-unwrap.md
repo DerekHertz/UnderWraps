@@ -4,7 +4,8 @@ A family member opens another member's list from the family home and sees each w
 
 ## Sub-features
 
-- `browse-member-list` opens a member's list from the family home.
+- `browse-member-list` opens a member's list from the family home; top wishes come first, tagged.
+- `picture-in-detail` opens the autofilled wish and sees its picture.
 - `unwrap-tile` opens a tile's detail dialog.
 
 ## How to get to it (user POV)
@@ -16,11 +17,12 @@ A family member opens another member's list from the family home and sees each w
 
 Preconditions:
 
-- Ben is a family member (after `second-user-joins`); Ann's list has three wishes (after `add-items`).
+- Ben is a family member (after `second-user-joins`); Ann's list has four wishes, one a top wish (three after `add-items`, the mug after `picture-on-list`).
 
-- **Browse.** `ben.goto("/")`, choose the link starting `Ann Whitfield` in the `Family members` list. Heading `Ann Whitfield's list`; exactly three `button.gift` tiles, each showing its title.
+- **Browse.** `ben.goto("/")`, choose the link starting `Ann Whitfield` in the `Family members` list. Heading `Ann Whitfield's list`; exactly four `button.gift` tiles in this order: `Songbirds jigsaw puzzle` (the only one tagged `Top wish`), `Hario V60 pour-over kit`, `Merino hiking socks`, then the mug, whose tile shows its picture.
+- **Picture.** Click the mug's tile: the dialog shows `$18.50` and its picture. Close it.
 - **Unwrap.** Click the `Hario V60 pour-over kit` tile. A dialog opens with that title as its heading, the price `$34`, and the line `Ann Whitfield will never see who picked it.`
-- **Proof.** Screenshots `10-browse-member-list`, `12-unwrap-tile` (dialog open).
+- **Proof.** Screenshots `10-browse-member-list`, `11-picture-in-detail`, `12-unwrap-tile` (dialog open).
 
 ## Gotchas
 

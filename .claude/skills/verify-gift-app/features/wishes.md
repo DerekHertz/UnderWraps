@@ -1,10 +1,10 @@
 # Wishes
 
-A signed-in member keeps their own list at My list: each wish has a product link, a title and a price (and an optional note). They add, edit and remove wishes there.
+A signed-in member keeps their own list at My list: each wish has a product link, a title and a price (and an optional note), and can be flagged "Top wish" (#53), which puts it first with a tag. They add, edit and remove wishes there.
 
 ## Sub-features
 
-- `add-items` adds wishes with link and price.
+- `add-items` adds wishes with link and price, one of them as a top wish.
 - `edit-price` edits a wish's price (exercised inside the owner-view step, as the server action).
 - `autofill-link` pastes a product link; the editor fills the empty name, price and picture from the page (#51).
 - `picture-on-list` saves that wish; its card shows the picture.
@@ -21,7 +21,7 @@ Preconditions:
 - Ann is a family member with an empty list (after `create-family`).
 
 - **Open.** `ann.goto("/my-list")`; heading `My list`.
-- **Add.** For each of three wishes: click the `add-wish` test id, fill `Product link` (`https://coffee.example/v60`), `What is it?` (`Hario V60 pour-over kit`), `Price` (`34`), choose `Add to my list`. The sheet closes and a row in the `My wishes` list shows the title, `$34`, and a link named by the host that goes to the full URL.
+- **Add.** For each of three wishes: click the `add-wish` test id, fill `Product link` (`https://coffee.example/v60`), `What is it?` (`Hario V60 pour-over kit`), `Price` (`34`), choose `Add to my list`. The sheet closes and a row in the `My wishes` list shows the title, `$34`, and a link named by the host that goes to the full URL. For `Songbirds jigsaw puzzle` also tick the `Top wish` checkbox: it becomes the first row, tagged `Top wish`.
 - **Edit price.** Choose `Edit <title>`, set `Price` to `27`, choose `Save changes`. The row shows `$27`.
 - **Proof.** Screenshot `06-add-items`.
 - **Autofill.** The journey starts a pretend shop on 127.0.0.1 (`e2e/fixture-shop.ts`, `startFixtureShop()`). Click `add-wish`, write `http://shop.fixture.test:<port>/mug` to the clipboard and press `ControlOrMeta+V` in `Product link`. The status line reads `Filled in from the link. Check it over.`, and `What is it?`, `Price` and `Picture link` hold the mug's name, `18.50` and `.../mug.svg`; the picture box (`[data-product-image] img`) has a non-zero `naturalWidth`. Screenshot `08-autofill-link`.

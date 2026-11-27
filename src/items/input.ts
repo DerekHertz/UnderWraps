@@ -13,7 +13,8 @@ export const PRICE_MAX_CENTS = 100_000_000;
 /** The editor's fields, named as in the form. */
 export const ITEM_FIELDS = ["title", "url", "price", "note", "image"] as const;
 export type ItemField = (typeof ITEM_FIELDS)[number];
-export type ItemFormValues = Record<ItemField, string>;
+/** The text fields as typed, and the "Top wish" checkbox. */
+export type ItemFormValues = Record<ItemField, string> & { priority: boolean };
 
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 
@@ -120,6 +121,7 @@ export const itemInput = z
       }
       return url;
     }),
+    priority: z.boolean(),
   })
   .transform(({ price, image, ...rest }) => ({ ...rest, priceCents: price, imageUrl: image }))
   .brand<"ItemInput">();
@@ -141,7 +143,10 @@ export function itemFieldErrors(error: z.ZodError): ItemFieldErrors {
   return errors;
 }
 
-/** The editor's fields from a submitted form; a missing or non-text field reads as blank. */
+/**
+ * The editor's fields from a submitted form; a missing or non-text field reads as blank. The
+ * checkbox is sent only when ticked, so its presence is the answer.
+ */
 export function itemFormValues(formData: FormData): ItemFormValues {
   const text = (field: ItemField) => {
     const value = formData.get(field);
@@ -153,6 +158,7 @@ export function itemFormValues(formData: FormData): ItemFormValues {
     price: text("price"),
     note: text("note"),
     image: text("image"),
+    priority: formData.has("priority"),
   };
 }
 

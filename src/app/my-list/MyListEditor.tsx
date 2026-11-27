@@ -13,6 +13,7 @@ import { clothFor, formatPrice } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
 import { ProductImage } from "@/ui/ProductImage";
 import { Sheet } from "@/ui/Sheet";
+import { PriorityTag } from "@/ui/Tag";
 import { ItemForm } from "./ItemForm";
 import { listWords, type ListWords } from "./listWords";
 
@@ -159,6 +160,7 @@ function WishCard({
           className="size-16 flex-none rounded-md border-[1.5px] border-line"
         />
         <div className="min-w-0 flex-1">
+          {item.priority && <PriorityTag className="mb-1.5" />}
           <h2 className="text-lead leading-[1.3] font-bold break-words">{item.title}</h2>
           <a
             href={item.url}

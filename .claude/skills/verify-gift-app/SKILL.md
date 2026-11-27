@@ -44,11 +44,11 @@ The journey is `verify/journey.spec.ts`: one test per viewport project (`phone` 
 | 03  | `copy-invite`             | Ann copies the invite link (real clipboard, read back)                      |
 | 04  | `second-user-joins`       | Ben opens the invite signed out, signs in, joins                            |
 | 05  | `add-kid`                 | Ann adds Maya on `/kids`                                                    |
-| 06  | `add-items`               | Ann adds 3 wishes with link and price on `/my-list`                         |
+| 06  | `add-items`               | Ann adds 3 wishes on `/my-list`, one ticked "Top wish" (#53)                |
 | 07  | `add-kid-items`           | Ann adds 2 wishes to Maya's list                                            |
 | 08  | `autofill-link`           | Ann pastes a fixture-shop link; name, price and picture fill in (#51)       |
 | 09  | `picture-on-list`         | Ann saves it; her card shows the picture                                    |
-| 10  | `browse-member-list`      | Ben opens Ann's list from the family home; the mug's tag shows its picture  |
+| 10  | `browse-member-list`      | Ben opens Ann's list: top wish first, tagged; the mug's tag has a picture   |
 | 11  | `picture-in-detail`       | Ben unties the mug; the detail shows the picture                            |
 | 12  | `unwrap-tile`             | Ben unties a gift tile                                                      |
 | 13  | `claim`                   | Ben claims it                                                               |

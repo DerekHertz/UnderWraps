@@ -76,6 +76,7 @@ export function ItemForm({
           price: priceFieldText(item?.priceCents ?? null),
           note: item?.note ?? "",
           image: item?.imageUrl ?? "",
+          priority: item?.priority ?? false,
         };
   const [image, setImage] = useState(initial.image);
 
@@ -295,6 +296,22 @@ export function ItemForm({
             />
           </div>
         </Field>
+        <div className="grid gap-1.5">
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-md border-2 border-line-2 bg-card px-3 has-checked:border-cobalt">
+            <input
+              type="checkbox"
+              name="priority"
+              defaultChecked={initial.priority}
+              aria-describedby={`${id}-priority-hint`}
+              className="size-5 flex-none accent-cobalt"
+            />
+            <Icon name="star" className="text-new-ink" />
+            <span className="font-bold">Top wish</span>
+          </label>
+          <p id={`${id}-priority-hint`} className="text-label text-ink-2">
+            Shows first on {words.whose} list, with a tag the family can see.
+          </p>
+        </div>
         <div className="mt-1 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={onDone}>
             Cancel

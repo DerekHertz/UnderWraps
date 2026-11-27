@@ -232,5 +232,6 @@ function parseWish(wish: DemoWish) {
     price: wish.price,
     note: wish.note ?? "",
     image: "",
+    priority: false,
   });
 }

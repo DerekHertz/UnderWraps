@@ -223,15 +223,19 @@ describe("kid profiles", () => {
         priceCents: 4999,
         note: null,
         imageUrl: null,
+        priority: false,
       },
     ]);
     // It went on Robin's list, not Ann's.
     expect((await getMyListEditor()).items).toEqual([]);
     expect((await getKidsIManage())[0].itemCount).toBe(1);
 
-    const edit = form({ ...WISH, itemId: wishes[0].id, title: "LEGO Orchid" });
+    const edit = form({ ...WISH, itemId: wishes[0].id, title: "LEGO Orchid", priority: "on" });
     expect(await saveItem({ status: "idle" }, edit)).toEqual({ status: "saved" });
-    expect((await getKidListEditor(robinId)).items.map((i) => i.title)).toEqual(["LEGO Orchid"]);
+    // The manager can flag the kid's top wish too.
+    expect((await getKidListEditor(robinId)).items.map((i) => [i.title, i.priority])).toEqual([
+      ["LEGO Orchid", true],
+    ]);
     expect(await outcome(removeItem(form({ itemId: wishes[0].id })))).toEqual({ value: undefined });
     expect((await getKidListEditor(robinId)).items).toEqual([]);
 
@@ -301,6 +305,8 @@ describe("kid profiles", () => {
       expect(await outcome(saveItem({ status: "idle" }, add))).toEqual({ status: 404 });
       const edit = form({ ...WISH, itemId: robinsWish.id, title: "Mine now" });
       expect(await outcome(saveItem({ status: "idle" }, edit))).toEqual({ status: 404 });
+      const flag = form({ ...WISH, itemId: robinsWish.id, priority: "on" });
+      expect(await outcome(saveItem({ status: "idle" }, flag))).toEqual({ status: 404 });
       expect(await outcome(removeItem(form({ itemId: robinsWish.id })))).toEqual({ status: 404 });
       expect(await outcome(getKidListEditor(robinId))).toEqual({ status: 404 });
       const rename = form({ kidId: robinId, name: "Bobby" });

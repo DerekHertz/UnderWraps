@@ -150,6 +150,30 @@ describe("WrappedTile", () => {
     expect(tile().dataset.claim).toBe("other");
   });
 
+  it("a top wish says so on the tag, beside a claim, and in the detail", async () => {
+    setReducedMotion(true);
+    render(
+      <WrappedTile
+        item={{ ...socks, priority: true }}
+        ownerName="Aunt Dee"
+        viewer={CLAIMED_BY_ME}
+      />,
+    );
+    expectName(/^Top wish Claimed by you Merino hiking socks/);
+
+    await user().click(tile());
+    const detail = await screen.findByRole("dialog");
+    expect(within(detail).getByText("Top wish")).toBeTruthy();
+  });
+
+  it("a wish that isn't a top one has no top-wish tag", async () => {
+    setReducedMotion(true);
+    render(<WrappedTile item={socks} ownerName="Aunt Dee" viewer={OPEN} />);
+    expect(tile().textContent).not.toContain("Top wish");
+    await user().click(tile());
+    expect((await screen.findByRole("dialog")).textContent).not.toContain("Top wish");
+  });
+
   it("owner view renders no claim chip and no desaturation", async () => {
     render(<WrappedTile item={socks} ownerName="Jordan" viewer={OWNER} />);
 

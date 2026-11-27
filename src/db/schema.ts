@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -196,6 +197,8 @@ export const items = pgTable(
     note: text("note"),
     /** A picture of the product, linked (never stored): filled in from the page or by hand (#51). */
     imageUrl: text("image_url"),
+    // The owner (or a kid's manager) flags the wishes they want most. A list shows these first.
+    priority: boolean("priority").notNull().default(false),
     createdAt: createdAt(),
     // Insertion order, which is the order a list shows. createdAt can't carry that: now() is the
     // transaction's start time, so items added together share it. The database hands this out.
