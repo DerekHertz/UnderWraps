@@ -8,9 +8,18 @@ import { Icon } from "@/ui/icons";
 
 /**
  * "Bought", a switch (pressed: a green check; not: an empty circle), for a gift you organize. The
- * action re-renders the list and its totals.
+ * action re-renders the list and its totals. It names `claimId`, the claim this list shows, so a
+ * list left open across an unclaim and a re-claim gets a 404 instead of marking the new claim.
  */
-export function BoughtToggle({ itemId, bought }: { itemId: string; bought: boolean }) {
+export function BoughtToggle({
+  itemId,
+  claimId,
+  bought,
+}: {
+  itemId: string;
+  claimId: string;
+  bought: boolean;
+}) {
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string>();
   return (
@@ -25,7 +34,7 @@ export function BoughtToggle({ itemId, bought }: { itemId: string; bought: boole
         onClick={() =>
           startTransition(async () => {
             setNotice(undefined);
-            const result = await setBought(itemId, !bought);
+            const result = await setBought(itemId, claimId, !bought);
             if (!result.ok) setNotice("This gift is no longer yours to mark.");
           })
         }

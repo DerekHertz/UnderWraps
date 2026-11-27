@@ -9,6 +9,8 @@ import type { MemberId } from "@/db/ids";
 export type ShoppingRole = "solo" | "organizer" | "contributor";
 
 export type ShoppingEntry = {
+  /** The claim this entry is (the viewer's, or the group gift they're in): Bought acts on it. */
+  claimId: string;
   itemId: string;
   title: string;
   url: string;
@@ -27,12 +29,14 @@ export type ShoppingEntry = {
 export type ShoppingPerson = { id: MemberId; displayName: string; entries: ShoppingEntry[] };
 
 /**
- * Only the gifts you're getting on your own count: `claimed` and `bought` are those, and `spent` is
- * the known prices of the bought ones (`unpriced` bought ones have no price to add). Group gifts,
- * whose cost is shared outside the app, are only counted (`group`), never added to spent.
+ * Only the gifts you're getting on your own count: `claimed` and `bought` are those, `recipients`
+ * the people they're for, and `spent` the known prices of the bought ones (`unpriced` bought ones
+ * have no price to add). Group gifts, whose cost is shared outside the app, are only counted
+ * (`group`), never added to spent, and someone you're only in a group gift for isn't a recipient.
  */
 export type ShoppingTotals = {
   claimed: number;
+  recipients: number;
   bought: number;
   spentCents: number;
   unpriced: number;
@@ -41,11 +45,13 @@ export type ShoppingTotals = {
 
 export type ShoppingList = { people: ShoppingPerson[]; totals: ShoppingTotals };
 
-export function shoppingTotals(entries: ShoppingEntry[]): ShoppingTotals {
+export function shoppingTotals(people: ShoppingPerson[]): ShoppingTotals {
+  const entries = people.flatMap((p) => p.entries);
   const solo = entries.filter((e) => e.role === "solo");
   const bought = solo.filter((e) => e.bought);
   return {
     claimed: solo.length,
+    recipients: people.filter((p) => p.entries.some((e) => e.role === "solo")).length,
     bought: bought.length,
     spentCents: bought.reduce((sum, e) => sum + (e.priceCents ?? 0), 0),
     unpriced: bought.filter((e) => e.priceCents === null).length,

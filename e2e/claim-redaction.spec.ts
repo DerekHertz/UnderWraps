@@ -2,6 +2,7 @@ import {
   expect as baseExpect,
   test,
   type Browser,
+  type Locator,
   type Page,
   type TestInfo,
 } from "@playwright/test";
@@ -414,4 +415,68 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
   await expect(totals).toContainText("1 bought gift has no price");
   await ben.context().close();
   await cal.context().close();
+});
+
+/** Presses the Bought switch in `row` and returns the HTTP status of the server action it posts. */
+async function pressBought(page: Page, row: Locator) {
+  const posted = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.request().headers()["next-action"] !== undefined,
+  );
+  await row.getByRole("button", { name: "Bought" }).click();
+  return (await posted).status();
+}
+
+test("a stale shopping list's Bought is a 404 once its claim is gone, and marks no newer claim", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const { ben, cal } = await whitfields(ann, browser, testInfo);
+  await cal.context().close();
+  const socks = ANN_WISHES[1].title;
+  const socksRow = (page: Page) =>
+    page
+      .getByRole("list", { name: "Gifts for Ann Whitfield" })
+      .getByRole("listitem")
+      .filter({ hasText: socks });
+
+  await openList(ben, "Ann Whitfield");
+  await claim(ben, socks);
+
+  // Ben's shopping list, left open in a second tab.
+  const stale = await ben.context().newPage();
+  await stale.goto("/shopping");
+  await expect(socksRow(stale).getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+
+  // In the first tab Ben unclaims the socks and claims them again: a new claim on the same wish.
+  const detail = await openGift(ben, socks);
+  await detail.getByRole("button", { name: "Unclaim" }).click();
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  await expect(detail.getByText("Claimed by you")).toBeVisible();
+  await closeGift(ben);
+
+  // The old tab's Bought names the first claim: a 404, and the new claim isn't bought.
+  expect(await pressBought(stale, socksRow(stale))).toBe(404);
+  await ben.goto("/shopping");
+  await expect(socksRow(ben).getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(ben.getByRole("region", { name: "Totals" })).toContainText("0 bought");
+
+  // A fresh list in the second tab, then Ben leaves the family from the first: its Bought is a
+  // 404 too, not a 200 with a reason.
+  await stale.goto("/shopping");
+  await expect(socksRow(stale).getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await ben.goto("/test/leave-family");
+  await ben.getByRole("button", { name: "Leave family" }).click();
+  await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
+  expect(await pressBought(stale, socksRow(stale))).toBe(404);
+  await ben.context().close();
 });

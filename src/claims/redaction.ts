@@ -51,6 +51,7 @@ function asSeenBy(claim: VisibleClaim | undefined, viewer: Viewer): ItemClaim | 
   if (!claim) return null;
   const byMe = claim.claimerMemberId === viewer.id;
   return {
+    id: claim.id,
     byMe,
     claimerName: claim.claimerName,
     bought: claim.bought,

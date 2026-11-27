@@ -6,8 +6,6 @@
 // point and show the other side waiting for it, and repeated free-for-alls, which let the server
 // pick the order. Every test ends by checking no contributor row outlived its claim or member.
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
-import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
@@ -16,7 +14,7 @@ import { claimContributors, claims, families, invites, members, users } from "@/
 import { addAdult, addItem, createFamily, type TestMember } from "@/db/test-fixtures";
 import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
 import { rotateInvite } from "@/family/store";
-import { chipIn, claimItem, leaveChipIn, setBought, setChipIn, unclaimItem } from "./store";
+import { chipIn, claimItem, leaveChipIn, setBought, setChipIn, unclaimItem } from "./fresh-page";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -109,30 +107,7 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
     }
   }
 
-  /**
-   * A database handle on its own connection whose next query matching `pattern` holds after it
-   * returns, until `release()`, keeping whatever locks the query took. `reached` resolves then.
-   */
-  async function paused(pattern: RegExp) {
-    const client: Client = await testDb.connect();
-    let reached!: () => void;
-    let release!: () => void;
-    const reachedP = new Promise<void>((resolve) => (reached = resolve));
-    const released = new Promise<void>((resolve) => (release = resolve));
-    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
-    let armed = true;
-    (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
-      const result = await query(...args);
-      const text = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string }).text;
-      if (armed && text && pattern.test(text)) {
-        armed = false;
-        reached();
-        await released;
-      }
-      return result;
-    };
-    return { db: drizzle({ client }) as unknown as Db, reached: reachedP, release };
-  }
+  const paused = (pattern: RegExp) => testDb.paused(pattern);
 
   /**
    * A member leaving or being removed, with #50's locks in #50's order (user row, family row,
@@ -227,7 +202,7 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
       hold.release();
 
       expect(await unclaiming).toEqual({ ok: true });
-      expect(await joining).toEqual({ ok: false, reason: "not_open" });
+      expect(await joining).toEqual({ ok: false, reason: "not_found" });
       expect(await claimOn(item)).toBeUndefined();
       expect(await orphans()).toBe(0);
     });
@@ -362,7 +337,7 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
       hold.release();
 
       expect(await unclaiming).toEqual({ ok: true });
-      expect(await buying).toEqual({ ok: false, reason: "not_claimer" });
+      expect(await buying).toEqual({ ok: false, reason: "not_found" });
       expect(await claimOn(item)).toBeUndefined();
     });
 
@@ -375,7 +350,7 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
           unclaimItem(db, adult(ben), item),
         ]);
         if (unclaimed.ok) {
-          expect(bought).toEqual({ ok: false, reason: "not_claimer" });
+          expect(bought).toEqual({ ok: false, reason: "not_found" });
           expect(await claimOn(item)).toBeUndefined();
         } else {
           expect(bought).toEqual({ ok: true });
@@ -420,7 +395,7 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
           unclaimItem(db, adult(ben), item, { confirmed: true }),
         ]);
         expect(unclaimed).toEqual({ ok: true });
-        expect([true, "not_in"]).toContain(left.ok || left.reason);
+        expect([true, "not_found"]).toContain(left.ok || left.reason);
         expect(await claimOn(item)).toBeUndefined();
       }
       expect(await orphans()).toBe(0);

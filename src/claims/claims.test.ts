@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
+import {
+  getAccessFallbackHTTPStatus,
+  isHTTPAccessFallbackError,
+} from "next/dist/client/components/http-access-fallback/http-access-fallback";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdultMember } from "@/auth/current";
 import { getDb } from "@/db";
@@ -16,7 +20,7 @@ import {
   type TestMember,
 } from "@/db/test-fixtures";
 import * as actions from "./actions";
-import { claimItem, unclaimItem } from "./store";
+import { claimItem, unclaimItem } from "./fresh-page";
 
 // Claiming and unclaiming on a fresh PGlite database (fake people only): the rules in ./store.ts,
 // and the server actions driven the way a request does, with only the session cookie faked.
@@ -125,7 +129,7 @@ describe("claimItem and unclaimItem", () => {
     const item = await addItem(db, ann);
     await claimItem(db, adult(ben), item);
 
-    // "own_item" either way: never "already_claimed" or "not_claimer", which would give it away.
+    // "own_item" either way: never "already_claimed" or "not_found", which would give it away.
     expect(await claimItem(db, adult(ann), item)).toEqual({ ok: false, reason: "own_item" });
     expect(await unclaimItem(db, adult(ann), item)).toEqual({ ok: false, reason: "own_item" });
     expect(await claimsOn(item)).toHaveLength(1);
@@ -153,14 +157,14 @@ describe("claimItem and unclaimItem", () => {
     const item = await addItem(db, maya);
     await claimItem(db, adult(ben), item);
 
-    expect(await unclaimItem(db, adult(cal), item)).toEqual({ ok: false, reason: "not_claimer" });
+    expect(await unclaimItem(db, adult(cal), item)).toEqual({ ok: false, reason: "not_found" });
     // Managing the kid doesn't make Ann the claimer.
-    expect(await unclaimItem(db, adult(ann), item)).toEqual({ ok: false, reason: "not_claimer" });
+    expect(await unclaimItem(db, adult(ann), item)).toEqual({ ok: false, reason: "not_found" });
     expect(await claimsOn(item)).toHaveLength(1);
 
     expect(await unclaimItem(db, adult(ben), item)).toEqual({ ok: true });
     expect(await claimsOn(item)).toEqual([]);
-    expect(await unclaimItem(db, adult(ben), item)).toEqual({ ok: false, reason: "not_claimer" });
+    expect(await unclaimItem(db, adult(ben), item)).toEqual({ ok: false, reason: "not_found" });
   });
 
   it("a wish in another family, or no wish at all, is not_found", async () => {
@@ -195,6 +199,20 @@ describe("claimItem and unclaimItem", () => {
   });
 });
 
+type Outcome = { status: number } | { value: unknown };
+
+/** An action's answer, or the HTTP status it threw (notFound: 404). */
+async function outcome(run: Promise<unknown>): Promise<Outcome> {
+  try {
+    return { value: await run };
+  } catch (error) {
+    if (isHTTPAccessFallbackError(error)) return { status: getAccessFallbackHTTPStatus(error) };
+    throw error;
+  }
+}
+
+const NOT_FOUND = { status: 404 };
+
 describe("claim server actions", () => {
   it("claim and unclaim as the signed-in member, refreshing the page", async () => {
     const { ann, ben } = await whitfields();
@@ -203,7 +221,7 @@ describe("claim server actions", () => {
 
     expect(await actions.claimItem(item)).toEqual({ ok: true });
     expect(await claimsOn(item)).toEqual([expect.objectContaining({ claimerMemberId: ben.id })]);
-    expect(await actions.unclaimItem(item)).toEqual({ ok: true });
+    expect(await actions.unclaimItem(item, (await claimOn(item)).id)).toEqual({ ok: true });
     expect(await claimsOn(item)).toEqual([]);
     expect(refresh).toHaveBeenCalledTimes(2);
   });
@@ -212,14 +230,15 @@ describe("claim server actions", () => {
     const { ann, ben, cal } = await whitfields();
     const item = await addItem(db, ann);
     await claimItem(db, adult(ben), item);
+    const seen = (await claimOn(item)).id;
     await signInAs(ben);
 
-    expect(await actions.setBought(item, true)).toEqual({ ok: true });
-    expect(await actions.setChipIn(item, true)).toEqual({ ok: true });
+    expect(await actions.setBought(item, seen, true)).toEqual({ ok: true });
+    expect(await actions.setChipIn(item, seen, true)).toEqual({ ok: true });
     await signInAs(cal);
-    expect(await actions.chipIn(item)).toEqual({ ok: true });
+    expect(await actions.chipIn(item, seen)).toEqual({ ok: true });
     expect(await contributorsOn(item)).toEqual([cal.id]);
-    expect(await actions.leaveChipIn(item)).toEqual({ ok: true });
+    expect(await actions.leaveChipIn(item, seen)).toEqual({ ok: true });
     expect(await contributorsOn(item)).toEqual([]);
     expect(refresh).toHaveBeenCalledTimes(4);
     expect(await claimOn(item)).toEqual(
@@ -227,18 +246,97 @@ describe("claim server actions", () => {
     );
   });
 
-  it("malformed switches are refused and change nothing", async () => {
+  it("malformed switches and ids are a 404 and change nothing", async () => {
     const { ann, ben } = await whitfields();
     const item = await addItem(db, ann);
     await claimItem(db, adult(ben), item);
+    const seen = (await claimOn(item)).id;
     await signInAs(ben);
 
-    expect(await actions.setBought(item, "yes")).toEqual({ ok: false, reason: "not_found" });
-    expect(await actions.setChipIn(item, 1)).toEqual({ ok: false, reason: "not_found" });
-    expect(await actions.unclaimItem(item, "true")).toEqual({ ok: false, reason: "not_found" });
+    expect(await outcome(actions.setBought(item, seen, "yes"))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.setChipIn(item, seen, 1))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.unclaimItem(item, seen, "true"))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.setBought(item, "not-a-claim", true))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.setBought("not-an-item", seen, true))).toEqual(NOT_FOUND);
     expect(await claimOn(item)).toEqual(
       expect.objectContaining({ boughtAt: null, chipInOpen: false }),
     );
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("a page's claim that was unclaimed and claimed again is a 404, and the new claim stays as it is", async () => {
+    const { ann, ben, cal } = await whitfields();
+    const item = await addItem(db, ann);
+    await claimItem(db, adult(ben), item);
+    const stale = (await claimOn(item)).id;
+    // A tab still shows that claim. Meanwhile Ben unclaims it and claims the wish again.
+    await signInAs(ben);
+    expect(await actions.unclaimItem(item, stale)).toEqual({ ok: true });
+    expect(await actions.claimItem(item)).toEqual({ ok: true });
+    const replacement = await claimOn(item);
+    expect(replacement.id).not.toBe(stale);
+    refresh.mockClear();
+
+    // Every organizer switch from the stale tab.
+    expect(await outcome(actions.setBought(item, stale, true))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.setChipIn(item, stale, true))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.unclaimItem(item, stale, true))).toEqual(NOT_FOUND);
+    // And Cal's, whose page showed the first claim open to chip-in.
+    await signInAs(cal);
+    expect(await outcome(actions.chipIn(item, stale))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.leaveChipIn(item, stale))).toEqual(NOT_FOUND);
+
+    expect(await claimOn(item)).toEqual(replacement);
+    expect(await contributorsOn(item)).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("a claim id from another wish, or a role the caller no longer has, is a 404", async () => {
+    const { ann, ben, cal } = await whitfields();
+    const item = await addItem(db, ann);
+    const other = await addItem(db, ann);
+    await claimItem(db, adult(ben), item);
+    await claimItem(db, adult(ben), other);
+    const seen = (await claimOn(item)).id;
+    const otherClaim = (await claimOn(other)).id;
+    await signInAs(ben);
+    expect(await actions.setChipIn(item, seen, true)).toEqual({ ok: true });
+
+    // The right claim, named with the wrong wish.
+    expect(await outcome(actions.setBought(other, seen, true))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.setBought(item, otherClaim, true))).toEqual(NOT_FOUND);
+    // The organizer can't chip in on, or leave, their own group.
+    expect(await outcome(actions.chipIn(item, seen))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.leaveChipIn(item, seen))).toEqual(NOT_FOUND);
+    // Cal isn't the organizer, and isn't in (any more).
+    await signInAs(cal);
+    expect(await outcome(actions.setBought(item, seen, true))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.unclaimItem(item, seen, true))).toEqual(NOT_FOUND);
+    expect(await actions.chipIn(item, seen)).toEqual({ ok: true });
+    expect(await actions.leaveChipIn(item, seen)).toEqual({ ok: true });
+    expect(await outcome(actions.leaveChipIn(item, seen))).toEqual(NOT_FOUND);
+
+    expect(await claimOn(item)).toEqual(expect.objectContaining({ boughtAt: null }));
+    expect(await claimOn(other)).toEqual(expect.objectContaining({ boughtAt: null }));
+  });
+
+  it("an organizer who left the family gets a 404 from their old page, and nothing changes", async () => {
+    const { ann, ben } = await whitfields();
+    const item = await addItem(db, ann);
+    await claimItem(db, adult(ben), item);
+    const seen = (await claimOn(item)).id;
+    await signInAs(ben);
+    // Ben leaves (his member row goes; his claims go with it). His session is still good.
+    await db.delete(members).where(eq(members.id, ben.id));
+
+    expect(await outcome(actions.setBought(item, seen, true))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.setChipIn(item, seen, true))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.unclaimItem(item, seen, true))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.chipIn(item, seen))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.leaveChipIn(item, seen))).toEqual(NOT_FOUND);
+    expect(await outcome(actions.claimItem(item))).toEqual(NOT_FOUND);
+    expect(await claimsOn(item)).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("the owner's responses carry nothing about a bought group gift on their wish", async () => {
@@ -252,16 +350,18 @@ describe("claim server actions", () => {
     await contribute(db, row, cal.id);
     await signInAs(ann);
 
+    // Ann never sees the claim's id; a guess at it (here the real one) gets her nothing either.
     const responses = [
-      await actions.unclaimItem(item),
-      await actions.unclaimItem(item, true),
-      await actions.setBought(item, false),
-      await actions.setChipIn(item, false),
-      await actions.chipIn(item),
-      await actions.leaveChipIn(item),
+      await actions.unclaimItem(item, row.id),
+      await actions.unclaimItem(item, row.id, true),
+      await actions.setBought(item, row.id, false),
+      await actions.setChipIn(item, row.id, false),
+      await actions.chipIn(item, row.id),
+      await actions.leaveChipIn(item, row.id),
+      await actions.setBought(item, randomUUID(), false),
     ];
 
-    expect(responses).toEqual(Array(6).fill({ ok: false, reason: "own_item" }));
+    expect(responses).toEqual(Array(7).fill({ ok: false, reason: "own_item" }));
     const json = JSON.stringify(responses);
     for (const leak of ["Ben", "Cal", ben.id, cal.id, row.id]) expect(json).not.toContain(leak);
     expect(refresh).not.toHaveBeenCalled();
@@ -277,7 +377,10 @@ describe("claim server actions", () => {
     const [row] = await claim(db, item, ann, ben.id);
     await signInAs(ann);
 
-    const responses = [await actions.claimItem(item), await actions.unclaimItem(item)];
+    const responses = [
+      await actions.claimItem(item),
+      await actions.unclaimItem(item, randomUUID()),
+    ];
 
     expect(responses).toEqual([
       { ok: false, reason: "own_item" },
@@ -291,14 +394,16 @@ describe("claim server actions", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("signed out, or a malformed item id, is not_found and changes nothing", async () => {
+  it("signed out, or a malformed item id, is a 404 and changes nothing", async () => {
     const { ann } = await whitfields();
     const item = await addItem(db, ann);
 
-    expect(await actions.claimItem(item)).toEqual({ ok: false, reason: "not_found" });
+    expect(await outcome(actions.claimItem(item))).toEqual(NOT_FOUND);
     const { ben } = await whitfields();
     await signInAs(ben);
-    expect(await actions.claimItem("not-an-item")).toEqual({ ok: false, reason: "not_found" });
+    expect(await outcome(actions.claimItem("not-an-item"))).toEqual(NOT_FOUND);
+    // An item in another family is the same 404 as one that doesn't exist.
+    expect(await outcome(actions.claimItem(item))).toEqual(NOT_FOUND);
     expect(await claimsOn(item)).toEqual([]);
   });
 });

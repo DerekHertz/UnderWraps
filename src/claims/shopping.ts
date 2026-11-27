@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, exists, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { contributorsOf } from "@/db/claims";
+import { contributorsOfClaim } from "@/db/claims";
 import type { Db } from "@/db";
 import { claimContributors, claims, items, members } from "@/db/schema";
 import type { Viewer } from "@/lists/listView";
@@ -42,6 +42,8 @@ export async function getShoppingList(db: Db, viewer: Viewer): Promise<ShoppingL
       organizerName: organizer.displayName,
       boughtAt: claims.boughtAt,
       chipInOpen: claims.chipInOpen,
+      // In this statement, not a second read: see contributorsOfClaim.
+      contributors: contributorsOfClaim(),
     })
     .from(claims)
     .innerJoin(items, eq(items.id, claims.itemId))
@@ -51,21 +53,14 @@ export async function getShoppingList(db: Db, viewer: Viewer): Promise<ShoppingL
       and(eq(claims.familyId, viewer.familyId), or(eq(claims.claimerMemberId, viewer.id), imIn)),
     )
     .orderBy(asc(owner.createdAt), asc(owner.id), asc(items.seq));
-  const contributors = rows.length
-    ? await contributorsOf(
-        db,
-        rows.map((r) => r.claimId),
-      )
-    : [];
-
   const people: ShoppingPerson[] = [];
-  const entries: ShoppingEntry[] = [];
   for (const row of rows) {
-    const contributing = contributors.filter((c) => c.claimId === row.claimId);
+    const contributing = row.contributors;
     const others = contributing.filter((c) => c.memberId !== viewer.id).map((c) => c.name);
     const mine = row.organizerId === viewer.id;
     const isGroup = row.chipInOpen || contributing.length > 0;
     const entry: ShoppingEntry = {
+      claimId: row.claimId,
       itemId: row.itemId,
       title: row.title,
       url: row.url,
@@ -74,10 +69,9 @@ export async function getShoppingList(db: Db, viewer: Viewer): Promise<ShoppingL
       bought: row.boughtAt !== null,
       group: isGroup ? { open: row.chipInOpen, organizerName: row.organizerName, others } : null,
     };
-    entries.push(entry);
     const last = people.at(-1);
     if (last?.id === row.ownerId) last.entries.push(entry);
     else people.push({ id: row.ownerId, displayName: row.ownerName, entries: [entry] });
   }
-  return { people, totals: shoppingTotals(entries) };
+  return { people, totals: shoppingTotals(people) };
 }

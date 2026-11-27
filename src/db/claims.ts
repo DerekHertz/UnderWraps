@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./client";
 import type { ClaimId, ItemId, MemberId } from "./ids";
@@ -8,6 +8,7 @@ import { claimContributors, claims, members } from "./schema";
 export type VisibleContributor = { memberId: MemberId; name: string };
 
 export type VisibleClaim = {
+  id: ClaimId;
   itemId: ItemId;
   claimerMemberId: MemberId;
   claimerName: string;
@@ -40,6 +41,7 @@ export async function claimsVisibleTo(
       claimerName: members.displayName,
       boughtAt: claims.boughtAt,
       chipInOpen: claims.chipInOpen,
+      contributors: contributorsOfClaim(),
     })
     .from(claims)
     .innerJoin(members, eq(members.id, claims.claimerMemberId))
@@ -49,32 +51,26 @@ export async function claimsVisibleTo(
     )
     .where(and(eq(claims.ownerMemberId, listOwner), ne(claims.ownerMemberId, viewer)))
     .orderBy(claims.createdAt);
-  // Only claims that passed the filter above: their ids are the whole scope of this second read.
-  const contributors = rows.length
-    ? await contributorsOf(
-        db,
-        rows.map((r) => r.id),
-      )
-    : [];
-  return rows.map(({ id, boughtAt, ...claim }) => ({
-    ...claim,
-    bought: boughtAt !== null,
-    contributors: contributors
-      .filter((c) => c.claimId === id)
-      .map(({ memberId, name }) => ({ memberId, name })),
-  }));
+  return rows.map(({ boughtAt, ...claim }) => ({ ...claim, bought: boughtAt !== null }));
 }
 
-/** Contributors of `claimIds`, earliest first. Callers pass only claims the viewer may see. */
-export function contributorsOf(db: Db, claimIds: ClaimId[]) {
-  return db
-    .select({
-      claimId: claimContributors.claimId,
-      memberId: claimContributors.memberId,
-      name: members.displayName,
-    })
-    .from(claimContributors)
-    .innerJoin(members, eq(members.id, claimContributors.memberId))
-    .where(inArray(claimContributors.claimId, claimIds))
-    .orderBy(asc(claimContributors.createdAt), asc(members.createdAt));
+/**
+ * The contributors of the outer query's claim row, earliest first, as a column of that query. It
+ * is a subquery of the statement that decides which claims the viewer may see, never a second
+ * read: one statement sees one snapshot, so the names belong to the same moment as the check that
+ * let the viewer see them. Two reads would let a contributor who left in between see whoever
+ * joined after them.
+ */
+export function contributorsOfClaim(): SQL<VisibleContributor[]> {
+  const contributor = alias(members, "contributor");
+  return sql<VisibleContributor[]>`coalesce((
+    select json_agg(
+      json_build_object('memberId', ${claimContributors.memberId}, 'name', ${contributor.displayName})
+      order by ${claimContributors.createdAt}, ${contributor.createdAt}
+    )
+    from ${claimContributors}
+    inner join ${members} as ${sql.identifier("contributor")}
+      on ${contributor.id} = ${claimContributors.memberId}
+    where ${claimContributors.claimId} = ${claims.id}
+  ), '[]'::json)`;
 }

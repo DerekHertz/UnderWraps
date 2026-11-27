@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
 import { eq } from "drizzle-orm";
 import { claims } from "@/db/schema";
+import type { ClaimId } from "@/db/ids";
 import {
   addAdult,
   addItem,
@@ -118,6 +119,7 @@ describe("redactForViewer", () => {
         items: loaded.items,
         claims: [
           {
+            id: crypto.randomUUID() as ClaimId,
             itemId,
             claimerMemberId: ben.id,
             claimerName: "Ben Okafor",
@@ -150,11 +152,23 @@ describe("redactForViewer", () => {
     expect(view?.items).toEqual([
       expect.objectContaining({
         title: "LEGO treehouse",
-        claim: { byMe: false, claimerName: "Ben Okafor", bought: false, group: null },
+        claim: {
+          id: expect.any(String),
+          byMe: false,
+          claimerName: "Ben Okafor",
+          bought: false,
+          group: null,
+        },
       }),
       expect.objectContaining({
         title: "Paint set",
-        claim: { byMe: true, claimerName: "Ann Whitfield", bought: false, group: null },
+        claim: {
+          id: expect.any(String),
+          byMe: true,
+          claimerName: "Ann Whitfield",
+          bought: false,
+          group: null,
+        },
       }),
       expect.objectContaining({ title: "Kite", claim: null }),
     ]);
@@ -169,11 +183,17 @@ describe("redactForViewer", () => {
     const asCal = await getListView(db, cal, ann.id);
 
     expect(asBen?.items.map((i) => ("claim" in i ? i.claim : "absent"))).toEqual([
-      { byMe: true, claimerName: "Ben Okafor", bought: false, group: null },
+      { id: expect.any(String), byMe: true, claimerName: "Ben Okafor", bought: false, group: null },
       null,
     ]);
     expect(asCal?.items.map((i) => ("claim" in i ? i.claim : "absent"))).toEqual([
-      { byMe: false, claimerName: "Ben Okafor", bought: false, group: null },
+      {
+        id: expect.any(String),
+        byMe: false,
+        claimerName: "Ben Okafor",
+        bought: false,
+        group: null,
+      },
       null,
     ]);
     // Who claimed is a name, never an id.
@@ -190,6 +210,7 @@ describe("redactForViewer", () => {
       expect.objectContaining({
         title: "LEGO treehouse",
         claim: {
+          id: expect.any(String),
           byMe: false,
           claimerName: "Ben Okafor",
           bought: true,
@@ -211,18 +232,21 @@ describe("redactForViewer", () => {
 
     const names = ["Ben Okafor", "Cal Whitfield"];
     expect(claimOf(asBen)).toEqual({
+      id: expect.any(String),
       byMe: true,
       claimerName: "Ben Okafor",
       bought: true,
       group: { open: true, count: 2, imIn: false, names },
     });
     expect(claimOf(asCal)).toEqual({
+      id: expect.any(String),
       byMe: false,
       claimerName: "Ben Okafor",
       bought: true,
       group: { open: true, count: 2, imIn: true, names },
     });
     expect(claimOf(asDee)).toEqual({
+      id: expect.any(String),
       byMe: false,
       claimerName: "Ben Okafor",
       bought: true,

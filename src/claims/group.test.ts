@@ -14,7 +14,7 @@ import {
   pgError,
   type TestMember,
 } from "@/db/test-fixtures";
-import { chipIn, claimItem, leaveChipIn, setBought, setChipIn, unclaimItem } from "./store";
+import { chipIn, claimItem, leaveChipIn, setBought, setChipIn, unclaimItem } from "./fresh-page";
 
 // Marking gifts bought and group gifts (#52) on a fresh PGlite database (fake people only): who may
 // do what, and what the database itself refuses. Races are in claims.postgres.test.ts.
@@ -64,12 +64,12 @@ describe("bought", () => {
 
     expect(await setBought(db, adult(cal), item, true)).toEqual({
       ok: false,
-      reason: "not_claimer",
+      reason: "not_found",
     });
     // Managing Maya doesn't make Ann the organizer.
     expect(await setBought(db, adult(ann), item, true)).toEqual({
       ok: false,
-      reason: "not_claimer",
+      reason: "not_found",
     });
     expect((await claimOn(item)).boughtAt).toBeNull();
 
@@ -97,7 +97,7 @@ describe("bought", () => {
     });
     expect(await setBought(db, adult(ben), unclaimed, true)).toEqual({
       ok: false,
-      reason: "not_claimer",
+      reason: "not_found",
     });
     expect((await claimOn(item)).boughtAt).toBeNull();
   });
@@ -135,7 +135,7 @@ describe("group gifts", () => {
 
     expect(await setChipIn(db, adult(cal), item, false)).toEqual({
       ok: false,
-      reason: "not_claimer",
+      reason: "not_found",
     });
     expect(await setChipIn(db, adult(ann), item, false)).toEqual({
       ok: false,
@@ -196,8 +196,8 @@ describe("group gifts", () => {
   it("the organizer can't chip in on or leave their own group", async () => {
     const { ben, item } = await openGroup();
 
-    expect(await chipIn(db, adult(ben), item)).toEqual({ ok: false, reason: "organizer" });
-    expect(await leaveChipIn(db, adult(ben), item)).toEqual({ ok: false, reason: "organizer" });
+    expect(await chipIn(db, adult(ben), item)).toEqual({ ok: false, reason: "not_found" });
+    expect(await leaveChipIn(db, adult(ben), item)).toEqual({ ok: false, reason: "not_found" });
     expect(await pgError(contribute(db, await claimOn(item), ben.id))).toEqual({
       code: PG.checkViolation,
       constraint: "claim_contributors_not_organizer",
@@ -228,7 +228,7 @@ describe("group gifts", () => {
     await setChipIn(db, adult(ben), item, false);
 
     expect(await chipIn(db, adult(dee), item)).toEqual({ ok: false, reason: "not_open" });
-    expect(await chipIn(db, adult(dee), unclaimed)).toEqual({ ok: false, reason: "not_open" });
+    expect(await chipIn(db, adult(dee), unclaimed)).toEqual({ ok: false, reason: "not_found" });
     expect(await contributorsOn(item)).toEqual([cal.id]);
     // A contributor may still leave a closed group.
     expect(await leaveChipIn(db, adult(cal), item)).toEqual({ ok: true });
@@ -251,7 +251,7 @@ describe("group gifts", () => {
     await chipIn(db, adult(dee), item);
 
     expect(await leaveChipIn(db, adult(cal), item)).toEqual({ ok: true });
-    expect(await leaveChipIn(db, adult(cal), item)).toEqual({ ok: false, reason: "not_in" });
+    expect(await leaveChipIn(db, adult(cal), item)).toEqual({ ok: false, reason: "not_found" });
     expect(await contributorsOn(item)).toEqual([dee.id]);
   });
 
@@ -262,7 +262,7 @@ describe("group gifts", () => {
 
     expect(await unclaimItem(db, adult(cal), item, { confirmed: true })).toEqual({
       ok: false,
-      reason: "not_claimer",
+      reason: "not_found",
     });
     expect(await unclaimItem(db, adult(ben), item)).toEqual({
       ok: false,

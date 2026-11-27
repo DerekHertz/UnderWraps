@@ -3,8 +3,8 @@ import type { AdultMember } from "@/auth/current";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
 import { addAdult, addItem, addKid, createFamily, type TestMember } from "@/db/test-fixtures";
 import { getShoppingList } from "./shopping";
-import { chipIn, claimItem, setBought, setChipIn } from "./store";
-import { shoppingTotals, type ShoppingEntry } from "./totals";
+import { chipIn, claimItem, setBought, setChipIn } from "./fresh-page";
+import { shoppingTotals, type ShoppingEntry, type ShoppingPerson } from "./totals";
 
 // My shopping list (#52) on a fresh PGlite database (fake people only), and its totals.
 
@@ -20,6 +20,7 @@ const adult = (m: TestMember): AdultMember => ({ id: m.id, familyId: m.familyId,
 
 function entry(over: Partial<ShoppingEntry>): ShoppingEntry {
   return {
+    claimId: crypto.randomUUID(),
     itemId: crypto.randomUUID(),
     title: "Gift",
     url: "https://shop.example.test/gift",
@@ -31,24 +32,49 @@ function entry(over: Partial<ShoppingEntry>): ShoppingEntry {
   };
 }
 
+function person(displayName: string, entries: ShoppingEntry[]): ShoppingPerson {
+  return { id: crypto.randomUUID() as ShoppingPerson["id"], displayName, entries };
+}
+
 describe("shoppingTotals", () => {
   it("adds up bought solo gifts with known prices; group gifts are only counted", () => {
     const group = { open: true, organizerName: "Ben", others: [] };
     const totals = shoppingTotals([
-      entry({ priceCents: 34_00, bought: true }),
-      entry({ priceCents: null, bought: true }),
-      entry({ priceCents: 26_50 }),
-      entry({ priceCents: null }),
-      entry({ priceCents: 300_00, bought: true, role: "organizer", group }),
-      entry({ priceCents: 89_00, bought: true, role: "contributor", group }),
+      person("Ann", [
+        entry({ priceCents: 34_00, bought: true }),
+        entry({ priceCents: null, bought: true }),
+      ]),
+      person("Cal", [entry({ priceCents: 26_50 }), entry({ priceCents: null })]),
+      person("Maya", [
+        entry({ priceCents: 300_00, bought: true, role: "organizer", group }),
+        entry({ priceCents: 89_00, bought: true, role: "contributor", group }),
+      ]),
     ]);
 
-    expect(totals).toEqual({ claimed: 4, bought: 2, spentCents: 34_00, unpriced: 1, group: 2 });
+    expect(totals).toEqual({
+      claimed: 4,
+      recipients: 2,
+      bought: 2,
+      spentCents: 34_00,
+      unpriced: 1,
+      group: 2,
+    });
+  });
+
+  it("counts as a recipient only someone you're getting a gift for on your own", () => {
+    const group = { open: true, organizerName: "Ben", others: [] };
+    const totals = shoppingTotals([
+      person("Ann", [entry({})]),
+      person("Maya", [entry({ role: "contributor", group })]),
+    ]);
+
+    expect(totals).toEqual(expect.objectContaining({ claimed: 1, recipients: 1, group: 1 }));
   });
 
   it("is all zeros for an empty list", () => {
     expect(shoppingTotals([])).toEqual({
       claimed: 0,
+      recipients: 0,
       bought: 0,
       spentCents: 0,
       unpriced: 0,
@@ -105,12 +131,20 @@ describe("getShoppingList", () => {
         group: { open: true, organizerName: "Cal Whitfield", others: [] },
       },
     ]);
-    expect(bens.totals).toEqual({ claimed: 2, bought: 1, spentCents: 0, unpriced: 1, group: 2 });
+    // Two solo gifts, both for Ann: one recipient, though Maya's group gift lists her too.
+    expect(bens.totals).toEqual({
+      claimed: 2,
+      recipients: 1,
+      bought: 1,
+      spentCents: 0,
+      unpriced: 1,
+      group: 2,
+    });
 
     // Ann claimed nothing and is in no group.
     expect(await getShoppingList(db, ann)).toEqual({
       people: [],
-      totals: { claimed: 0, bought: 0, spentCents: 0, unpriced: 0, group: 0 },
+      totals: { claimed: 0, recipients: 0, bought: 0, spentCents: 0, unpriced: 0, group: 0 },
     });
   });
 

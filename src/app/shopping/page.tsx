@@ -57,7 +57,7 @@ async function Shopping() {
   }
   return (
     <>
-      <Totals totals={totals} people={people.length} />
+      <Totals totals={totals} />
       {people.map((person) => (
         <Person key={person.id} person={person} />
       ))}
@@ -73,8 +73,8 @@ function plural(n: number, one: string, many = `${one}s`) {
  * "You're getting 3 gifts · for 2 people · 1 bought · $34 spent", and what isn't counted: bought
  * gifts with no price, and group gifts, whose cost is settled outside the app.
  */
-function Totals({ totals, people }: { totals: ShoppingTotals; people: number }) {
-  const { claimed, bought, unpriced, group } = totals;
+function Totals({ totals }: { totals: ShoppingTotals }) {
+  const { claimed, recipients, bought, unpriced, group } = totals;
   const notes = [
     unpriced > 0 &&
       (unpriced === 1
@@ -95,7 +95,7 @@ function Totals({ totals, people }: { totals: ShoppingTotals; people: number }) 
         </h2>
         {claimed > 0 && (
           <p className="text-label text-ink-2">
-            for {plural(people, "person", "people")} · {bought} bought ·{" "}
+            for {plural(recipients, "person", "people")} · {bought} bought ·{" "}
             <b className="text-ink">{formatPrice(totals.spentCents)} spent</b>
           </p>
         )}
@@ -175,7 +175,7 @@ function Entry({ entry }: { entry: ShoppingEntry }) {
         )}
         {organizes && (
           <div className="pb-1.5">
-            <BoughtToggle itemId={entry.itemId} bought={entry.bought} />
+            <BoughtToggle itemId={entry.itemId} claimId={entry.claimId} bought={entry.bought} />
           </div>
         )}
       </Card>

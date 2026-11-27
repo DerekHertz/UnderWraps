@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { redactForViewer } from "@/claims/redaction";
 import type { Db } from "@/db";
 import { claimsVisibleTo } from "@/db/claims";
-import type { FamilyId, ItemId, MemberId } from "@/db/ids";
+import type { ClaimId, FamilyId, ItemId, MemberId } from "@/db/ids";
 import { items, kidManagers, members, type MemberKind } from "@/db/schema";
 import { LIST_ORDER } from "./order";
 
@@ -43,9 +43,11 @@ export type ItemGroup = { open: boolean; count: number; imIn: boolean; names: st
 
 /**
  * Someone is getting this wish: whether it's the viewer (the organizer), who, whether it's bought
- * yet, and the group gift, if it is one. Never the claimer's or a contributor's id.
+ * yet, and the group gift, if it is one. Never the claimer's or a contributor's id. `id` is the
+ * claim's own, which the viewer's claim actions send back so they act on this claim and no later one.
  */
 export type ItemClaim = {
+  id: ClaimId;
   byMe: boolean;
   claimerName: string;
   bought: boolean;

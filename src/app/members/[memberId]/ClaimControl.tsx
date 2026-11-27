@@ -9,43 +9,43 @@ import {
   setChipIn,
   unclaimItem,
 } from "@/claims/actions";
-import type {
-  ChipInResult,
-  ClaimResult,
-  LeaveChipInResult,
-  OrganizerResult,
-  UnclaimResult,
-} from "@/claims/store";
 import type { Claim } from "@/ui/claim";
 import { ClaimSlot, type UnclaimConfirm } from "@/ui/ClaimSlot";
 
-type Result = ClaimResult | UnclaimResult | OrganizerResult | ChipInResult | LeaveChipInResult;
+type Result = Awaited<
+  ReturnType<
+    typeof claimItem | typeof unclaimItem | typeof setBought | typeof chipIn | typeof leaveChipIn
+  >
+>;
 type Refusal = Exclude<Exclude<Result, { ok: true }>, { reason: "confirm" }>["reason"];
 
 const NOTICES: Record<Refusal, string> = {
   already_claimed: "Someone got there first. Maybe another wish?",
-  not_claimer: "Only the person who claimed it can do that.",
-  not_found: "This wish is no longer on the list.",
   own_item: "This is your own wish.",
   not_open: "It isn't open to chip-in any more.",
-  organizer: "It's your own claim: unclaim it instead.",
-  not_in: "You're not in on this one any more.",
 };
 
 /**
  * The claim controls in a gift's detail. Each action re-renders the page, so the tags and buttons
  * follow the server's answer; a refusal leaves a short note. Unclaiming a bought or group gift asks
- * first, and so does the server if this page was out of date.
+ * first, and so does the server if this page was out of date. Every action on a claim names
+ * `claimId`, the claim this page shows: one that's gone or no longer the caller's to act on is a
+ * 404, never a change to a newer claim on the same wish.
  */
 export function ClaimControl({
   itemId,
+  claimId,
   claim,
   ownerName,
 }: {
   itemId: string;
+  /** The claim on this wish as the page was drawn; null when it was open. */
+  claimId: string | null;
   claim: Claim;
   ownerName: string;
 }) {
+  // Only an open wish has no claim id, and its only control is "I'll get this".
+  const seen = claimId ?? "";
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string>();
   const [confirm, setConfirm] = useState<UnclaimConfirm | null>(null);
@@ -70,7 +70,7 @@ export function ClaimControl({
       setConfirm({ bought: mine.bought, contributors: others });
       return;
     }
-    run(() => unclaimItem(itemId, confirmed));
+    run(() => unclaimItem(itemId, seen, confirmed));
   }
 
   return (
@@ -83,10 +83,10 @@ export function ClaimControl({
       onClaim={() => run(() => claimItem(itemId))}
       onUnclaim={unclaim}
       onCancelUnclaim={() => setConfirm(null)}
-      onBought={(bought) => run(() => setBought(itemId, bought))}
-      onChipInOpen={(open) => run(() => setChipIn(itemId, open))}
-      onChipIn={() => run(() => chipIn(itemId))}
-      onLeave={() => run(() => leaveChipIn(itemId))}
+      onBought={(bought) => run(() => setBought(itemId, seen, bought))}
+      onChipInOpen={(open) => run(() => setChipIn(itemId, seen, open))}
+      onChipIn={() => run(() => chipIn(itemId, seen))}
+      onLeave={() => run(() => leaveChipIn(itemId, seen))}
     />
   );
 }

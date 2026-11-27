@@ -98,7 +98,14 @@ function Tile({ item, ownerName }: { item: ViewerListItem; ownerName: string }) 
       item={gift}
       ownerName={ownerName}
       viewer={viewer}
-      claimSlot={<ClaimControl itemId={item.id} claim={viewer.claim} ownerName={ownerName} />}
+      claimSlot={
+        <ClaimControl
+          itemId={item.id}
+          claimId={item.claim?.id ?? null}
+          claim={viewer.claim}
+          ownerName={ownerName}
+        />
+      }
     />
   );
 }

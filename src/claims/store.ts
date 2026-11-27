@@ -1,7 +1,7 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
-import type { ItemId } from "@/db/ids";
+import type { ClaimId, ItemId } from "@/db/ids";
 import { claimContributors, claims, families, items, members } from "@/db/schema";
 
 // Claiming, buying and chipping in, on any database handle (the app's, or a test's). The actor
@@ -9,6 +9,13 @@ import { claimContributors, claims, families, items, members } from "@/db/schema
 // nothing more: none carries a claimer, a contributor, a claim id or a time, and an item the actor
 // owns answers "own_item" before anything about its claim is looked at, so its owner can't learn
 // whether it is claimed, bought or a group gift.
+//
+// Every write but the claim itself acts on the claim the actor's page showed (a SeenClaim: its id
+// and its item), never on "whatever claim the item has now". A page left open while the gift was
+// unclaimed and claimed again names a claim that is gone, so a stale Bought, chip-in or unclaim
+// answers "not_found" instead of landing on the replacement. So does a write whose actor no longer
+// holds the role it needs on that claim: organizer for bought, chip-in switches and unclaim,
+// contributor for a leave, anyone but the organizer for a chip-in.
 //
 // Who may do what (#9, #52). The claimer is the gift's organizer. Only they mark it bought (or not),
 // open or close it to chip-in, and unclaim it. Anyone else in the item's family but its owner may
@@ -38,23 +45,20 @@ export type ClaimResult =
  */
 export type UnclaimResult =
   | { ok: true }
-  | { ok: false; reason: "not_claimer" | "own_item" | "not_found" }
+  | { ok: false; reason: "own_item" | "not_found" }
   | { ok: false; reason: "confirm"; bought: boolean; contributors: number };
 
 /** Marking bought and opening or closing chip-in: the organizer's own switches. */
-export type OrganizerResult =
-  { ok: true } | { ok: false; reason: "not_claimer" | "own_item" | "not_found" };
+export type OrganizerResult = { ok: true } | { ok: false; reason: "own_item" | "not_found" };
 
-/**
- * "not_open": nobody has claimed the wish, or its organizer isn't taking chip-ins. "organizer": it's
- * the actor's own claim.
- */
+/** "not_open": the organizer isn't taking chip-ins (any more). */
 export type ChipInResult =
-  { ok: true } | { ok: false; reason: "not_open" | "organizer" | "own_item" | "not_found" };
+  { ok: true } | { ok: false; reason: "not_open" | "own_item" | "not_found" };
 
-/** "not_in": the actor isn't (or is no longer) in this group gift. */
-export type LeaveChipInResult =
-  { ok: true } | { ok: false; reason: "not_in" | "organizer" | "own_item" | "not_found" };
+export type LeaveChipInResult = { ok: true } | { ok: false; reason: "own_item" | "not_found" };
+
+/** The claim a page showed the actor: its id, and the item it was on. */
+export type SeenClaim = { itemId: ItemId; claimId: ClaimId };
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -158,23 +162,45 @@ export function claimItem(db: Db, actor: AdultMember, itemId: ItemId): Promise<C
 }
 
 /**
- * `actor` is no longer getting `itemId`. Only the organizer can take it back. A bought gift, or
- * one others chipped in on, asks first ("confirm") and goes only when `confirmed`; its contributors
- * go with it.
+ * The seen claim, if it is still the claim on its item in the actor's family, locked `mode`: FOR
+ * UPDATE for an unclaim, FOR SHARE for a chip-in or a leave (see the lock order above).
+ */
+async function lockSeen(tx: Tx, actor: AdultMember, seen: SeenClaim, mode: "update" | "share") {
+  const [claim] = await tx
+    .select({
+      id: claims.id,
+      familyId: claims.familyId,
+      ownerMemberId: claims.ownerMemberId,
+      claimerMemberId: claims.claimerMemberId,
+      chipInOpen: claims.chipInOpen,
+      boughtAt: claims.boughtAt,
+    })
+    .from(claims)
+    .where(
+      and(
+        eq(claims.id, seen.claimId),
+        eq(claims.itemId, seen.itemId),
+        eq(claims.familyId, actor.familyId),
+      ),
+    )
+    .for(mode);
+  return claim;
+}
+
+/**
+ * `actor` is no longer getting the seen claim's gift. Only its organizer can take it back. A bought
+ * gift, or one others chipped in on, asks first ("confirm") and goes only when `confirmed`; its
+ * contributors go with it.
  */
 export function unclaimItem(
   db: Db,
   actor: AdultMember,
-  itemId: ItemId,
+  seen: SeenClaim,
   { confirmed = false }: { confirmed?: boolean } = {},
 ): Promise<UnclaimResult> {
-  return claimWrite(db, actor, itemId, async (tx): Promise<UnclaimResult> => {
-    const [claim] = await tx
-      .select({ id: claims.id, boughtAt: claims.boughtAt })
-      .from(claims)
-      .where(and(eq(claims.itemId, itemId), eq(claims.claimerMemberId, actor.id)))
-      .for("update");
-    if (!claim) return { ok: false, reason: "not_claimer" };
+  return claimWrite(db, actor, seen.itemId, async (tx): Promise<UnclaimResult> => {
+    const claim = await lockSeen(tx, actor, seen, "update");
+    if (claim?.claimerMemberId !== actor.id) return { ok: false, reason: "not_found" };
     const [{ n }] = await tx
       .select({ n: count() })
       .from(claimContributors)
@@ -188,69 +214,59 @@ export function unclaimItem(
   });
 }
 
-/** The organizer marks `itemId` bought, or not bought after all. */
+/** The organizer marks the seen claim's gift bought, or not bought after all. */
 export function setBought(
   db: Db,
   actor: AdultMember,
-  itemId: ItemId,
+  seen: SeenClaim,
   bought: boolean,
 ): Promise<OrganizerResult> {
   // Marking it bought again keeps the first time; marking it not bought clears it.
   const boughtAt = bought ? sql`coalesce(${claims.boughtAt}, now())` : null;
-  return updateOwnClaim(db, actor, itemId, { boughtAt });
+  return updateOwnClaim(db, actor, seen, { boughtAt });
 }
 
-/** The organizer opens `itemId` to chip-in, or closes it. Closing keeps whoever is already in. */
+/** The organizer opens the seen claim's gift to chip-in, or closes it. Closing keeps who's in. */
 export function setChipIn(
   db: Db,
   actor: AdultMember,
-  itemId: ItemId,
+  seen: SeenClaim,
   open: boolean,
 ): Promise<OrganizerResult> {
-  return updateOwnClaim(db, actor, itemId, { chipInOpen: open });
+  return updateOwnClaim(db, actor, seen, { chipInOpen: open });
 }
 
 function updateOwnClaim(
   db: Db,
   actor: AdultMember,
-  itemId: ItemId,
+  seen: SeenClaim,
   set: Partial<{ boughtAt: ReturnType<typeof sql> | null; chipInOpen: boolean }>,
 ): Promise<OrganizerResult> {
-  return claimWrite(db, actor, itemId, async (tx): Promise<OrganizerResult> => {
+  return claimWrite(db, actor, seen.itemId, async (tx): Promise<OrganizerResult> => {
     const updated = await tx
       .update(claims)
       .set(set)
-      .where(and(eq(claims.itemId, itemId), eq(claims.claimerMemberId, actor.id)))
+      .where(
+        and(
+          eq(claims.id, seen.claimId),
+          eq(claims.itemId, seen.itemId),
+          eq(claims.claimerMemberId, actor.id),
+        ),
+      )
       .returning({ id: claims.id });
-    return updated.length === 1 ? { ok: true } : { ok: false, reason: "not_claimer" };
+    return updated.length === 1 ? { ok: true } : { ok: false, reason: "not_found" };
   });
 }
 
-/** The claim on `itemId`, share-locked for a chip-in or a leave (see the lock order above). */
-async function shareLockClaim(tx: Tx, actor: AdultMember, itemId: ItemId) {
-  const [claim] = await tx
-    .select({
-      id: claims.id,
-      familyId: claims.familyId,
-      ownerMemberId: claims.ownerMemberId,
-      claimerMemberId: claims.claimerMemberId,
-      chipInOpen: claims.chipInOpen,
-    })
-    .from(claims)
-    .where(and(eq(claims.itemId, itemId), eq(claims.familyId, actor.familyId)))
-    .for("share");
-  return claim;
-}
-
 /**
- * `actor` chips in on the group gift for `itemId`. Chipping in twice, or twice at once, leaves
- * them in once.
+ * `actor` chips in on the seen group gift. Chipping in twice, or twice at once, leaves them in
+ * once. The organizer can't chip in on their own claim.
  */
-export function chipIn(db: Db, actor: AdultMember, itemId: ItemId): Promise<ChipInResult> {
-  return claimWrite(db, actor, itemId, async (tx): Promise<ChipInResult> => {
-    const claim = await shareLockClaim(tx, actor, itemId);
-    if (claim?.claimerMemberId === actor.id) return { ok: false, reason: "organizer" };
-    if (!claim?.chipInOpen) return { ok: false, reason: "not_open" };
+export function chipIn(db: Db, actor: AdultMember, seen: SeenClaim): Promise<ChipInResult> {
+  return claimWrite(db, actor, seen.itemId, async (tx): Promise<ChipInResult> => {
+    const claim = await lockSeen(tx, actor, seen, "share");
+    if (!claim || claim.claimerMemberId === actor.id) return { ok: false, reason: "not_found" };
+    if (!claim.chipInOpen) return { ok: false, reason: "not_open" };
     await tx
       .insert(claimContributors)
       .values({
@@ -265,21 +281,20 @@ export function chipIn(db: Db, actor: AdultMember, itemId: ItemId): Promise<Chip
   });
 }
 
-/** `actor` leaves the group gift for `itemId`. Only their own row goes. */
+/** `actor` leaves the seen group gift, if they're in it. Only their own row goes. */
 export function leaveChipIn(
   db: Db,
   actor: AdultMember,
-  itemId: ItemId,
+  seen: SeenClaim,
 ): Promise<LeaveChipInResult> {
-  return claimWrite(db, actor, itemId, async (tx): Promise<LeaveChipInResult> => {
-    const claim = await shareLockClaim(tx, actor, itemId);
-    if (claim?.claimerMemberId === actor.id) return { ok: false, reason: "organizer" };
-    if (!claim) return { ok: false, reason: "not_in" };
+  return claimWrite(db, actor, seen.itemId, async (tx): Promise<LeaveChipInResult> => {
+    const claim = await lockSeen(tx, actor, seen, "share");
+    if (!claim) return { ok: false, reason: "not_found" };
     const deleted = await tx
       .delete(claimContributors)
       .where(and(eq(claimContributors.claimId, claim.id), eq(claimContributors.memberId, actor.id)))
       .returning({ memberId: claimContributors.memberId });
-    return deleted.length === 1 ? { ok: true } : { ok: false, reason: "not_in" };
+    return deleted.length === 1 ? { ok: true } : { ok: false, reason: "not_found" };
   });
 }
 
