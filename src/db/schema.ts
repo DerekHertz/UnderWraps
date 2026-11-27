@@ -255,6 +255,10 @@ export const items = pgTable(
  * in the item's family and never the item's owner. A parent may claim on
  * their kid's list: the owner there is the kid, not the parent.
  *
+ * The claimer is also the gift's organizer (#52): only they mark it bought,
+ * open or close it to chip-in, or unclaim it. `boughtAt` and `chipInOpen`, like
+ * the contributors in `claimContributors`, are claim data.
+ *
  * Never select from this table directly outside src/db and src/claims; read
  * claims through `claimsVisibleTo` (src/db/claims.ts), which takes the viewer
  * and hides claims on the viewer's own list. ESLint enforces the import ban.
@@ -272,9 +276,20 @@ export const claims = pgTable(
       .notNull()
       .generatedAlwaysAs(sql`'adult'::member_kind`),
     createdAt: createdAt(),
+    /** When the organizer marked it bought; null while it is still to buy. */
+    boughtAt: timestamp("bought_at", { withTimezone: true }),
+    /** Other family members may chip in (join the group gift) while this is on. */
+    chipInOpen: boolean("chip_in_open").notNull().default(false),
   },
   (t) => [
     unique("claims_item_unique").on(t.itemId),
+    // Target for claim_contributors: "this claim, with this owner and organizer, in this family".
+    unique("claims_id_family_owner_claimer_unique").on(
+      t.id,
+      t.familyId,
+      t.ownerMemberId,
+      t.claimerMemberId,
+    ),
     foreignKey({
       name: "claims_item_fk",
       columns: [t.itemId, t.ownerMemberId, t.familyId],
@@ -288,6 +303,49 @@ export const claims = pgTable(
     check("claims_not_own_item", sql`${t.claimerMemberId} <> ${t.ownerMemberId}`),
     index("claims_owner_idx").on(t.ownerMemberId),
     index("claims_claimer_idx").on(t.claimerMemberId),
+  ],
+);
+
+/**
+ * Who chipped in on a group gift (#52): just who is in, never an amount. A
+ * member is in a claim at most once (the primary key). The composite FK copies
+ * the claim's family, owner and organizer onto the row, so the checks can say
+ * what a join can't: a contributor is an adult in the item's family who is
+ * neither the item's owner nor the organizer. Rows go with their claim
+ * (unclaim, the item or its owner deleted) and with their member (leaving or
+ * being removed from the family).
+ *
+ * Claim data, under the same import ban as `claims`.
+ */
+export const claimContributors = pgTable(
+  "claim_contributors",
+  {
+    claimId: uuid("claim_id").$type<ClaimId>().notNull(),
+    familyId: uuid("family_id").$type<FamilyId>().notNull(),
+    ownerMemberId: uuid("owner_member_id").$type<MemberId>().notNull(),
+    claimerMemberId: uuid("claimer_member_id").$type<MemberId>().notNull(),
+    memberId: uuid("member_id").$type<MemberId>().notNull(),
+    memberKind: memberKind("member_kind")
+      .$type<"adult">()
+      .notNull()
+      .generatedAlwaysAs(sql`'adult'::member_kind`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.claimId, t.memberId] }),
+    foreignKey({
+      name: "claim_contributors_claim_fk",
+      columns: [t.claimId, t.familyId, t.ownerMemberId, t.claimerMemberId],
+      foreignColumns: [claims.id, claims.familyId, claims.ownerMemberId, claims.claimerMemberId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "claim_contributors_member_fk",
+      columns: [t.memberId, t.familyId, t.memberKind],
+      foreignColumns: [members.id, members.familyId, members.kind],
+    }).onDelete("cascade"),
+    check("claim_contributors_not_owner", sql`${t.memberId} <> ${t.ownerMemberId}`),
+    check("claim_contributors_not_organizer", sql`${t.memberId} <> ${t.claimerMemberId}`),
+    index("claim_contributors_member_idx").on(t.memberId),
   ],
 );
 

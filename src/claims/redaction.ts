@@ -1,6 +1,7 @@
 import type { VisibleClaim } from "@/db/claims";
 import type {
   ItemClaim,
+  ItemGroup,
   ListItem,
   ListView,
   Member,
@@ -48,5 +49,28 @@ function wishOnly({ id, title, url, priceCents, note, imageUrl, priority }: List
 
 function asSeenBy(claim: VisibleClaim | undefined, viewer: Viewer): ItemClaim | null {
   if (!claim) return null;
-  return { byMe: claim.claimerMemberId === viewer.id, claimerName: claim.claimerName };
+  const byMe = claim.claimerMemberId === viewer.id;
+  return {
+    id: claim.id,
+    byMe,
+    claimerName: claim.claimerName,
+    bought: claim.bought,
+    group: groupAsSeenBy(claim, viewer, byMe),
+  };
+}
+
+/**
+ * A claim is a group gift while it is open to chip-in or anyone is in it. Everyone sees how many
+ * are in; only the people in it see who.
+ */
+function groupAsSeenBy(claim: VisibleClaim, viewer: Viewer, byMe: boolean): ItemGroup | null {
+  const { chipInOpen, contributors } = claim;
+  if (!chipInOpen && contributors.length === 0) return null;
+  const imIn = contributors.some((c) => c.memberId === viewer.id);
+  return {
+    open: chipInOpen,
+    count: contributors.length + 1,
+    imIn,
+    names: byMe || imIn ? [claim.claimerName, ...contributors.map((c) => c.name)] : null,
+  };
 }

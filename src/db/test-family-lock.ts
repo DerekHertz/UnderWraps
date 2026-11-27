@@ -6,7 +6,7 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "./client";
 
-const ORDINARY = ["items", "claims"];
+const ORDINARY = ["items", "claims", "claim_contributors"];
 const MEMBERSHIP = ["members", "kid_managers", "invites", "lists"];
 
 export async function installFamilyLockGuard(db: Db) {
@@ -27,7 +27,7 @@ export async function installFamilyLockGuard(db: Db) {
         -- manager link or an invite, or changing anything about a member but their name (who they
         -- are, which family, adult or kid), is a membership change.
         needed := case
-          when tg_table_name in ('items', 'claims') then 1
+          when tg_table_name in ('items', 'claims', 'claim_contributors') then 1
           when tg_table_name = 'members' and tg_op = 'UPDATE'
             and to_jsonb(new) - 'display_name' = to_jsonb(old) - 'display_name' then 1
           else 2

@@ -8,12 +8,12 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_FOLDER } from "./client";
 
-// Migration 0005 (#50) backfills families.created_by_member_id for families made before it. This
-// builds a database at 0004, as production was, fills it with pre-#50 rows, then applies the real
-// migrations folder on top, the way `pnpm db:migrate` does on deploy.
+// Migration 0007 (#50) backfills families.created_by_member_id for families made before it. This
+// builds a database at the migration before it, as production will be, fills it with pre-#50
+// rows, then applies the real migrations folder on top, the way `pnpm db:migrate` does on deploy.
 
-const TAG = "0005_families_created_by";
-const scratch = mkdtempSync(path.join(tmpdir(), "gift-0005-"));
+const TAG = "0007_families_created_by";
+const scratch = mkdtempSync(path.join(tmpdir(), "gift-0007-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** The migrations folder as it stood before `TAG`: same files, journal cut off just before it. */
@@ -85,6 +85,6 @@ describe(`migration ${TAG}`, () => {
     } finally {
       await db.$client.close();
     }
-    // Two PGlite migrate runs (0000-0004, then 0005) take ~3.5 s while the full suite runs.
+    // Two PGlite migrate runs (up to 0006, then 0007) take ~3.5 s while the full suite runs.
   }, 30_000);
 });

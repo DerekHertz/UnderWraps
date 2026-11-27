@@ -5,7 +5,7 @@ import { APP_NAME } from "@/config/app";
 import { managedBy, storeOf, wishCount } from "@/lists/labels";
 import type { ItemClaim, ViewerListItem } from "@/lists/listView";
 import { getMemberList } from "@/lists/queries";
-import { CLAIMED_BY_ME, claimedBy, OPEN, type MemberViewer } from "@/ui/claim";
+import { claimedBy, claimedByMe, OPEN, type MemberViewer } from "@/ui/claim";
 import { EmptyState } from "@/ui/EmptyState";
 import { GiftPile } from "@/ui/GiftPile";
 import { Icon } from "@/ui/icons";
@@ -107,14 +107,24 @@ function Tile({ item, ownerName }: { item: ViewerListItem; ownerName: string }) 
       item={gift}
       ownerName={ownerName}
       viewer={viewer}
-      claimSlot={<ClaimControl itemId={item.id} claim={viewer.claim} ownerName={ownerName} />}
+      claimSlot={
+        <ClaimControl
+          itemId={item.id}
+          claimId={item.claim?.id ?? null}
+          claim={viewer.claim}
+          ownerName={ownerName}
+        />
+      }
     />
   );
 }
 
 function tileViewer(claim: ItemClaim | null): MemberViewer {
   if (!claim) return OPEN;
-  return claim.byMe ? CLAIMED_BY_ME : claimedBy(claim.claimerName);
+  const { bought, group } = claim;
+  return claim.byMe
+    ? claimedByMe({ bought, group })
+    : claimedBy(claim.claimerName, { bought, group });
 }
 
 function ListLoading() {

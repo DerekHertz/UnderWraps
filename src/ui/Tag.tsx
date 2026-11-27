@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
-import type { ClaimMark } from "./claim";
+import { groupLabel, type ClaimGroup, type ClaimMark } from "./claim";
 import { cx } from "./cx";
 import { shortName } from "./gift";
 import { Icon } from "./icons";
 
 /**
  * A claim chip: words, an icon and a filled pill, so it reads at a glance without relying on colour.
- * "Claimed by you" (green, check) or "{Name} is getting it" (lilac, gift).
+ * Yours (green, check: "Claimed by you", "Bought by you") or someone else's (lilac, gift: "{Name} is
+ * getting it", "{Name} bought it").
  */
 export function ClaimTag({
   claim,
@@ -32,7 +33,38 @@ export function ClaimTag({
       data-claim={claim.status}
     >
       <Icon name={mine ? "check" : "gift"} size={size === "sm" ? 15 : 18} />
-      {children ?? (mine ? "Claimed by you" : `${shortName(claim.claimerName)} is getting it`)}
+      {children ?? claimWords(claim)}
+    </span>
+  );
+}
+
+/** "Claimed by you", "Bought by you", "Ruth is getting it", "Ruth bought it". */
+export function claimWords(claim: ClaimMark): string {
+  if (claim.status === "mine") return claim.bought ? "Bought by you" : "Claimed by you";
+  const name = shortName(claim.claimerName);
+  return claim.bought ? `${name} bought it` : `${name} is getting it`;
+}
+
+/** "Group gift · 3 in": a group gift (#52), for anyone but the list's owner. */
+export function GroupTag({
+  group,
+  size = "sm",
+  className,
+}: {
+  group: ClaimGroup;
+  size?: "sm" | "lg";
+  className?: string;
+}) {
+  return (
+    <span
+      className={cx(
+        "group-tag inline-flex items-center gap-1 rounded-pill bg-cobalt-pale font-bold text-cobalt",
+        size === "sm" ? "py-[3px] pr-[9px] pl-1.5 text-meta" : "py-1.5 pr-3 pl-[9px] text-label",
+        className,
+      )}
+    >
+      <Icon name="people" size={size === "sm" ? 15 : 18} />
+      {groupLabel(group)}
     </span>
   );
 }

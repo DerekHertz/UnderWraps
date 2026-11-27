@@ -10,7 +10,14 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AdultMember } from "@/auth/current";
 import { renameSelf } from "@/account/store";
-import { claimItem, unclaimItem } from "@/claims/store";
+import {
+  chipIn,
+  claimItem,
+  leaveChipIn,
+  setBought,
+  setChipIn,
+  unclaimItem,
+} from "@/claims/fresh-page";
 import type { InviteToken } from "@/db/ids";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
 import { members, users } from "@/db/schema";
@@ -152,6 +159,26 @@ describe("the family lock guard", () => {
     expect(await claimItem(db, ann, benWish!.id)).toEqual({ ok: true });
     expect(await unclaimItem(db, ann, benWish!.id)).toEqual({ ok: true });
     expect(await claimItem(db, cleo, kidWish!.id)).toEqual({ ok: true });
+
+    // Bought and group gifts (#52): each organizer switch, contributors in and out, and the
+    // confirmed unclaim that takes the contributors with it.
+    const kid = kidWish!.id;
+    expect(await setChipIn(db, cleo, kid, true)).toEqual({ ok: true });
+    expect(await chipIn(db, ben, kid)).toEqual({ ok: true });
+    expect(await unclaimItem(db, cleo, kid)).toMatchObject({ reason: "confirm", contributors: 1 });
+    expect(await unclaimItem(db, cleo, kid, { confirmed: true })).toEqual({ ok: true });
+    expect(await claimItem(db, cleo, benWish!.id)).toEqual({ ok: true });
+    expect(await setBought(db, cleo, benWish!.id, true)).toEqual({ ok: true });
+    expect(await setChipIn(db, cleo, benWish!.id, true)).toEqual({ ok: true });
+    expect(await chipIn(db, ann, benWish!.id)).toEqual({ ok: true });
+    expect(await leaveChipIn(db, ann, benWish!.id)).toEqual({ ok: true });
+    expect(await chipIn(db, ann, benWish!.id)).toEqual({ ok: true });
+    expect(await setChipIn(db, cleo, benWish!.id, false)).toEqual({ ok: true });
+    expect(await setBought(db, cleo, benWish!.id, false)).toEqual({ ok: true });
+    // Deleting a group gift's wish cascades to its claim and contributors, an ordinary write too.
+    expect(await claimItem(db, cleo, kid)).toEqual({ ok: true });
+    expect(await setChipIn(db, cleo, kid, true)).toEqual({ ok: true });
+    expect(await chipIn(db, ben, kid)).toEqual({ ok: true });
     expect(
       await withEditableList(db, ann, { itemId: kidWish!.id }, (tx, list) =>
         deleteItem(tx, list, kidWish!.id),
@@ -165,6 +192,7 @@ describe("the family lock guard", () => {
     expect(await removeKid(db, ann, maya.id)).toBe(true);
     expect(await removeKid(db, cleo, seeded.kidIds[0])).toBe(true);
 
+    // Removing Cleo cascades through her group gift on Ben's wish, Ann's chip-in included.
     expect(await removeMember(db, ann, cleo.id)).toEqual({ status: "removed" });
     expect(await leaveFamily(db, annUser.id, ann.id, null)).toEqual({ status: "left" });
     expect(await leaveFamily(db, benUser.id, ben.id, "Whitfield")).toEqual({

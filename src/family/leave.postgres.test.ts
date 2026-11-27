@@ -11,7 +11,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AdultMember } from "@/auth/current";
-import { claimItem, unclaimItem } from "@/claims/store";
+import { claimItem, unclaimItem } from "@/claims/fresh-page";
 import type { Db } from "@/db/client";
 import type { FamilyId, ItemId, MemberId } from "@/db/ids";
 import { families, invites, items, kidManagers, lists, members, users } from "@/db/schema";

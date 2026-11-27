@@ -11,6 +11,11 @@ export type TestDatabase = {
   pool: Pool;
   /** A dedicated connection, ended by `drop()` if the test didn't. */
   connect(): Promise<Client>;
+  /**
+   * A database handle on its own connection whose next query matching `pattern` holds after it
+   * returns, until `release()`, keeping whatever locks the query took. `reached` resolves then.
+   */
+  paused(pattern: RegExp): Promise<{ db: Db; reached: Promise<void>; release: () => void }>;
   /** Close every connection to the database, then drop it. */
   drop(): Promise<void>;
 };
@@ -64,17 +69,35 @@ export async function createTestDatabase(
     throw error;
   }
 
-  return {
-    db,
-    pool,
-    async connect() {
-      const client = new Client({ connectionString: url.toString() });
-      await client.connect();
-      sessions.push(client);
-      return client;
-    },
-    drop,
-  };
+  async function connect() {
+    const client = new Client({ connectionString: url.toString() });
+    await client.connect();
+    sessions.push(client);
+    return client;
+  }
+
+  async function paused(pattern: RegExp) {
+    const client = await connect();
+    let reached!: () => void;
+    let release!: () => void;
+    const reachedP = new Promise<void>((resolve) => (reached = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+    let armed = true;
+    (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+      const result = await query(...args);
+      const text = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string }).text;
+      if (armed && text && pattern.test(text)) {
+        armed = false;
+        reached();
+        await released;
+      }
+      return result;
+    };
+    return { db: drizzle({ client }) as unknown as Db, reached: reachedP, release };
+  }
+
+  return { db, pool, connect, paused, drop };
 }
 
 /** Polls `condition` every 10ms until it holds; throws after `timeoutMs`. */

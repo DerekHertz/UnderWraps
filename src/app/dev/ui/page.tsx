@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { AppHeader } from "@/ui/AppHeader";
 import { Button, ButtonLink } from "@/ui/Button";
 import { Card } from "@/ui/Card";
-import { CLAIMED_BY_ME, claimedBy, OPEN, OWNER } from "@/ui/claim";
+import { CLAIMED_BY_ME, claimedBy, claimedByMe, OPEN, OWNER } from "@/ui/claim";
 import { EmptyState } from "@/ui/EmptyState";
 import { CLOTHS, clothFor, formatPrice } from "@/ui/gift";
 import { GiftPile } from "@/ui/GiftPile";
@@ -14,7 +14,7 @@ import { EventBanner, SeasonalEventBanner } from "@/ui/season/EventBanner";
 import { FestiveToggle } from "@/ui/season/FestiveToggle";
 import { SeasonScript } from "@/ui/season/SeasonScript";
 import { SkeletonTile } from "@/ui/Skeleton";
-import { ClaimTag, NewBadge } from "@/ui/Tag";
+import { ClaimTag, GroupTag, NewBadge } from "@/ui/Tag";
 import { WrappedTile } from "@/ui/WrappedTile";
 import { ClaimSlot } from "@/ui/ClaimSlot";
 import { DEE_WISHES, MY_WISHES, OCCASIONS, OWNER_NAME, VIEWER } from "./fixtures";
@@ -158,10 +158,14 @@ export default function DevUiPage() {
 
         <Section id="tags" title="Tags and badges">
           <div className="flex flex-wrap items-center gap-3">
-            <ClaimTag claim={{ status: "mine" }} />
-            <ClaimTag claim={{ status: "other", claimerName: "Grandma Ruth" }} />
-            <ClaimTag claim={{ status: "mine" }} size="lg" />
-            <ClaimTag claim={{ status: "other", claimerName: "Uncle Marcus" }} size="lg" />
+            <ClaimTag claim={CLAIMED_BY_ME.claim} />
+            <ClaimTag claim={claimedBy("Grandma Ruth").claim} />
+            <ClaimTag claim={CLAIMED_BY_ME.claim} size="lg" />
+            <ClaimTag claim={claimedBy("Uncle Marcus").claim} size="lg" />
+            <ClaimTag claim={claimedByMe({ bought: true }).claim} />
+            <ClaimTag claim={claimedBy("Grandma Ruth", { bought: true }).claim} />
+            <GroupTag group={{ open: true, count: 3, imIn: false, names: null }} />
+            <GroupTag group={{ open: false, count: 2, imIn: true, names: null }} size="lg" />
             <NewBadge count={2} />
           </div>
         </Section>

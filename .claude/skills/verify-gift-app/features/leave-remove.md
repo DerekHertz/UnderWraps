@@ -22,7 +22,7 @@ Preconditions: Ann created the Whitfield family and manages Maya; Ben has joined
 - **Blocked.** `ann.goto("/account")`, `Leave family`. Dialog heading `You can't leave yet`; the list `Kids only you manage` has exactly `Maya`; no button in the dialog matches `/Leave/`.
 - **Leave.** Cleo opens `invite`, signs in, `Join the family`. On `/account`, `Leave family`, dialog heading `Leave the Whitfield family?`, then the dialog's `Leave family`. Level-1 heading `Start your family`. Ann's family home has no `Cleo Park` row.
 - **Remove.** Cleo opens `invite` again and joins. Ben opens Cleo's list: no `Remove from family`. Ann opens it, `Remove from family`, dialog heading `Remove Cleo Park from the family?`, button `Remove` (exact). Ann is back on the family home without Cleo; Cleo's `/` is `Start your family`.
-- **Proof.** Screenshots `17-leave-blocked`, `18-leave-family`, `19-remove-member`.
+- **Proof.** Screenshots `21-leave-blocked`, `22-leave-family`, `23-remove-member`.
 
 ## Gotchas
 

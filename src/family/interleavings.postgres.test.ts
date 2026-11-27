@@ -10,7 +10,14 @@ import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AdultMember } from "@/auth/current";
 import { renameSelf } from "@/account/store";
-import { claimItem, unclaimItem } from "@/claims/store";
+import {
+  chipIn,
+  claimItem,
+  leaveChipIn,
+  setBought,
+  setChipIn,
+  unclaimItem,
+} from "@/claims/fresh-page";
 import type { Db } from "@/db/client";
 import type { FamilyId, ItemId, MemberId } from "@/db/ids";
 import { members, users } from "@/db/schema";
@@ -60,6 +67,11 @@ type Adult = FamilyUser & { member: AdultMember };
  * Ann made the family. Maya is a kid Ann manages; in a "pair" family Ben is in it too and manages
  * Maya with her. Wishes: Ann's `annWish`, Ben's `benWish`, Maya's `kidWish` (claimed by the actor,
  * so it can be unclaimed) and `kidWish2`. Cleo has an account and no family yet.
+ *
+ * Group gifts (#52), all on Maya's list and open to chip-in: `groupA`, organized by the actor (Ben
+ * in a pair, with Ann chipped in); in a pair also `groupB`, Ann's, with Ben chipped in, and
+ * `groupC`, Ann's, with nobody in yet. So a leave or removal of Ben cascades through a claim he
+ * organizes (taking Ann's chip-in) and through a chip-in of his on someone else's claim.
  */
 type Fixture = {
   familyId: FamilyId;
@@ -72,6 +84,9 @@ type Fixture = {
   benWish: ItemId | null;
   kidWish: ItemId;
   kidWish2: ItemId;
+  groupA: ItemId;
+  groupB: ItemId | null;
+  groupC: ItemId | null;
 };
 
 describe.skipIf(!serverUrl)("membership changes vs every write, paused at every query", () => {
@@ -158,6 +173,16 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
     // The actor's claim, to unclaim: Ben on Ann's wish, or (solo) Ann on Maya's.
     const claimed = ben ? annWish : kidWish;
     expect(await claimItem(db, actor.member, claimed)).toEqual({ ok: true });
+    const group = async (organizer: Adult, ...inOnIt: Adult[]) => {
+      const item = (await wishOn(ann.member, maya))!.id;
+      expect(await claimItem(db, organizer.member, item)).toEqual({ ok: true });
+      expect(await setChipIn(db, organizer.member, item, true)).toEqual({ ok: true });
+      for (const who of inOnIt) expect(await chipIn(db, who.member, item)).toEqual({ ok: true });
+      return item;
+    };
+    const groupA = ben ? await group(ben, ann) : await group(ann);
+    const groupB = ben ? await group(ann, ben) : null;
+    const groupC = ben ? await group(ann) : null;
     return {
       familyId: family.id,
       token,
@@ -169,6 +194,9 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
       benWish,
       kidWish,
       kidWish2,
+      groupA,
+      groupB,
+      groupC,
     };
   }
 
@@ -181,6 +209,15 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
     return {
       "claim a kid's wish": (d, fx) => claimItem(d, actor(fx).member, fx.kidWish2),
       unclaim: (d, fx) => unclaimItem(d, actor(fx).member, pair ? fx.annWish : fx.kidWish),
+      "mark your group gift bought": (d, fx) => setBought(d, actor(fx).member, fx.groupA, true),
+      "close your group gift to chip-in": (d, fx) =>
+        setChipIn(d, actor(fx).member, fx.groupA, false),
+      "open your claim to chip-in": (d, fx) =>
+        setChipIn(d, actor(fx).member, pair ? fx.annWish : fx.kidWish, true),
+      "chip in": (d, fx) => chipIn(d, actor(fx).member, fx.groupC ?? fx.groupA),
+      "leave a chip-in": (d, fx) => leaveChipIn(d, actor(fx).member, fx.groupB ?? fx.groupA),
+      "unclaim your group gift (confirmed)": (d, fx) =>
+        unclaimItem(d, actor(fx).member, fx.groupA, { confirmed: true }),
       "add to the kid's list": (d, fx) =>
         withEditableList(d, actor(fx).member, { memberId: fx.maya }, (tx, list) =>
           addItem(tx, list, WISH),

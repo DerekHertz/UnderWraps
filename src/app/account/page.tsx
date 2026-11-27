@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { getAccount, type Account } from "@/account/queries";
 import { signOutToSignIn } from "@/auth/actions";
+import { SHOPPING_PATH } from "@/claims/paths";
 import { APP_NAME } from "@/config/app";
 import { buttonClasses } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -77,6 +78,13 @@ function FamilyCard({ family }: { family: NonNullable<Account["family"]> }) {
         </p>
       </section>
       <DisplayNameForm memberId={family.me.id} displayName={family.me.displayName} />
+      <Link
+        href={SHOPPING_PATH}
+        className={cx(buttonClasses("secondary", "sm"), "justify-self-start")}
+      >
+        <Icon name="bag" />
+        <span>My shopping list</span>
+      </Link>
       <LeaveFamily
         family={{ id: family.id, name: family.name }}
         memberId={family.me.id}

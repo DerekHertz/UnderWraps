@@ -1,5 +1,5 @@
 {
-  "id": "1639da6c-d9d1-4bbe-b45e-1d58debd9376",
+  "id": "44ad9e5d-f6d8-4fc1-9e9c-d2c006753094",
   "prevId": "bc925c82-e348-459e-8c0e-0a02986c0aba",
   "version": "7",
   "dialect": "postgresql",
@@ -150,6 +150,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "bought_at": {
+          "name": "bought_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chip_in_open": {
+          "name": "chip_in_open",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -210,6 +223,11 @@
           "name": "claims_item_unique",
           "nullsNotDistinct": false,
           "columns": ["item_id"]
+        },
+        "claims_id_family_owner_claimer_unique": {
+          "name": "claims_id_family_owner_claimer_unique",
+          "nullsNotDistinct": false,
+          "columns": ["id", "family_id", "owner_member_id", "claimer_member_id"]
         }
       },
       "policies": {},
@@ -244,37 +262,10 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "created_by_member_id": {
-          "name": "created_by_member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creator_kind": {
-          "name": "creator_kind",
-          "type": "member_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "generated": {
-            "as": "'adult'::member_kind",
-            "type": "stored"
-          }
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "families_creator_fk": {
-          "name": "families_creator_fk",
-          "tableFrom": "families",
-          "tableTo": "members",
-          "columnsFrom": ["created_by_member_id", "id", "creator_kind"],
-          "columnsTo": ["id", "family_id", "kind"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

@@ -1,5 +1,5 @@
-// Randomized load on one family (#50): concurrent workers make random claims, unclaims, wish adds,
-// edits and deletes, kid adds, renames and removals, self-renames, joins, leaves, removals and
+// Randomized load on one family (#50): concurrent workers make random claims, unclaims, bought
+// marks, chip-in opens, closes, joins and leaves (#52), wish adds, edits and deletes, kid adds, renames and removals, self-renames, joins, leaves, removals and
 // invite resets for a few seconds, then everyone leaves at once while the writes go on, until the
 // family is deleted. Any error (a deadlock, a constraint error, a write without its family lock)
 // fails the test; "not found" answers are fine. The invariants are checked at the end. Needs a real
@@ -9,7 +9,14 @@ import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AdultMember } from "@/auth/current";
 import { renameSelf } from "@/account/store";
-import { claimItem, unclaimItem } from "@/claims/store";
+import {
+  chipIn,
+  claimItem,
+  leaveChipIn,
+  setBought,
+  setChipIn,
+  unclaimItem,
+} from "@/claims/fresh-page";
 import type { Db } from "@/db/client";
 import type { FamilyId, ItemId, MemberId } from "@/db/ids";
 import { families, items, kidManagers, members, users } from "@/db/schema";
@@ -113,9 +120,16 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
     return rows.map((r) => r.kid);
   }
 
+  const anyWish = (c: Ctx) => pick(c.s.wishes) ?? (crypto.randomUUID() as ItemId);
   const ops: Record<string, (c: Ctx) => Promise<unknown>> = {
-    claim: (c) => claimItem(db, c.me, pick(c.s.wishes) ?? (crypto.randomUUID() as ItemId)),
-    unclaim: (c) => unclaimItem(db, c.me, pick(c.s.wishes) ?? (crypto.randomUUID() as ItemId)),
+    claim: (c) => claimItem(db, c.me, anyWish(c)),
+    unclaim: (c) => unclaimItem(db, c.me, anyWish(c), { confirmed: c.n % 2 === 0 }),
+    // Group gifts and bought (#52): each needs the right role on the claim, so many are refused.
+    bought: (c) => setBought(db, c.me, anyWish(c), c.n % 3 !== 0),
+    "open chip-in": (c) => setChipIn(db, c.me, anyWish(c), true),
+    "close chip-in": (c) => setChipIn(db, c.me, anyWish(c), false),
+    "chip in": (c) => chipIn(db, c.me, anyWish(c)),
+    "leave chip-in": (c) => leaveChipIn(db, c.me, anyWish(c)),
     "add wish": async (c) => {
       const owner = pick([c.me.id, ...(await managedBy(c.me))])!;
       return withEditableList(db, c.me, { memberId: owner }, (tx, list) =>
@@ -154,6 +168,11 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
   const MIX = Object.entries({
     claim: 4,
     unclaim: 3,
+    bought: 2,
+    "open chip-in": 3,
+    "close chip-in": 1,
+    "chip in": 4,
+    "leave chip-in": 2,
     "add wish": 4,
     "edit wish": 4,
     "delete wish": 2,
@@ -202,6 +221,12 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
     const until = Date.now() + PHASE_MS;
     await Promise.all(Array.from({ length: WORKERS }, () => worker(familyId, until, tally)));
     const busy = await snapshot(familyId);
+    const groups = await pool.query<{ bought: number; open: number; contributors: number }>(
+      `select (select count(*)::int from claims where family_id = $1 and bought_at is not null) bought,
+              (select count(*)::int from claims where family_id = $1 and chip_in_open) open,
+              (select count(*)::int from claim_contributors where family_id = $1) contributors`,
+      [familyId],
+    );
     expect(tally.errors).toEqual([]);
     expect(await invariantViolations(pool)).toEqual([]);
 
@@ -227,7 +252,18 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
       }
     };
     const end = Date.now() + PHASE_MS;
-    const ordinary = ["claim", "unclaim", "add wish", "edit wish", "delete wish", "rename kid"];
+    const ordinary = [
+      "claim",
+      "unclaim",
+      "bought",
+      "open chip-in",
+      "chip in",
+      "leave chip-in",
+      "add wish",
+      "edit wish",
+      "delete wish",
+      "rename kid",
+    ];
     await Promise.all([
       leaveAll(),
       ...Array.from({ length: WORKERS - 1 }, () => worker(familyId, end, tally, ordinary)),
@@ -235,7 +271,8 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
 
     console.log(
       `stress: phase 1 ${PHASE_MS} ms, ${WORKERS} workers, family at the end of it: ` +
-        `${busy.adults.length} adults, ${busy.kids.length} kids, ${busy.wishes.length} wishes; ` +
+        `${busy.adults.length} adults, ${busy.kids.length} kids, ${busy.wishes.length} wishes, ` +
+        `gifts ${JSON.stringify(groups.rows[0])}; ` +
         `operations: ${JSON.stringify(tally.counts)}`,
     );
     expect(tally.errors).toEqual([]);
@@ -245,6 +282,8 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
       `select 'members' t, count(*)::int n from members where family_id = $1
        union all select 'items', count(*)::int from items where family_id = $1
        union all select 'claims', count(*)::int from claims where family_id = $1
+       union all select 'claim_contributors', count(*)::int from claim_contributors
+         where family_id = $1
        union all select 'invites', count(*)::int from invites where family_id = $1
        union all select 'kid_managers', count(*)::int from kid_managers where family_id = $1
        union all select 'lists', count(*)::int from lists where family_id = $1`,

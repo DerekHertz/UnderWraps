@@ -7,13 +7,15 @@ import { families, members, users } from "@/db/schema";
 // The family row is the one serialization point for everything inside a family (#50).
 //
 // Every transaction that writes a family's rows (members, kid_managers, lists, items, claims,
-// invites, the family itself) first locks that family's row through lockFamily or withFamilyWrite,
-// then rechecks with plain reads whatever it is acting on, then writes. It locks nothing else
-// explicitly. The mode says what kind of write it is:
+// claim_contributors, invites, the family itself) first locks that family's row through lockFamily
+// or withFamilyWrite, then rechecks with plain reads whatever it is acting on, then writes. The
+// only other explicit locks are claim writes' claim rows (src/claims/store.ts), taken after the
+// family row, among ordinary writes. The mode says what kind of write it is:
 //
 // - "write" (FOR SHARE): ordinary writes that never add or remove a member or a manager link:
-//   claims, wish add/edit/delete (Top wish included), renaming a kid or yourself. Ordinary writes
-//   share the lock, so they never wait on each other here.
+//   claim, unclaim, bought, chip-in open/close/join/leave (#52), wish add/edit/delete (Top wish
+//   included), renaming a kid or yourself. Ordinary writes share the lock, so they never wait on
+//   each other here; claim writes on the same gift meet at its claim row.
 // - "membership" (FOR NO KEY UPDATE): anything that inserts or deletes members or kid_managers
 //   links, or touches invites: join, leave, remove, creator handoff, adding or removing a kid,
 //   co-manager changes, resetting the invite link. Conflicts with "write" and with itself, so a

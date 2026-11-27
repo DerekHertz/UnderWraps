@@ -263,7 +263,7 @@ export async function kidsOnlyManagedBy(db: Db, managerId: MemberId): Promise<Bl
 
 /**
  * Who may remove members: the recorded creator, or, for a family created by pre-#50 code with none
- * recorded, its longest-standing adult (the rule migration 0005 backfilled with).
+ * recorded, its longest-standing adult (the rule migration 0007 backfills with).
  */
 async function creatorOf(db: Db, family: { id: FamilyId; creatorId: MemberId | null }) {
   if (family.creatorId) return family.creatorId;

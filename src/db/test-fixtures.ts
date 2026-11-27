@@ -2,7 +2,16 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "./client";
 import type { FamilyId, ItemId, ListId, MemberId } from "./ids";
-import { claims, families, items, kidManagers, lists, members, users } from "./schema";
+import {
+  claimContributors,
+  claims,
+  families,
+  items,
+  kidManagers,
+  lists,
+  members,
+  users,
+} from "./schema";
 
 export type TestMember = { id: MemberId; familyId: FamilyId; listId: ListId };
 
@@ -89,6 +98,20 @@ export function claim(db: Db, itemId: ItemId, owner: TestMember, claimer: Member
       ownerMemberId: owner.id,
       familyId: owner.familyId,
       claimerMemberId: claimer,
+    })
+    .returning();
+}
+
+/** `memberId` chips in on `claimRow` (a row `claim()` returned), straight into the table. */
+export function contribute(db: Db, claimRow: typeof claims.$inferSelect, memberId: MemberId) {
+  return db
+    .insert(claimContributors)
+    .values({
+      claimId: claimRow.id,
+      familyId: claimRow.familyId,
+      ownerMemberId: claimRow.ownerMemberId,
+      claimerMemberId: claimRow.claimerMemberId,
+      memberId,
     })
     .returning();
 }
