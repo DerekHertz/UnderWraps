@@ -131,7 +131,10 @@ export function MyListEditor({
         <p className="mb-6 rounded-md bg-new-bg px-4 py-3 text-new-ink">
           {draftsWaiting === 1 ? "1 imported wish is" : `${draftsWaiting} imported wishes are`}{" "}
           waiting for you to check.{" "}
-          <Link href={importHref} className="font-bold text-new-ink">
+          <Link
+            href={importHref}
+            className="inline-flex min-h-11 items-center align-middle font-bold text-new-ink"
+          >
             Review {draftsWaiting === 1 ? "it" : "them"}
           </Link>
         </p>

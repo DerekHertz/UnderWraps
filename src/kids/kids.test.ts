@@ -207,7 +207,7 @@ describe("kid profiles", () => {
     const ann = await founder("Ann");
     const robinId = await addKidNamed("Robin");
     const robinsList = (await listOfMember(db, robinId))!;
-    expect(await canEditList(ann.member, robinsList)).toBe(true);
+    expect(await canEditList(db, ann.member, robinsList)).toBe(true);
 
     // Through the same editor actions as My list, naming the kid.
     expect(await saveItem({ status: "idle" }, form({ ...WISH, kidId: robinId }))).toEqual({
@@ -266,10 +266,10 @@ describe("kid profiles", () => {
     // Robin's own member row as the actor: the type rules it out, and so does the helper.
     const robin = (await memberRow(robinId))!;
     // @ts-expect-error a kid is not an adult member
-    expect.soft(await canEditList(robin, robinsList)).toBe(false);
+    expect.soft(await canEditList(db, robin, robinsList)).toBe(false);
     // A kid's id dressed up as an adult is still not the list's adult owner.
     const disguised: AdultMember = { id: robinId, familyId: ann.member.familyId, kind: "adult" };
-    expect.soft(await canEditList(disguised, robinsList)).toBe(false);
+    expect.soft(await canEditList(db, disguised, robinsList)).toBe(false);
 
     // Each wish lookup: add names Robin's list, edit and delete name Robin's wish.
     const lookups = {
@@ -299,7 +299,7 @@ describe("kid profiles", () => {
     const ben = await joiner("Ben", ann.token);
     const zoe = await founder("Zoe");
     for (const intruder of [ben, zoe]) {
-      expect(await canEditList(intruder.member, robinsList)).toBe(false);
+      expect(await canEditList(db, intruder.member, robinsList)).toBe(false);
       await signInAs(intruder.userId);
       const add = form({ ...WISH, title: "Not from Ann", kidId: robinId });
       expect(await outcome(saveItem({ status: "idle" }, add))).toEqual({ status: 404 });

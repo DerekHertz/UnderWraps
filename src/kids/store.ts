@@ -2,7 +2,7 @@ import { and, asc, count, eq, inArray } from "drizzle-orm";
 import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { MemberId } from "@/db/ids";
-import { items, kidManagers, lists, members } from "@/db/schema";
+import { families, items, kidManagers, lists, members } from "@/db/schema";
 
 // Kid profiles on any database handle (the app's, or a test's). A kid is a `members` row of kind
 // "kid" (never a userId: kids don't sign in), one `kid_managers` link to the adult who manages
@@ -123,13 +123,24 @@ export async function renameKid(
 /**
  * Removes a kid `manager` manages, with their list, its items (and any claims on them) and their
  * manager link. It is one DELETE: the foreign-key cascades run inside that statement, so it all
- * goes or none of it does. False, with nothing deleted, when `kidId` is not a kid this adult
- * manages (an adult's id included).
+ * goes or none of it does. Before it, the family row is locked (a membership change), so it never
+ * lands in the middle of a draft write on the kid's list. False, with nothing deleted, when
+ * `kidId` is not a kid this adult manages (an adult's id included).
  */
-export async function removeKid(db: Db, manager: KidManager, kidId: MemberId): Promise<boolean> {
-  const removed = await db
-    .delete(members)
-    .where(managedKid(db, manager, kidId))
-    .returning({ id: members.id });
-  return removed.length === 1;
+export function removeKid(db: Db, manager: KidManager, kidId: MemberId): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // A membership change: the family row first, FOR NO KEY UPDATE, so a write that holds it FOR
+    // SHARE and has checked it may edit this kid's list (src/drafts/store.ts, withDraftWrite)
+    // finishes before the kid goes, or starts after and finds them gone.
+    await tx
+      .select({ id: families.id })
+      .from(families)
+      .where(eq(families.id, manager.familyId))
+      .for("no key update");
+    const removed = await tx
+      .delete(members)
+      .where(managedKid(tx, manager, kidId))
+      .returning({ id: members.id });
+    return removed.length === 1;
+  });
 }

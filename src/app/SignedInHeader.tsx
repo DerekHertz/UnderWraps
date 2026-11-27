@@ -1,24 +1,27 @@
 import { redirect } from "next/navigation";
 import { signOutToSignIn } from "@/auth/actions";
 import { getCurrentUser } from "@/auth/current";
-import { SIGN_IN_PATH } from "@/auth/paths";
+import { signInRedirectPath, SIGN_IN_PATH } from "@/auth/paths";
 import { AppHeader, type NavItem } from "@/ui/AppHeader";
 import { initialOf } from "@/ui/gift";
 
 /**
  * The app header for the signed-in person, with sign-out. Reads the session, so render it inside
  * <Suspense>. A cookie whose session is gone (expired, signed out elsewhere) passes the proxy's
- * optimistic check; this is where it is caught and sent to sign-in.
+ * optimistic check; this is where it is caught and sent to sign-in, and back to `returnTo` after
+ * (a page whose address carries something to keep, like /add's shared link, passes it).
  */
 export async function SignedInHeader({
   nav = [],
   accountCurrent = false,
+  returnTo,
 }: {
   nav?: NavItem[];
   accountCurrent?: boolean;
+  returnTo?: Promise<string>;
 }) {
   const user = await getCurrentUser();
-  if (!user) redirect(SIGN_IN_PATH);
+  if (!user) redirect(returnTo ? signInRedirectPath(await returnTo, "") : SIGN_IN_PATH);
   const name = user.name ?? user.email ?? "You";
   return (
     <AppHeader

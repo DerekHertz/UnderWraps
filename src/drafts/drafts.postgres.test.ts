@@ -2,6 +2,7 @@
 // server can race imports to one list. Set TEST_POSTGRES_URL (see README); CI always does.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { AdultMember } from "@/auth/current";
 import { linkImportCounters, members, wishDrafts } from "@/db/schema";
 import { addAdult, createFamily } from "@/db/test-fixtures";
 import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
@@ -26,7 +27,11 @@ describe.skipIf(!serverUrl)("queueImport on a real Postgres server", () => {
     await testDb?.drop();
   });
 
-  async function newList(): Promise<{ list: EditableList; userId: string }> {
+  async function newList(): Promise<{
+    editor: AdultMember;
+    list: EditableList;
+    userId: string;
+  }> {
     const db = testDb.db;
     const adult = await addAdult(db, await createFamily(db));
     const [row] = await db
@@ -39,7 +44,8 @@ describe.skipIf(!serverUrl)("queueImport on a real Postgres server", () => {
       ownerKind: "adult",
       familyId: adult.familyId,
     };
-    return { list, userId: row.userId! };
+    const editor: AdultMember = { id: adult.id, familyId: adult.familyId, kind: "adult" };
+    return { editor, list, userId: row.userId! };
   }
 
   const batch = (name: string, n = 25) =>
@@ -55,23 +61,23 @@ describe.skipIf(!serverUrl)("queueImport on a real Postgres server", () => {
     )[0]?.hits ?? 0;
 
   it(`never lets concurrent imports overfill a list past ${DRAFTS_MAX}, nor charge a refused one`, async () => {
-    const { list, userId } = await newList();
+    const { editor, list, userId } = await newList();
     const results = await Promise.all(
-      ["a", "b", "c", "d"].map((name) => queueImport(testDb.db, list, userId, batch(name))),
+      ["a", "b", "c", "d"].map((name) => queueImport(testDb.db, editor, list, userId, batch(name))),
     );
-    expect(results.filter((r) => r.status === "imported")).toHaveLength(2);
-    expect(results.filter((r) => r.status === "full")).toHaveLength(2);
+    expect(results.filter((r) => r?.status === "imported")).toHaveLength(2);
+    expect(results.filter((r) => r?.status === "full")).toHaveLength(2);
     expect(await drafts(list)).toHaveLength(DRAFTS_MAX);
     expect(await charged(userId)).toBe(DRAFTS_MAX);
   });
 
   it("queues each link once when the same links are imported at the same time", async () => {
-    const { list, userId } = await newList();
+    const { editor, list, userId } = await newList();
     const same = batch("same", 10);
     const results = await Promise.all(
-      Array.from({ length: 5 }, () => queueImport(testDb.db, list, userId, same)),
+      Array.from({ length: 5 }, () => queueImport(testDb.db, editor, list, userId, same)),
     );
-    expect(results.map((r) => (r.status === "imported" ? r.added : -1)).sort()).toEqual([
+    expect(results.map((r) => (r?.status === "imported" ? r.added : -1)).sort()).toEqual([
       0, 0, 0, 0, 10,
     ]);
     expect(await drafts(list)).toHaveLength(10);
@@ -81,16 +87,15 @@ describe.skipIf(!serverUrl)("queueImport on a real Postgres server", () => {
 
   it("charges a user's imports across their lists together, all or nothing", async () => {
     const one = await newList();
-    const lists = [
-      one.list,
-      ...(await Promise.all([1, 2, 3, 4].map(() => newList()))).map((x) => x.list),
-    ];
+    const lists = [one, ...(await Promise.all([1, 2, 3, 4].map(() => newList())))];
     // Five lists the same user imports to (a kid's list counts against its manager), 25 each.
     const results = await Promise.all(
-      lists.map((list, i) => queueImport(testDb.db, list, one.userId, batch(`u${i}`))),
+      lists.map(({ editor, list }, i) =>
+        queueImport(testDb.db, editor, list, one.userId, batch(`u${i}`)),
+      ),
     );
-    expect(results.filter((r) => r.status === "imported")).toHaveLength(4);
-    expect(results.filter((r) => r.status === "limited")).toEqual([
+    expect(results.filter((r) => r?.status === "imported")).toHaveLength(4);
+    expect(results.filter((r) => r?.status === "limited")).toEqual([
       { status: "limited", left: 0, retryInMinutes: 60 },
     ]);
     expect(await charged(one.userId)).toBe(100);

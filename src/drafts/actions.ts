@@ -16,7 +16,6 @@ import {
   type ItemFormValues,
   type ItemInput,
 } from "@/items/input";
-import { addItem } from "@/items/store";
 import { memberIdInput } from "@/kids/input";
 import { extractLinks, PASTE_MAX } from "@/links/extract";
 import { previewUrl } from "@/links/preview";
@@ -25,7 +24,15 @@ import { DRAFTS_MAX, LOOKUP_CHUNK } from "./limits";
 
 export type { ImportResult };
 import { requireImportList } from "./queries";
-import { deleteDraft, fillDraft, queueImport, takeForLookup, type ImportResult } from "./store";
+import {
+  approveDrafts,
+  deleteDraft,
+  fillDraft,
+  queueImport,
+  takeForLookup,
+  withDraftWrite,
+  type ImportResult,
+} from "./store";
 
 // Bulk import (#59). Each action is a public POST endpoint: the actor comes from the session, the
 // list from the database (their own, or the kid's the input names, if they manage that kid), and
@@ -57,13 +64,15 @@ export async function importLinks(input: {
   kidId?: unknown;
   text?: unknown;
 }): Promise<ImportResult> {
-  const { list } = await requireImportList(kidTarget(input?.kidId));
+  const { editor, list } = await requireImportList(kidTarget(input?.kidId));
   const user = (await getCurrentUser())!;
   const text = typeof input?.text === "string" ? input.text.slice(0, PASTE_MAX) : "";
   const found = extractLinks(text);
   if (found.links.length === 0) return { status: "empty", unusable: found.unusable };
 
-  const result = await queueImport(await getDb(), list, user.id, found);
+  const result = await queueImport(await getDb(), editor, list, user.id, found);
+  // The list (or the right to edit it) went while the import waited for it.
+  if (!result) notFound();
   if (result.status === "imported" && result.added > 0) refresh();
   return result;
 }
@@ -91,40 +100,43 @@ export async function lookUpDrafts(input: { kidId?: unknown; ids?: unknown }): P
 
 /**
  * Approve one draft: the form's fields (the single-wish editor's, note and "Top wish" included)
- * become a wish on the list, and the draft goes, in one transaction. Bad input comes back with a
- * message per field, and the draft stays. A draft that's already gone is a 404.
+ * become a wish on the list, and the draft goes, in one transaction (approveDrafts). Bad input comes
+ * back with a message per field, and the draft stays. A draft that's already gone, or a list the
+ * editor can no longer edit, is a 404.
  */
 export async function approveDraft(
   _previous: ItemFormState,
   formData: FormData,
 ): Promise<ItemFormState> {
-  const { list } = await requireImportList(kidTarget(formData.get("kidId")));
+  const { editor, list } = await requireImportList(kidTarget(formData.get("kidId")));
   const draftId = draftTarget(formData.get("draftId"));
   const values = itemFormValues(formData);
   const input = itemInput.safeParse(values);
   if (!input.success) return { status: "invalid", errors: itemFieldErrors(input.error), values };
 
-  const approved = await (
-    await getDb()
-  ).transaction(async (tx) => {
-    if (!(await deleteDraft(tx, list, draftId))) return false;
-    await addItem(tx, list, input.data);
-    return true;
-  });
-  if (!approved) notFound();
+  const approved = await approveDrafts(await getDb(), editor, list, [
+    { draftId, input: input.data },
+  ]);
+  if (approved !== 1) notFound();
   refresh();
   return { status: "saved" };
 }
 
 /** Discard a draft: it goes, and nothing is added. */
 export async function discardDraft(input: { kidId?: unknown; draftId?: unknown }): Promise<void> {
-  const { list } = await requireImportList(kidTarget(input?.kidId));
+  const { editor, list } = await requireImportList(kidTarget(input?.kidId));
   const draftId = draftTarget(input?.draftId);
-  if (!(await deleteDraft(await getDb(), list, draftId))) notFound();
+  const discarded = await withDraftWrite(await getDb(), editor, list, (tx) =>
+    deleteDraft(tx, list, draftId),
+  );
+  if (!discarded) notFound();
   refresh();
 }
 
-const fieldText = z.string().max(5_000);
+// Only the shape is checked here. Each draft's values go through `itemInput` on their own, so one
+// field that's too long (a pasted tracking link, say) keeps that draft back with its message and
+// never stops the rest. The request body limit bounds the strings.
+const fieldText = z.string();
 const approveAllInput = z
   .array(
     z.object({
@@ -150,14 +162,15 @@ export type ApproveAllResult = {
 
 /**
  * "Approve all remaining": each draft with the values on screen, through `itemInput`. Every valid
- * draft becomes a wish in one transaction; invalid ones stay as drafts, with their messages. A
- * draft that's no longer there (approved or discarded elsewhere) is skipped, never saved twice.
+ * draft becomes a wish in one transaction (approveDrafts); invalid ones stay as drafts, with their
+ * messages. A draft that's no longer there (approved or discarded elsewhere) is skipped, never
+ * saved twice. A list the editor can no longer edit is a 404.
  */
 export async function approveAllDrafts(input: {
   kidId?: unknown;
   drafts?: unknown;
 }): Promise<ApproveAllResult> {
-  const { list } = await requireImportList(kidTarget(input?.kidId));
+  const { editor, list } = await requireImportList(kidTarget(input?.kidId));
   const drafts = approveAllInput.safeParse(input?.drafts);
   if (!drafts.success) notFound();
 
@@ -168,17 +181,8 @@ export async function approveAllDrafts(input: {
     if (parsed.success) valid.push({ draftId, input: parsed.data });
     else invalid[draftId] = { errors: itemFieldErrors(parsed.error), values };
   }
-  const approved = await (
-    await getDb()
-  ).transaction(async (tx) => {
-    let n = 0;
-    for (const { draftId, input: wish } of valid) {
-      if (!(await deleteDraft(tx, list, draftId))) continue;
-      await addItem(tx, list, wish);
-      n++;
-    }
-    return n;
-  });
+  const approved = await approveDrafts(await getDb(), editor, list, valid);
+  if (approved === null) notFound();
   refresh();
   return { approved, invalid };
 }

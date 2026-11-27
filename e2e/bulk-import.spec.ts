@@ -169,7 +169,10 @@ test("drafts wait across a reload and a visit to My list", async ({ page }, test
 
   await page.goto("/my-list");
   await expect(page.getByText("1 imported wish is waiting for you to check.")).toBeVisible();
-  await page.getByRole("link", { name: "Review it" }).click();
+  // A full-size touch target, though it sits in a line of text.
+  const review = page.getByRole("link", { name: "Review it" });
+  expect((await review.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await review.click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Add wishes from links" }),
   ).toBeVisible();
@@ -253,6 +256,78 @@ test("signed out, /add?url= goes through sign-in and comes back to the shared li
   await expect(sheet.getByLabel("What is it?")).toHaveValue(LAMP.title);
   await expect(page).toHaveURL(`${TEST_AUTH_URL}/my-list`);
   await shoot(page, testInfo, "share-after-sign-in");
+});
+
+test("a session that ran out keeps the shared link through sign-in", async ({
+  page,
+  context,
+}, testInfo) => {
+  test.slow();
+  const email = await ownerOnMyList(page, testInfo, "Wren");
+  // The cookie is still there (so the proxy lets the request through), but its session is gone.
+  await context.clearCookies();
+  await context.addCookies([
+    { name: "authjs.session-token", value: "ran-out", url: TEST_AUTH_URL },
+  ]);
+
+  const shared = `/add?url=${encodeURIComponent(link(MUG))}`;
+  await page.goto(shared);
+  await expect(page).toHaveURL(
+    `${TEST_AUTH_URL}/sign-in?${new URLSearchParams({ callbackUrl: shared })}`,
+  );
+  await signIn(page, email, "Wren");
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByLabel("Product link")).toHaveValue(link(MUG));
+  await expect(sheet.getByLabel("What is it?")).toHaveValue(MUG.title);
+});
+
+test("a kid's import screen is a real 404 once the kid is removed", async ({ page }, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Yael");
+  await page.goto("/kids");
+  await page.getByLabel("Kid's name").fill("Robin");
+  await page.getByRole("button", { name: "Add kid" }).click();
+  await page.getByRole("link", { name: "Edit Robin's list" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Robin's list" })).toBeVisible();
+  const kidImport = page.url().replace(/\/edit$/, "/import");
+  expect((await page.goto(kidImport))!.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Add wishes from links" }),
+  ).toBeVisible();
+
+  await page.goto("/kids");
+  await page.getByRole("button", { name: "Remove Robin" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Remove Robin" })).toBeHidden();
+
+  // The bookmark: a 404 status, decided before the page starts streaming.
+  const stale = await page.goto(kidImport);
+  expect(stale!.status()).toBe(404);
+  await expect(page.getByText("This page could not be found.")).toBeVisible();
+});
+
+test("a draft whose lookup failed fits a phone, however long its link", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Zuri");
+  await page.goto("/my-list/import");
+  // No such page at the shop, and one unbroken path: the draft keeps just its link.
+  const longLink = `${shop.origin}/p/${"Giftidea".repeat(40)}`;
+  await page.getByRole("textbox", { name: "Links", exact: true }).fill(longLink);
+  await page.getByRole("button", { name: "Look them up" }).click();
+  const draft = page.getByRole("list", { name: "Drafts" }).getByRole("form");
+  await expect(draft.getByLabel("Product link")).toHaveValue(longLink);
+
+  const width = await page.evaluate(() => ({
+    client: document.documentElement.clientWidth,
+    scroll: document.documentElement.scrollWidth,
+  }));
+  expect(width.scroll).toBeLessThanOrEqual(width.client);
+  const add = draft.getByRole("button", { name: "Add to my list" });
+  const box = (await add.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(width.client);
+  await shoot(page, testInfo, "import-link-only-draft");
 });
 
 test("the iPhone Shortcut help names this site's /add link", async ({ page }, testInfo) => {

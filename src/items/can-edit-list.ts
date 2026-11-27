@@ -1,6 +1,6 @@
 import "server-only";
-import { getDb } from "@/db";
 import type { AdultMember } from "@/auth/current";
+import type { Db } from "@/db";
 import type { FamilyId, ListId, MemberId } from "@/db/ids";
 import type { MemberKind } from "@/db/schema";
 import { managesKid } from "@/kids/store";
@@ -17,10 +17,15 @@ export type EditableList = {
  * Who may add, change or remove wishes on `list`, inside the list's own family: an adult's list
  * only by that adult, a kid's list only by the adult who manages the kid (`kid_managers`, #6).
  * The owner's kind comes from the database, so a kid's id posing as the actor is never the owner.
- * Every item mutation asks this first.
+ * Pages ask this to decide what to show; a draft write asks it again under its locks
+ * (src/drafts/store.ts, lockListForEdit).
  */
-export async function canEditList(actor: AdultMember, list: EditableList): Promise<boolean> {
+export async function canEditList(
+  db: Db,
+  actor: AdultMember,
+  list: EditableList,
+): Promise<boolean> {
   if (actor.familyId !== list.familyId) return false;
   if (list.ownerKind === "adult") return actor.id === list.memberId;
-  return managesKid(await getDb(), actor, list.memberId);
+  return managesKid(db, actor, list.memberId);
 }

@@ -22,7 +22,7 @@ import {
 import { createFamily, joinFamily } from "@/family/actions";
 import { getInviteSettings, getMyFamily } from "@/family/queries";
 import { getMyListEditor } from "@/items/editor";
-import type { ItemFormValues } from "@/items/input";
+import { LINK_TOO_LONG, NOTE_MAX, type ItemFormValues } from "@/items/input";
 import { addKidAction, removeKidAction } from "@/kids/actions";
 import { getKidsIManage } from "@/kids/queries";
 import { previewLink } from "@/links/actions";
@@ -419,6 +419,45 @@ describe("approving and discarding drafts", () => {
       "Trail mug",
       "Delta kite",
     ]);
+  });
+
+  it("saves the valid drafts when another has a field far too long, and keeps that one back", async () => {
+    await founder("Ann");
+    await importLinks({ text: NOISE });
+    await lookUpAll();
+    const [mug, kite, lamp] = await drafts();
+    // A pasted tracking link, and a note, both well past anything a wish can hold.
+    const tracking = `${kite.url}?utm=${"x".repeat(6_000)}`;
+    const longNote = "n".repeat(6_000);
+    const result = await outcome(
+      approveAllDrafts({
+        drafts: [
+          { draftId: mug.id, values: values({ title: "Trail mug", url: mug.url }) },
+          { draftId: kite.id, values: values({ title: "Delta kite", url: tracking }) },
+          {
+            draftId: lamp.id,
+            values: values({ title: "Desk lamp", url: lamp.url, note: longNote }),
+          },
+        ],
+      }),
+    );
+    expect(result).toEqual({
+      value: {
+        approved: 1,
+        invalid: {
+          [kite.id]: {
+            errors: { url: LINK_TOO_LONG },
+            values: values({ title: "Delta kite", url: tracking }),
+          },
+          [lamp.id]: {
+            errors: { note: `Use ${NOTE_MAX} characters or fewer.` },
+            values: values({ title: "Desk lamp", url: lamp.url, note: longNote }),
+          },
+        },
+      },
+    });
+    expect((await myWishes()).map((w) => w.title)).toEqual(["Trail mug"]);
+    expect((await drafts()).map((d) => d.id)).toEqual([kite.id, lamp.id]);
   });
 });
 

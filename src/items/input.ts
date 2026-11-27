@@ -73,6 +73,8 @@ export function priceFieldText(priceCents: number | null): string {
   return cents === 0 ? String(whole) : `${whole}.${String(cents).padStart(2, "0")}`;
 }
 
+export const LINK_TOO_LONG = `That link is too long. Use ${URL_MAX.toLocaleString("en-US")} characters or fewer.`;
+
 const PRICE_MESSAGES = {
   negative: "Price can't be negative.",
   format: "Enter a price like 24.99.",
@@ -87,17 +89,18 @@ export const itemInput = z
       .min(1, "Say what it is.")
       .max(TITLE_MAX, `Use ${TITLE_MAX} characters or fewer.`),
     url: z.string().transform((raw, ctx) => {
-      const url = normalizeProductUrl(raw);
-      if (url === null || url.length > URL_MAX) {
-        ctx.addIssue({
-          code: "custom",
-          message: raw.trim()
-            ? "Paste a web link that starts with https://"
-            : "Paste a link to the product.",
-        });
-        return z.NEVER;
-      }
-      return url;
+      const text = raw.trim();
+      const url = text.length > URL_MAX ? null : normalizeProductUrl(text);
+      if (url !== null && url.length <= URL_MAX) return url;
+      ctx.addIssue({
+        code: "custom",
+        message: !text
+          ? "Paste a link to the product."
+          : text.length > URL_MAX || url !== null
+            ? LINK_TOO_LONG
+            : "Paste a web link that starts with https://",
+      });
+      return z.NEVER;
     }),
     price: z.string().transform((raw, ctx) => {
       const price = parsePriceCents(raw);

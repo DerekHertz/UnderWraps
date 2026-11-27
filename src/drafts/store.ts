@@ -1,8 +1,11 @@
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
+import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { DraftId } from "@/db/ids";
-import { items, lists, wishDrafts, type DraftLookup } from "@/db/schema";
-import type { EditableList } from "@/items/can-edit-list";
+import { families, items, lists, wishDrafts, type DraftLookup } from "@/db/schema";
+import { canEditList, type EditableList } from "@/items/can-edit-list";
+import type { ItemInput } from "@/items/input";
+import { addItem } from "@/items/store";
 import type { ExtractedLinks } from "@/links/extract";
 import type { LinkPreview } from "@/links/parse";
 import { reserveImport } from "@/links/rate-limit";
@@ -49,11 +52,43 @@ export async function countDrafts(db: Db, list: EditableList): Promise<number> {
 }
 
 /**
- * Locks the list against other imports until the transaction `tx` ends, so two imports to one list
- * can't both pass the DRAFTS_MAX check or both queue the same link.
+ * Runs `write` in one transaction that holds `editor`'s right to edit `list` until it commits, and
+ * returns its result. Null, with nothing written, when they may not edit it by the time the locks
+ * are held: the kid was removed, or the editor's link to the kid went. Every draft write that
+ * inserts or deletes rows (an import, an approval, a discard) goes through here.
+ *
+ * Locks, in this order:
+ * 1. The family row, FOR SHARE: membership changes (removing a kid, src/kids/store.ts) take it FOR
+ *    NO KEY UPDATE first, so they wait for the write, or the write waits for them and then sees
+ *    what they changed. It is the one point a family's writes serialize on (#50); this switches to
+ *    #58's shared helper when that lands.
+ * 2. canEditList, again, on `tx` under that lock: a check made before the transaction can't
+ *    outlive a removal that committed in between.
+ * 3. The list row, FOR NO KEY UPDATE: imports and approvals to one list run one at a time (the
+ *    DRAFTS_MAX check, duplicate links), and a list deleted while the write waited is found gone.
+ *    Item inserts only KEY SHARE it.
  */
-export async function lockListForImport(tx: Db, list: EditableList): Promise<void> {
-  await tx.execute(sql`select 1 from ${lists} where ${lists.id} = ${list.id} for update`);
+export function withDraftWrite<T>(
+  db: Db,
+  editor: AdultMember,
+  list: EditableList,
+  write: (tx: Db) => Promise<T>,
+): Promise<T | null> {
+  return db.transaction(async (tx) => {
+    const [family] = await tx
+      .select({ id: families.id })
+      .from(families)
+      .where(eq(families.id, list.familyId))
+      .for("share");
+    if (!family || !(await canEditList(tx, editor, list))) return null;
+    const [held] = await tx
+      .select({ id: lists.id })
+      .from(lists)
+      .where(and(eq(lists.id, list.id), eq(lists.memberId, list.memberId)))
+      .for("no key update");
+    if (!held) return null;
+    return write(tx);
+  });
 }
 
 /** Which of `urls` the list already has, as a wish or a draft. */
@@ -156,17 +191,18 @@ export type ImportResult =
  * Queues `found.links` on the list as drafts waiting for a lookup: each one the list doesn't
  * already have (as a wish or a draft), as long as they all fit under DRAFTS_MAX and the whole
  * batch fits in `userId`'s import rate limit, which is charged for it here (reserveImport). One
- * transaction, holding the list: a refused batch leaves no trace, and two imports to one list
- * can neither overfill it nor queue the same link twice.
+ * transaction (withDraftWrite), holding the list: a refused batch leaves no trace, and two
+ * imports to one list can neither overfill it nor queue the same link twice. Null, with nothing
+ * charged or added, when the list or `editor`'s right to edit it went while the import waited.
  */
 export function queueImport(
   db: Db,
+  editor: AdultMember,
   list: EditableList,
   userId: string,
   found: ExtractedLinks,
-): Promise<ImportResult> {
-  return db.transaction(async (tx): Promise<ImportResult> => {
-    await lockListForImport(tx, list);
+): Promise<ImportResult | null> {
+  return withDraftWrite(db, editor, list, async (tx): Promise<ImportResult> => {
     const onList = await linksOnList(tx, list, found.links);
     const fresh = found.links.filter((url) => !onList.has(url));
     const counts = {
@@ -185,5 +221,29 @@ export function queueImport(
     }
     await addDrafts(tx, list, fresh);
     return { status: "imported", added: fresh.length, ...counts };
+  });
+}
+
+/**
+ * Approves drafts: each one still on the list becomes a wish with its reviewed `input`, and goes,
+ * all in one withDraftWrite transaction, so a kid's removal either waits for it or makes it a
+ * no-op. A draft that's already gone (approved or discarded elsewhere) is skipped, never saved
+ * twice. Returns how many were approved, or null, with nothing written, when the list or
+ * `editor`'s right to edit it is gone.
+ */
+export function approveDrafts(
+  db: Db,
+  editor: AdultMember,
+  list: EditableList,
+  approved: { draftId: DraftId; input: ItemInput }[],
+): Promise<number | null> {
+  return withDraftWrite(db, editor, list, async (tx) => {
+    let n = 0;
+    for (const { draftId, input } of approved) {
+      if (!(await deleteDraft(tx, list, draftId))) continue;
+      await addItem(tx, list, input);
+      n++;
+    }
+    return n;
   });
 }

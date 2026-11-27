@@ -94,6 +94,40 @@ describe.skipIf(!serverUrl)("takeHit on a real Postgres server", () => {
     expect(await takeHit(testDb.db, eve)).toBe(true);
   });
 
+  it("reserves in a new window when the import waited past the end of the full one", async () => {
+    const fay = await newUser();
+    const limit = { limit: 3, windowMs: 1_000 };
+    expect(await reserveImport(testDb.db, fay, 3, limit)).toEqual({ ok: true });
+    // An import's transaction starts inside the full window, then waits (for its list's lock)...
+    await testDb.db.transaction(async (slow) => {
+      await slow.execute(sql`select now()`);
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      // ...until the window has run out. By the clock now, it has.
+      expect(await reserveImport(slow, fay, 1, limit)).toEqual({ ok: true });
+    });
+    const [row] = await testDb.db
+      .select()
+      .from(linkImportCounters)
+      .where(eq(linkImportCounters.userId, fay));
+    expect(row.hits).toBe(1);
+  });
+
+  it("counts a refused import's wait from now, not from when its transaction began", async () => {
+    const gus = await newUser();
+    // Just over a minute, so 1.2 seconds of waiting decides between "2 minutes" and "1 minute".
+    const limit = { limit: 3, windowMs: 60_600 };
+    expect(await reserveImport(testDb.db, gus, 3, limit)).toEqual({ ok: true });
+    await testDb.db.transaction(async (slow) => {
+      await slow.execute(sql`select now()`);
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      expect(await reserveImport(slow, gus, 1, limit)).toEqual({
+        ok: false,
+        left: 0,
+        retryInMinutes: 1,
+      });
+    });
+  });
+
   it("goes when its user is deleted", async () => {
     const dee = await newUser();
     await takeHit(testDb.db, dee);

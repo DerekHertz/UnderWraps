@@ -136,6 +136,9 @@ describe("sharedLink", () => {
       { text: "Check this out" },
       { url: "not a link", text: "nor this" },
       { url: `https://a.example/${"x".repeat(3000)}` },
+      // A url that was sent but isn't usable is the share's link: never swapped for one in text.
+      { url: "ftp://files.example/x", text: "https://shop.example/mug" },
+      { url: "not a link", text: "see https://shop.example/mug" },
     ]) {
       expect(sharedLink(params), JSON.stringify(params).slice(0, 80)).toEqual({ kind: "invalid" });
     }

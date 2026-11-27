@@ -75,16 +75,18 @@ export function extractLinks(text: string, max = IMPORT_MAX): ExtractedLinks {
 export type SharedLink = { kind: "link"; url: string } | { kind: "invalid" } | { kind: "none" };
 
 /**
- * `url` if it is a link the editor would save, else the first link in `text` (many Android apps
- * share "Look at this! https://..." as text with no `url`). Something was shared but no usable link
- * came with it: "invalid". Nothing shared: "none".
+ * The link in `url`, when one was sent: if that isn't a link the editor would save, the share is
+ * "invalid". With no `url` (many Android apps share "Look at this! https://..." as text alone),
+ * the first link in `text`, and "invalid" if there's none. Nothing shared: "none".
  */
 export function sharedLink(params: { url?: unknown; text?: unknown }): SharedLink {
   const url = typeof params.url === "string" ? params.url.trim() : "";
   const text = typeof params.text === "string" ? params.text : "";
-  const direct = url.length <= URL_MAX ? normalizeProductUrl(url) : null;
-  if (direct) return { kind: "link", url: direct };
-  const [first] = extractLinks(`${url} ${text}`, 1).links;
+  if (url) {
+    const direct = url.length <= URL_MAX ? normalizeProductUrl(url) : null;
+    return direct && direct.length <= URL_MAX ? { kind: "link", url: direct } : { kind: "invalid" };
+  }
+  const [first] = extractLinks(text, 1).links;
   if (first) return { kind: "link", url: first };
-  return url || text.trim() ? { kind: "invalid" } : { kind: "none" };
+  return text.trim() ? { kind: "invalid" } : { kind: "none" };
 }

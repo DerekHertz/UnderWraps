@@ -76,3 +76,36 @@ export async function createTestDatabase(
     drop,
   };
 }
+
+/** Polls `condition` every 10ms until it holds; throws after `timeoutMs`. */
+export async function waitFor(condition: () => Promise<boolean>, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await condition())) {
+    if (Date.now() > deadline) throw new Error("timed out waiting for condition");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/**
+ * Holds the client's next query matching `pattern` after it returns, until `release()`; the
+ * transaction keeps whatever locks that query took while it waits.
+ */
+export function pauseAfter(client: Client, pattern: RegExp) {
+  let reached!: () => void;
+  let release!: () => void;
+  const reachedP = new Promise<void>((resolve) => (reached = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  let armed = true;
+  (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+    const result = await query(...args);
+    const text = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string }).text;
+    if (armed && text && pattern.test(text)) {
+      armed = false;
+      reached();
+      await released;
+    }
+    return result;
+  };
+  return { reached: reachedP, release };
+}

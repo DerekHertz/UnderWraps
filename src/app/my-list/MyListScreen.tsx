@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { getCurrentUser } from "@/auth/current";
+import { signInRedirectPath } from "@/auth/paths";
 import { getDb } from "@/db";
 import { countDrafts } from "@/drafts/store";
 import { getMyFamily } from "@/family/queries";
@@ -30,7 +32,7 @@ export function MyListScreen({
   return (
     <>
       <Suspense fallback={<div className="h-[60px] laptop:h-[72px]" />}>
-        <SignedInHeader nav={NAV} />
+        <SignedInHeader nav={NAV} returnTo={returnTo} />
       </Suspense>
       <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
         <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-lg" />}>
@@ -41,7 +43,10 @@ export function MyListScreen({
   );
 }
 
-/** The signed-in member's own wishes. No family yet: home, where they can start one. */
+/**
+ * The signed-in member's own wishes. Signed out (a session that ran out, say): sign-in, and back
+ * to `returnTo`, so a shared link survives it. No family yet: home, where they can start one.
+ */
 async function MyList({
   share,
   returnTo,
@@ -49,8 +54,10 @@ async function MyList({
   share?: Promise<SharedLink>;
   returnTo: Promise<string>;
 }) {
+  const back = await returnTo;
+  if (!(await getCurrentUser())) redirect(signInRedirectPath(back, ""));
   if (!(await getMyFamily())) redirect("/");
-  const { items } = await getMyListEditor(await returnTo);
+  const { items } = await getMyListEditor(back);
   const editor = await requireEditor();
   const list = await requireListOfMember(editor, editor.id);
   const draftsWaiting = await countDrafts(await getDb(), list);

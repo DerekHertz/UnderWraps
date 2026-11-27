@@ -278,7 +278,9 @@ export function ImportWishes({
             className="grid gap-3 laptop:grid-cols-2 laptop:gap-x-[22px] laptop:gap-y-[18px]"
           >
             {drafts.map((draft) => (
-              <li key={draft.id}>
+              // min-w-0: a grid item is as wide as its longest word by default, and an unbroken
+              // link would push the draft's buttons off a phone's screen.
+              <li key={draft.id} className="min-w-0">
                 {draft.lookup === "pending" ? (
                   <WaitingDraft
                     draft={draft}
@@ -326,7 +328,7 @@ function WaitingDraft({
   const titleId = useId();
   return (
     <Card className="grid gap-2 p-4" aria-labelledby={titleId} role="group">
-      <h3 id={titleId} className="text-lead font-bold break-all">
+      <h3 id={titleId} className="text-lead font-bold wrap-anywhere">
         {linkLabel(draft.url)}
       </h3>
       <p className="text-label text-ink-2" data-testid="draft-lookup" data-state="pending">
@@ -359,7 +361,7 @@ function DraftCard({
   const titleId = useId();
   return (
     <Card className={cx("h-full")}>
-      <h3 id={titleId} className="px-4 pt-4 text-lead font-bold break-words sm:px-6">
+      <h3 id={titleId} className="px-4 pt-4 text-lead font-bold wrap-anywhere sm:px-6">
         {draft.title ?? linkLabel(draft.url)}
       </h3>
       <ItemForm

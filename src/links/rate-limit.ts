@@ -17,9 +17,18 @@ export const LINK_PREVIEW_LIMIT: RateLimit = { limit: 30, windowMs: 10 * 60_000 
  */
 export const LINK_IMPORT_LIMIT: RateLimit = { limit: 100, windowMs: 60 * 60_000 };
 
+/**
+ * The database's clock when the statement starts. Not now(), which is when the transaction began:
+ * an import waits for its list's lock first (src/drafts/store.ts), and a window that ran out during
+ * that wait has run out. Not clock_timestamp() either, which moves while the statement runs: every
+ * check and value in one counter update must read the same instant, or the window could restart
+ * with the old count, or keep its start with a count meant for a new one.
+ */
+const dbNow = sql`statement_timestamp()`;
+
 /** The window has run out, by the database's clock. */
 function expired(windowStart: unknown, windowMs: number) {
-  return sql`${windowStart} <= now() - ${windowMs}::double precision * interval '1 millisecond'`;
+  return sql`${windowStart} <= ${dbNow} - ${windowMs}::double precision * interval '1 millisecond'`;
 }
 
 /**
@@ -40,11 +49,11 @@ export async function takeHit(
   const over = expired(c.windowStart, windowMs);
   const [row] = await db
     .insert(c)
-    .values({ userId, windowStart: sql`now()`, hits: 1 })
+    .values({ userId, windowStart: dbNow, hits: 1 })
     .onConflictDoUpdate({
       target: c.userId,
       set: {
-        windowStart: sql`case when ${over} then now() else ${c.windowStart} end`,
+        windowStart: sql`case when ${over} then ${dbNow} else ${c.windowStart} end`,
         hits: sql`case when ${over} then 1 else ${c.hits} + 1 end`,
       },
     })
@@ -77,11 +86,11 @@ export async function reserveImport(
   const over = expired(c.windowStart, windowMs);
   const reserved = await db
     .insert(c)
-    .values({ userId, windowStart: sql`now()`, hits: count })
+    .values({ userId, windowStart: dbNow, hits: count })
     .onConflictDoUpdate({
       target: c.userId,
       set: {
-        windowStart: sql`case when ${over} then now() else ${c.windowStart} end`,
+        windowStart: sql`case when ${over} then ${dbNow} else ${c.windowStart} end`,
         hits: sql`case when ${over} then ${count} else ${c.hits} + ${count} end`,
       },
       setWhere: sql`${over} or ${c.hits} + ${count} <= ${limit}`,
@@ -92,15 +101,14 @@ export async function reserveImport(
   const [row] = await db
     .select({
       hits: c.hits,
-      msLeft: sql<number>`greatest(0, extract(epoch from (${c.windowStart} + ${windowMs}::double precision * interval '1 millisecond' - now())) * 1000)::float8`,
+      msLeft: sql<number>`greatest(0, extract(epoch from (${c.windowStart} + ${windowMs}::double precision * interval '1 millisecond' - ${dbNow})) * 1000)::float8`,
     })
     .from(c)
     .where(sql`${c.userId} = ${userId}`);
   return {
     ok: false,
     left: Math.max(0, limit - (row?.hits ?? 0)),
-    // now() is when this transaction began, which can be before a concurrent import opened the
-    // window: never more than one window to wait.
+    // Never more than one window to wait, whatever the clocks say.
     retryInMinutes: Math.max(1, Math.ceil(Math.min(row?.msLeft ?? 0, windowMs) / 60_000)),
   };
 }
