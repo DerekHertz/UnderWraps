@@ -90,7 +90,7 @@ test("focus is trapped in dialog and returns to the tile on Esc", async ({ page 
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
 
   for (let i = 0; i < 8; i++) {
     await page.keyboard.press("Tab");

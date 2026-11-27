@@ -33,6 +33,7 @@ describe("schema", () => {
         where table_schema = 'public' order by table_name`);
       expect(tables.rows.map((r) => r.table_name)).toEqual([
         "accounts",
+        "claim_contributors",
         "claims",
         "families",
         "invites",

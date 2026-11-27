@@ -1,70 +1,207 @@
+import Link from "next/link";
+import { SHOPPING_PATH } from "@/claims/paths";
 import { Button } from "./Button";
-import type { Claim } from "./claim";
+import { joinNames, type Claim } from "./claim";
 import { shortName } from "./gift";
 import { Icon } from "./icons";
-import { ClaimTag } from "./Tag";
+import { ClaimTag, GroupTag } from "./Tag";
+
+/** What to say before an unclaim that loses something: it's bought, or others are in on it. */
+export type UnclaimConfirm = { bought: boolean; contributors: number };
+
+export type ClaimHandlers = {
+  onClaim?: () => void;
+  /** Unclaim; `confirmed` once the person said yes to the question below. */
+  onUnclaim?: (confirmed: boolean) => void;
+  onCancelUnclaim?: () => void;
+  onBought?: (bought: boolean) => void;
+  onChipInOpen?: (open: boolean) => void;
+  onChipIn?: () => void;
+  onLeave?: () => void;
+};
 
 /**
  * The claim control in a gift's detail, for anyone but the list's owner: "I'll get this" on an open
- * wish, Unclaim on yours, and who has it on someone else's. Without handlers (the /dev gallery) the
- * buttons do nothing.
+ * wish; on yours, the organizer's switches (bought, open to chip-in, unclaim); on someone else's,
+ * who has it, and Chip in or Leave on a group gift. Without handlers (the /dev gallery) the buttons
+ * do nothing.
  */
 export function ClaimSlot({
   claim,
   ownerName,
-  onClaim,
-  onUnclaim,
   pending = false,
   notice,
+  confirm,
+  ...on
 }: {
   claim: Claim;
   ownerName: string;
-  onClaim?: () => void;
-  onUnclaim?: () => void;
-  /** A claim or unclaim is on its way: the buttons wait. */
+  /** A change is on its way: the buttons wait. */
   pending?: boolean;
   /** Why the last attempt didn't go through, read out when it changes. */
   notice?: string;
-}) {
+  /** Unclaim was pressed on a bought or group gift: ask before it goes. */
+  confirm?: UnclaimConfirm | null;
+} & ClaimHandlers) {
   const fine = "text-center text-label text-ink-2";
-  const status = (
+  const status = notice ? (
     <p role="status" className={fine}>
       {notice}
     </p>
-  );
+  ) : null;
   switch (claim.status) {
     case "open":
       return (
         <>
-          <Button onClick={onClaim} disabled={pending}>
+          <Button onClick={on.onClaim} disabled={pending}>
             <Icon name="gift" />
             <span>I&apos;ll get this</span>
           </Button>
           <p className={fine}>{shortName(ownerName)} will never see who picked it.</p>
-          {notice && status}
+          {status}
         </>
       );
     case "mine":
       return (
         <>
-          <ClaimTag claim={claim} size="lg" className="self-start" />
-          <Button variant="ghost" onClick={onUnclaim} disabled={pending}>
-            Unclaim
-          </Button>
-          {notice && status}
+          <Tags claim={claim} />
+          {claim.group?.names && <InIt names={claim.group.names} />}
+          {confirm ? (
+            <ConfirmUnclaim confirm={confirm} pending={pending} {...on} />
+          ) : (
+            <>
+              <Button
+                variant={claim.bought ? "ghost" : "secondary"}
+                onClick={bind(on.onBought, !claim.bought)}
+                disabled={pending}
+              >
+                <Icon name={claim.bought ? "retry" : "check"} />
+                <span>{claim.bought ? "Not bought yet" : "Mark bought"}</span>
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={bind(on.onChipInOpen, !claim.group?.open)}
+                disabled={pending}
+              >
+                <Icon name="people" />
+                <span>{claim.group?.open ? "Close chip-in" : "Open to chip-in"}</span>
+              </Button>
+              <Button variant="ghost" onClick={bind(on.onUnclaim, false)} disabled={pending}>
+                Unclaim
+              </Button>
+            </>
+          )}
+          {status}
+          <ShoppingLink />
         </>
       );
     case "other": {
       const name = shortName(claim.claimerName);
+      const group = claim.group;
       return (
         <>
-          <ClaimTag claim={claim} size="lg" className="self-start">
-            {name} is getting this
-          </ClaimTag>
-          <Button disabled>I&apos;ll get this</Button>
-          <p className={fine}>{notice ?? `${name} already has it covered. Maybe another wish?`}</p>
+          <Tags claim={claim} words={`${name} ${claim.bought ? "bought it" : "is getting this"}`} />
+          {group?.imIn ? (
+            <>
+              {group.names && <InIt names={group.names} />}
+              <Button variant="ghost" onClick={on.onLeave} disabled={pending}>
+                Leave group gift
+              </Button>
+              {status}
+              <ShoppingLink />
+            </>
+          ) : group?.open ? (
+            <>
+              <Button onClick={on.onChipIn} disabled={pending}>
+                <Icon name="people" />
+                <span>Chip in</span>
+              </Button>
+              <p className={fine}>
+                {notice ?? `${name} is organizing. Settle up with them; no amounts here.`}
+              </p>
+            </>
+          ) : (
+            <>
+              <Button disabled>I&apos;ll get this</Button>
+              <p className={fine}>
+                {notice ?? `${name} already has it covered. Maybe another wish?`}
+              </p>
+            </>
+          )}
         </>
       );
     }
   }
+}
+
+function Tags({ claim, words }: { claim: Exclude<Claim, { status: "open" }>; words?: string }) {
+  return (
+    <div className="flex flex-wrap gap-1.5 self-start">
+      <ClaimTag claim={claim} size="lg">
+        {words}
+      </ClaimTag>
+      {claim.group && <GroupTag group={claim.group} size="lg" />}
+    </div>
+  );
+}
+
+/** "In on it: Ann, Ben and Cal", for the people in a group gift. */
+function InIt({ names }: { names: string[] }) {
+  return (
+    <p className="text-label text-ink-2">
+      In on it: <b className="text-ink">{joinNames(names.map(shortName))}</b>
+    </p>
+  );
+}
+
+function ConfirmUnclaim({
+  confirm,
+  pending,
+  onUnclaim,
+  onCancelUnclaim,
+}: { confirm: UnclaimConfirm; pending: boolean } & ClaimHandlers) {
+  const others = confirm.contributors;
+  const lost = [
+    confirm.bought && "It's marked bought.",
+    others > 0 &&
+      `${others === 1 ? "1 person" : `${others} people`} chipped in; they'll be dropped from it.`,
+  ].filter(Boolean);
+  return (
+    <div
+      role="alertdialog"
+      aria-label="Unclaim this gift?"
+      className="grid gap-2 rounded-md bg-bg p-3"
+    >
+      <p className="font-bold">Unclaim this gift?</p>
+      <p className="text-label text-ink-2">{lost.join(" ")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={bind(onUnclaim, true)} disabled={pending}>
+          Yes, unclaim
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancelUnclaim} disabled={pending}>
+          Keep it
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * `handler` called with `value`, or nothing without a handler: the /dev gallery renders this on the
+ * server, where a button can't carry a function.
+ */
+function bind<T>(handler: ((value: T) => void) | undefined, value: T) {
+  return handler && (() => handler(value));
+}
+
+function ShoppingLink() {
+  return (
+    <Link
+      href={SHOPPING_PATH}
+      className="inline-flex min-h-11 items-center justify-center gap-1 font-bold text-ink-2 no-underline"
+    >
+      <Icon name="bag" />
+      <span>My shopping list</span>
+    </Link>
+  );
 }

@@ -11,6 +11,11 @@ export type TestDatabase = {
   pool: Pool;
   /** A dedicated connection, ended by `drop()` if the test didn't. */
   connect(): Promise<Client>;
+  /**
+   * A database handle on its own connection whose next query matching `pattern` holds after it
+   * returns, until `release()`, keeping whatever locks the query took. `reached` resolves then.
+   */
+  paused(pattern: RegExp): Promise<{ db: Db; reached: Promise<void>; release: () => void }>;
   /** Close every connection to the database, then drop it. */
   drop(): Promise<void>;
 };
@@ -64,17 +69,20 @@ export async function createTestDatabase(
     throw error;
   }
 
-  return {
-    db,
-    pool,
-    async connect() {
-      const client = new Client({ connectionString: url.toString() });
-      await client.connect();
-      sessions.push(client);
-      return client;
-    },
-    drop,
-  };
+  async function connect() {
+    const client = new Client({ connectionString: url.toString() });
+    await client.connect();
+    sessions.push(client);
+    return client;
+  }
+
+  async function paused(pattern: RegExp) {
+    const client = await connect();
+    const { reached, release } = pauseAfter(client, pattern);
+    return { db: drizzle({ client }) as unknown as Db, reached, release };
+  }
+
+  return { db, pool, connect, paused, drop };
 }
 
 /** Polls `condition` every 10ms until it holds; throws after `timeoutMs`. */

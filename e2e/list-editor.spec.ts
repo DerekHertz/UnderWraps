@@ -225,7 +225,7 @@ test("a slow add finishing doesn't close the next draft", async ({ page }, testI
   await editor(page).getByRole("button", { name: "Add to my list" }).click();
   await save.held;
 
-  await editor(page).getByRole("button", { name: "Close" }).click();
+  await editor(page).getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor(page)).toBeHidden();
   await startDraft(page);
 

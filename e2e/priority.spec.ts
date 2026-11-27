@@ -134,7 +134,7 @@ test("a top wish persists and shows first, tagged, to another member", async ({
     // Claimed, the tag carries both chips.
     await detail.getByRole("button", { name: "I'll get this" }).click();
     await expect(detail.getByText("Claimed by you")).toBeVisible();
-    await detail.getByRole("button", { name: "Close" }).click();
+    await detail.getByRole("button", { name: "Close", exact: true }).click();
     await expect(detail).toBeHidden();
     await expect(tiles(ben).first()).toHaveAccessibleName(
       /^Top wish Claimed by you Merino hiking socks/,

@@ -29,7 +29,8 @@ export default defineConfig({
   retries: 0,
   forbidOnly: !!process.env.CI,
   reporter: "list",
-  timeout: 240_000,
+  // The journey runs every flow in one test per viewport; #52 added four steps.
+  timeout: 420_000,
   // Link autofill's pretend shop (e2e/fixture-shop.ts) serves the product pictures.
   use: { baseURL, trace: "retain-on-failure", launchOptions: { args: [HOST_RESOLVER_ARG] } },
   projects: [

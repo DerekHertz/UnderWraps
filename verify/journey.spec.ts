@@ -107,7 +107,7 @@ async function expectPicture(scope: Locator) {
 }
 
 async function closeGift(page: Page) {
-  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
 }
 
@@ -277,6 +277,16 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
       await expect(tile(ben, v60.title)).toContainText("Claimed by you");
     });
 
+    await step("mark-bought", "Ben marks it bought and opens it to chip-in", ben, async () => {
+      const detail = await openGift(ben, v60.title);
+      await detail.getByRole("button", { name: "Mark bought" }).click();
+      await expect(detail.getByText("Bought by you")).toBeVisible();
+      await detail.getByRole("button", { name: "Open to chip-in" }).click();
+      await expect(detail.getByText("Group gift · 1 in")).toBeVisible();
+      await closeGift(ben);
+      await expect(tile(ben, v60.title)).toContainText("Bought by you");
+    });
+
     // The claim is live. Ann, whose wish it is, must not learn of it by any channel.
     await step(
       "owner-view-no-claims",
@@ -331,6 +341,11 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
           expect(r.body.match(/.{0,80}claim.{0,80}/gi) ?? [], `${where} mentions a claim`).toEqual(
             [],
           );
+          const groupOrBought = /.{0,80}(bought|chip.?in|group gift|contribut|organiz).{0,80}/gi;
+          expect(
+            r.body.match(groupOrBought) ?? [],
+            `${where} mentions bought or a group gift`,
+          ).toEqual([]);
         }
       },
       { blocking: false },
@@ -339,12 +354,15 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
     // The manager check below claims a different wish on a different list, so it runs either way.
     await step(
       "unclaim",
-      "Ben unclaims it",
+      "Ben unclaims it, confirming since it's bought",
       ben,
       async () => {
         await openList(ben, "Ann Whitfield");
         const detail = await openGift(ben, v60.title);
         await detail.getByRole("button", { name: "Unclaim" }).click();
+        const ask = detail.getByRole("alertdialog", { name: "Unclaim this gift?" });
+        await expect(ask).toContainText("It's marked bought.");
+        await ask.getByRole("button", { name: "Yes, unclaim" }).click();
         await expect(detail.getByRole("button", { name: "I'll get this" })).toBeEnabled();
         await closeGift(ben);
         await expect(tile(ben, v60.title).locator(".claim-tag")).toHaveCount(0);
@@ -368,6 +386,83 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await expect(tile(ann, MAYA_WISHES[0].title)).toContainText("Ben Okafor is getting it");
         await expect(tile(ann, MAYA_WISHES[1].title).locator(".claim-tag")).toHaveCount(0);
       },
+    );
+
+    // Group gifts (#52): Ben opens the LEGO to chip-in and Ann, who manages Maya, joins him.
+    await step(
+      "chip-in",
+      "Ben opens Maya's LEGO to chip-in; Ann chips in",
+      ann,
+      async () => {
+        await openList(ben, "Maya");
+        const organizer = await openGift(ben, MAYA_WISHES[0].title);
+        await organizer.getByRole("button", { name: "Open to chip-in" }).click();
+        await expect(organizer.getByText("Group gift · 1 in")).toBeVisible();
+        await closeGift(ben);
+
+        await ann.reload();
+        await expect(tile(ann, MAYA_WISHES[0].title)).toContainText("Group gift · 1 in");
+        const detail = await openGift(ann, MAYA_WISHES[0].title);
+        await detail.getByRole("button", { name: "Chip in" }).click();
+        await expect(detail.getByText("Group gift · 2 in · you're in")).toBeVisible();
+        await expect(detail.getByText("In on it: Ben Okafor and Ann Whitfield")).toBeVisible();
+      },
+      { blocking: false },
+    );
+
+    await step(
+      "shopping-list",
+      "Ben's shopping list: a solo gift bought, the group gift not counted",
+      ben,
+      async () => {
+        const paints = MAYA_WISHES[1].title;
+        await openList(ben, "Maya");
+        const detail = await openGift(ben, paints);
+        await detail.getByRole("button", { name: "I'll get this" }).click();
+        await expect(detail.getByText("Claimed by you")).toBeVisible();
+        // The claimed gift's detail links to the shopping list.
+        await detail.getByRole("link", { name: "My shopping list" }).click();
+        await expect(
+          ben.getByRole("heading", { level: 1, name: "My shopping list" }),
+        ).toBeVisible();
+        const forMaya = ben.getByRole("list", { name: "Gifts for Maya" }).getByRole("listitem");
+        const paintsRow = forMaya.filter({ hasText: paints });
+        await paintsRow.getByRole("button", { name: "Bought" }).click();
+        await expect(paintsRow.getByRole("button", { name: "Bought" })).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+        const totals = ben.getByRole("region", { name: "Totals" });
+        await expect(totals).toContainText("You're getting 1 gift");
+        await expect(totals).toContainText(
+          `for 1 person · 1 bought · ${MAYA_WISHES[1].shown} spent`,
+        );
+        await expect(totals).toContainText("Plus 1 group gift");
+        await expect(forMaya.filter({ hasText: MAYA_WISHES[0].title })).toContainText(
+          "Group gift you organize · with Ann Whitfield",
+        );
+      },
+      { blocking: false },
+    );
+
+    await step(
+      "shopping-list-contributor",
+      "Ann's shopping list, from Account: in on Ben's group gift",
+      ann,
+      async () => {
+        await ann.goto("/account");
+        await ann.getByRole("main").getByRole("link", { name: "My shopping list" }).click();
+        await expect(ann.getByRole("region", { name: "Totals" })).toContainText(
+          "You're in on 1 group gift",
+        );
+        const row = ann
+          .getByRole("list", { name: "Gifts for Maya" })
+          .getByRole("listitem")
+          .filter({ hasText: MAYA_WISHES[0].title });
+        await expect(row).toContainText("Group gift · Ben Okafor organizes · you're in");
+        await expect(row.getByRole("button")).toHaveCount(0);
+      },
+      { blocking: false },
     );
 
     const drafts = ben.getByRole("list", { name: "Drafts" });

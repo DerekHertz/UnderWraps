@@ -1,5 +1,5 @@
 {
-  "id": "a5d8b123-842e-4d74-b627-64f400beb175",
+  "id": "44ad9e5d-f6d8-4fc1-9e9c-d2c006753094",
   "prevId": "bc925c82-e348-459e-8c0e-0a02986c0aba",
   "version": "7",
   "dialect": "postgresql",
@@ -150,6 +150,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "bought_at": {
+          "name": "bought_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chip_in_open": {
+          "name": "chip_in_open",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -210,6 +223,11 @@
           "name": "claims_item_unique",
           "nullsNotDistinct": false,
           "columns": ["item_id"]
+        },
+        "claims_id_family_owner_claimer_unique": {
+          "name": "claims_id_family_owner_claimer_unique",
+          "nullsNotDistinct": false,
+          "columns": ["id", "family_id", "owner_member_id", "claimer_member_id"]
         }
       },
       "policies": {},
@@ -627,52 +645,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.link_import_counters": {
-      "name": "link_import_counters",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "window_start": {
-          "name": "window_start",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hits": {
-          "name": "hits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "link_import_counters_user_id_users_id_fk": {
-          "name": "link_import_counters_user_id_users_id_fk",
-          "tableFrom": "link_import_counters",
-          "tableTo": "users",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "link_import_counters_hits_positive": {
-          "name": "link_import_counters_hits_positive",
-          "value": "\"link_import_counters\".\"hits\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.link_preview_counters": {
       "name": "link_preview_counters",
       "schema": "",
@@ -963,124 +935,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.wish_drafts": {
-      "name": "wish_drafts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "list_id": {
-          "name": "list_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "price_cents": {
-          "name": "price_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "image_url": {
-          "name": "image_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lookup": {
-          "name": "lookup",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "seq": {
-          "name": "seq",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "identity": {
-            "type": "byDefault",
-            "name": "wish_drafts_seq_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "wish_drafts_list_id_lists_id_fk": {
-          "name": "wish_drafts_list_id_lists_id_fk",
-          "tableFrom": "wish_drafts",
-          "tableTo": "lists",
-          "columnsFrom": ["list_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "wish_drafts_list_url_unique": {
-          "name": "wish_drafts_list_url_unique",
-          "nullsNotDistinct": false,
-          "columns": ["list_id", "url"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "wish_drafts_url_http": {
-          "name": "wish_drafts_url_http",
-          "value": "\"wish_drafts\".\"url\" ~* '^https?://' and char_length(\"wish_drafts\".\"url\") <= 2048"
-        },
-        "wish_drafts_title_length": {
-          "name": "wish_drafts_title_length",
-          "value": "char_length(\"wish_drafts\".\"title\") <= 120"
-        },
-        "wish_drafts_price_nonnegative": {
-          "name": "wish_drafts_price_nonnegative",
-          "value": "\"wish_drafts\".\"price_cents\" >= 0"
-        },
-        "wish_drafts_image_url_http": {
-          "name": "wish_drafts_image_url_http",
-          "value": "\"wish_drafts\".\"image_url\" ~* '^https?://' and char_length(\"wish_drafts\".\"image_url\") <= 2048"
-        },
-        "wish_drafts_lookup": {
-          "name": "wish_drafts_lookup",
-          "value": "\"wish_drafts\".\"lookup\" in ('pending', 'filled', 'nothing')"
-        }
-      },
       "isRLSEnabled": false
     }
   },
