@@ -55,6 +55,7 @@ const EDIT = itemInput.parse({
   price: "",
   note: "",
   image: "",
+  priority: false,
 });
 
 describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", () => {
