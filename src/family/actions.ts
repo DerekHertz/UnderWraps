@@ -1,5 +1,6 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentMember, getCurrentUser } from "@/auth/current";
 import { signInRedirectPath } from "@/auth/paths";
@@ -66,13 +67,15 @@ export type LeaveState =
   | { status: "idle" }
   | { status: "blocked"; kids: BlockingKid[] }
   /** The last adult: type the family's name. `mismatch` when `typed` didn't match it. */
-  | { status: "confirm"; familyName: string; typed: string; mismatch: boolean };
+  | { status: "confirm"; familyName: string; typed: string; mismatch: boolean }
+  /** A request still on the previous release got in the way: nothing happened; the page re-renders. */
+  | { status: "retry" };
 
 /**
  * Leave your family (the confirm sheet on /account). The sheet sends the membership it was
  * rendered for, and anything but the signed-in user's current one is a 404 with nothing deleted.
  * On success, the no-family home. Otherwise what the sheet should show instead: the kids blocking
- * you, or the family-name confirmation.
+ * you, the family-name confirmation, or (the family changed meanwhile) the page as it is now.
  */
 export async function leaveFamilyAction(
   _previous: LeaveState,
@@ -99,10 +102,17 @@ export async function leaveFamilyAction(
         typed: typed ?? "",
         mismatch: typed !== null,
       };
+    case "retry":
+      refresh();
+      return { status: "retry" };
   }
 }
 
-export type RemoveMemberState = { status: "idle" } | { status: "blocked"; kids: BlockingKid[] };
+export type RemoveMemberState =
+  | { status: "idle" }
+  | { status: "blocked"; kids: BlockingKid[] }
+  /** A request still on the previous release got in the way: nothing happened; the page re-renders. */
+  | { status: "retry" };
 
 /**
  * Remove an adult from the family (the confirm sheet on their page). The family's creator only;
@@ -118,5 +128,9 @@ export async function removeMemberAction(
   const result = await removeMember(await getDb(), actor, memberId.data);
   if (result.status === "not_found") notFound();
   if (result.status === "blocked") return { status: "blocked", kids: result.kids };
+  if (result.status === "retry") {
+    refresh();
+    return { status: "retry" };
+  }
   redirect("/");
 }

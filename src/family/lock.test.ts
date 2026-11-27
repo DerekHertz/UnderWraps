@@ -90,6 +90,26 @@ describe("the family lock guard", () => {
     expect(await guardError(deleting)).toBe("family_lock_guard");
   });
 
+  it("lets the ordinary write lock rename a member, and nothing else about them", async () => {
+    const [ann, dee] = [await user("Ann"), await user("Dee")];
+    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const me = await adultOf(ann);
+    const ordinary = (set: Partial<typeof members.$inferInsert>) =>
+      withFamilyWrite(db, family.id, "write", (tx) =>
+        tx.update(members).set(set).where(eq(members.id, me.id)),
+      );
+    expect(await guardError(ordinary({ displayName: "Annie" }))).toBeNull();
+    // Handing the membership to another account is a membership change, rename or not.
+    expect(await guardError(ordinary({ userId: dee.id }))).toBe("family_lock_guard");
+    expect(await guardError(ordinary({ userId: dee.id, displayName: "Dee" }))).toBe(
+      "family_lock_guard",
+    );
+    const reassigning = withFamilyWrite(db, family.id, "membership", (tx) =>
+      tx.update(members).set({ userId: dee.id }).where(eq(members.id, me.id)),
+    );
+    expect(await guardError(reassigning)).toBeNull();
+  });
+
   it("rejects a write under another family's lock", async () => {
     const [ann, cal] = [await user("Ann"), await user("Cal")];
     const { family: whitfields } = await createFamilyWithOwner(db, ann, "Whitfield");

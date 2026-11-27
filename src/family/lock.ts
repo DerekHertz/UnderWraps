@@ -20,7 +20,9 @@ import { families, members, users } from "@/db/schema";
 //   membership change runs alone in its family: no ordinary write is between its check and its
 //   commit, and the cascades its deletes run meet no other transaction's row locks.
 // - "delete" (FOR UPDATE): deleting the family row (the last adult leaving), taken after
-//   "membership".
+//   "membership". It also shuts out inserts, which only key-share the family row, so a request
+//   still on the previous release (mid-deploy, without these locks) can't add a member after the
+//   delete has rechecked that nobody else is there (leaveFamily in ./store.ts).
 //
 // Authorization read under any of these is stable until commit: who is in the family, who manages
 // which kid, and which invite is live change only under "membership". FOR KEY SHARE would not do

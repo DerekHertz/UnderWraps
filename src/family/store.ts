@@ -1,5 +1,6 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import type { Db } from "@/db";
+import { isTransactionConflict } from "@/db/errors";
 import type { FamilyId, InviteToken, MemberId } from "@/db/ids";
 import { families, invites, kidManagers, lists, members } from "@/db/schema";
 import { asFamilyAdult, isAdultOf, lockFamily, lockUser, withFamilyWrite } from "./lock";
@@ -201,10 +202,30 @@ export type LeaveResult =
   | { status: "blocked"; kids: BlockingKid[] }
   /** You are the last adult: leaving deletes the family, so type its name to confirm. */
   | { status: "confirm_family_delete"; family: FamilySummary }
-  | { status: "not_member" };
+  | { status: "not_member" }
+  | RetryResult;
+
+/**
+ * Nothing changed: a request still on the previous release (mid-deploy) got in the way, and the
+ * database aborted the transaction as a deadlock. Look at the family again and decide again.
+ */
+export type RetryResult = { status: "retry" };
 
 export type RemoveResult =
-  { status: "removed" } | { status: "blocked"; kids: BlockingKid[] } | { status: "not_found" };
+  | { status: "removed" }
+  | { status: "blocked"; kids: BlockingKid[] }
+  | { status: "not_found" }
+  | RetryResult;
+
+/** `transaction`'s result, or "retry" when the database aborted it as a deadlock (see errors.ts). */
+async function orRetry<T>(transaction: Promise<T>): Promise<T | RetryResult> {
+  try {
+    return await transaction;
+  } catch (error) {
+    if (isTransactionConflict(error)) return { status: "retry" };
+    throw error;
+  }
+}
 
 /** Whether `typed` names the family: the same letters, ignoring case and surrounding spaces. */
 export function confirmsFamilyName(typed: string | null, familyName: string): boolean {
@@ -271,7 +292,12 @@ export async function leavePreview(
  * deletes nothing. With other adults there, their member row goes (see above); if they were the
  * family's creator, the longest-standing remaining adult becomes it in the same transaction.
  * Refused, with nothing changed, while they are the only manager of a kid. The last adult deletes
- * the whole family instead, and only when `confirmName` names it.
+ * the whole family instead, and only when `confirmName` names it. A name sent once another adult
+ * is there (a stale sheet, or a join that landed meanwhile) is a plain leave, as if they had
+ * joined first.
+ *
+ * "retry", with nothing changed, when the database aborts the transaction as a deadlock. Requests
+ * on this release never deadlock here; one still on the previous release, mid-deploy, can.
  */
 export function leaveFamily(
   db: Db,
@@ -279,7 +305,7 @@ export function leaveFamily(
   memberId: MemberId,
   confirmName: string | null,
 ): Promise<LeaveResult> {
-  return db.transaction(async (tx) => {
+  const leave = db.transaction(async (tx): Promise<LeaveResult> => {
     const membership = () =>
       tx
         .select({ id: members.id, familyId: members.familyId })
@@ -290,18 +316,19 @@ export function leaveFamily(
     const [seen] = await membership();
     if (!seen) return { status: "not_member" };
     const family = await lockFamily(tx, seen.familyId, "membership");
-    // Under the lock nobody else changes who is in the family, so this read holds to the commit.
+    // Under the lock nobody else on this release changes who is in the family, so this read holds
+    // to the commit (the previous release can still add an adult: see deleteFamilyIfAlone).
     const [me] = family ? await membership() : [];
     if (!family || !me) return { status: "not_member" };
-    const adults = await adultsOf(tx, family.id);
+    let adults = await adultsOf(tx, family.id);
     if (adults.length === 1) {
       if (!confirmsFamilyName(confirmName, family.name)) {
         return { status: "confirm_family_delete", family: { id: family.id, name: family.name } };
       }
-      // Every other writer in the family is shut out already, so the cascade meets no row locks.
-      await lockFamily(tx, family.id, "delete");
-      await tx.delete(families).where(eq(families.id, family.id));
-      return { status: "family_deleted" };
+      if (await deleteFamilyIfAlone(tx, family.id, me.id)) return { status: "family_deleted" };
+      // A join on the previous release committed while we waited: leave the way we would have if
+      // it had come first. The FOR UPDATE now held keeps anyone else from joining until we commit.
+      adults = await adultsOf(tx, family.id);
     }
     const kids = await kidsOnlyManagedBy(tx, me.id);
     if (kids.length > 0) return { status: "blocked", kids };
@@ -316,6 +343,34 @@ export function leaveFamily(
     await tx.delete(members).where(eq(members.id, me.id));
     return { status: "left" };
   });
+  return orRetry(leave);
+}
+
+/**
+ * Deletes the family `lastAdult` found themselves alone in under the membership lock, and says
+ * whether it did: not if another adult is there by now. One can be, during a deploy: the previous
+ * release's join inserts its member under only FOR KEY SHARE on the family row, which the
+ * membership lock admits, so the count can miss a join that commits before this one. FOR UPDATE
+ * shuts out every insert into the family (each one key-shares the family row), and the DELETE
+ * checks again in its own statement, so its snapshot is taken after that lock is held.
+ */
+async function deleteFamilyIfAlone(
+  tx: Db,
+  familyId: FamilyId,
+  lastAdult: MemberId,
+): Promise<boolean> {
+  await lockFamily(tx, familyId, "delete");
+  const otherAdult = tx
+    .select({ id: members.id })
+    .from(members)
+    .where(
+      and(eq(members.familyId, familyId), eq(members.kind, "adult"), ne(members.id, lastAdult)),
+    );
+  const deleted = await tx
+    .delete(families)
+    .where(and(eq(families.id, familyId), notExists(otherAdult)))
+    .returning({ id: families.id });
+  return deleted.length > 0;
 }
 
 /** Whether `memberId` is `familyId`'s creator, the one adult who may remove members. */
@@ -342,7 +397,7 @@ export async function removeMember(
   actor: { id: MemberId; familyId: FamilyId },
   targetId: MemberId,
 ): Promise<RemoveResult> {
-  const result = await withFamilyWrite(db, actor.familyId, "membership", async (tx, family) => {
+  const remove = withFamilyWrite(db, actor.familyId, "membership", async (tx, family) => {
     const creatorId = await creatorOf(tx, family);
     if (family.creatorId === null && creatorId !== null) {
       // A family made by pre-#50 code: record who it resolved to, under the family lock.
@@ -358,5 +413,5 @@ export async function removeMember(
     await tx.delete(members).where(eq(members.id, targetId));
     return { status: "removed" } as const;
   });
-  return result ?? { status: "not_found" };
+  return (await orRetry(remove)) ?? { status: "not_found" };
 }

@@ -24,10 +24,12 @@ export async function installFamilyLockGuard(db: Db) {
       else
         row_family := case tg_op when 'DELETE' then old.family_id else new.family_id end;
         -- Renaming a member or editing a wish is ordinary; adding or removing a member, a list, a
-        -- manager link or an invite is a membership change.
+        -- manager link or an invite, or changing anything about a member but their name (who they
+        -- are, which family, adult or kid), is a membership change.
         needed := case
           when tg_table_name in ('items', 'claims') then 1
-          when tg_table_name = 'members' and tg_op = 'UPDATE' then 1
+          when tg_table_name = 'members' and tg_op = 'UPDATE'
+            and to_jsonb(new) - 'display_name' = to_jsonb(old) - 'display_name' then 1
           else 2
         end;
       end if;

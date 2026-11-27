@@ -8,6 +8,7 @@ import type { MemberId } from "@/db/ids";
 import { wishCount } from "@/lists/labels";
 import { Button, buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
+import { FamilyChanged } from "@/ui/FamilyChanged";
 import { Icon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
 
@@ -57,6 +58,7 @@ function RemoveSheet({
   onCancel: () => void;
 }) {
   const [state, action] = useActionState(removeMemberAction, IDLE);
+  // After "retry" the page has re-rendered, so the preview is current again.
   const blockedBy = state.status === "blocked" ? state.kids : previewBlockedBy;
   const name = member.displayName;
 
@@ -89,6 +91,7 @@ function RemoveSheet({
   return (
     <form action={action} className="grid gap-4 px-6 pt-6 pb-7">
       <input type="hidden" name="memberId" value={member.id} />
+      {state.status === "retry" && <FamilyChanged />}
       <h2 id={titleId} className={TITLE}>
         Remove {name} from the family?
       </h2>

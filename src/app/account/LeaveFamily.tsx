@@ -9,6 +9,7 @@ import type { BlockingKid, FamilySummary } from "@/family/store";
 import { KIDS_PATH } from "@/kids/paths";
 import { Button, buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
+import { FamilyChanged } from "@/ui/FamilyChanged";
 import { Icon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
 
@@ -87,10 +88,11 @@ function LeaveSheet({
   onCancel: () => void;
 }) {
   const [state, action] = useActionState(leaveFamilyAction, IDLE);
-  // The page's preview, until the server answers with what it found under its locks.
-  const blockedBy =
-    state.status === "blocked" ? state.kids : state.status === "idle" ? preview.blockedBy : [];
-  const lastAdult = state.status === "confirm" || (state.status === "idle" && preview.lastAdult);
+  // The page's preview, until the server answers with what it found under its locks. "retry"
+  // re-rendered the page, so by then the preview is fresh again.
+  const fromPreview = state.status === "idle" || state.status === "retry";
+  const blockedBy = state.status === "blocked" ? state.kids : fromPreview ? preview.blockedBy : [];
+  const lastAdult = state.status === "confirm" || (fromPreview && preview.lastAdult);
 
   if (blockedBy.length > 0) {
     return (
@@ -124,6 +126,7 @@ function LeaveSheet({
   return (
     <form action={action} className="grid gap-4 px-6 pt-6 pb-7">
       <input type="hidden" name="memberId" value={memberId} />
+      {state.status === "retry" && <FamilyChanged />}
       {lastAdult ? (
         <ConfirmDelete
           familyName={state.status === "confirm" ? state.familyName : family.name}
