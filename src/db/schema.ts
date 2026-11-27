@@ -15,7 +15,16 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import type { ClaimId, FamilyId, InviteId, InviteToken, ItemId, ListId, MemberId } from "./ids";
+import type {
+  ClaimId,
+  DraftId,
+  FamilyId,
+  InviteId,
+  InviteToken,
+  ItemId,
+  ListId,
+  MemberId,
+} from "./ids";
 import { newInviteToken } from "./ids";
 
 // Invariants live in the database so no code path can break them. Integrity
@@ -322,4 +331,63 @@ export const linkPreviewCounters = pgTable(
     hits: integer("hits").notNull(),
   },
   (t) => [check("link_preview_counters_hits_positive", sql`${t.hits} > 0`)],
+);
+
+/**
+ * Bulk import's rate limit (#59): the same fixed-window counter as link_preview_counters, counted
+ * separately, so importing a batch never eats into single-link autofill or the other way round.
+ */
+export const linkImportCounters = pgTable(
+  "link_import_counters",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    hits: integer("hits").notNull(),
+  },
+  (t) => [check("link_import_counters_hits_positive", sql`${t.hits} > 0`)],
+);
+
+export const DRAFT_LOOKUPS = ["pending", "filled", "nothing"] as const;
+/** Where a draft's link lookup stands: not looked up yet, or what the lookup found. */
+export type DraftLookup = (typeof DRAFT_LOOKUPS)[number];
+
+/**
+ * Wishes imported from pasted links (#59) that nobody has approved yet. They sit on the list they
+ * were imported to, out of sight of the family (nothing outside the import screen reads this
+ * table), until one of the list's editors approves each into `items` or discards it. A row goes
+ * when it is approved or discarded, or with its list. One draft per link per list.
+ *
+ * `lookup` is 'pending' from the import until a lookup takes the draft: taking it sets 'nothing'
+ * first, so a link is fetched at most once, then 'filled' with what the page said.
+ */
+export const wishDrafts = pgTable(
+  "wish_drafts",
+  {
+    id: uuid("id").$type<DraftId>().primaryKey().defaultRandom(),
+    listId: uuid("list_id")
+      .$type<ListId>()
+      .notNull()
+      .references(() => lists.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    title: text("title"),
+    priceCents: integer("price_cents"),
+    imageUrl: text("image_url"),
+    lookup: text("lookup").$type<DraftLookup>().notNull().default("pending"),
+    createdAt: createdAt(),
+    /** Paste order, across imports. */
+    seq: bigint("seq", { mode: "number" }).generatedByDefaultAsIdentity().notNull(),
+  },
+  (t) => [
+    unique("wish_drafts_list_url_unique").on(t.listId, t.url),
+    check("wish_drafts_url_http", sql`${t.url} ~* '^https?://' and char_length(${t.url}) <= 2048`),
+    check("wish_drafts_title_length", sql`char_length(${t.title}) <= 120`),
+    check("wish_drafts_price_nonnegative", sql`${t.priceCents} >= 0`),
+    check(
+      "wish_drafts_image_url_http",
+      sql`${t.imageUrl} ~* '^https?://' and char_length(${t.imageUrl}) <= 2048`,
+    ),
+    check("wish_drafts_lookup", sql`${t.lookup} in ('pending', 'filled', 'nothing')`),
+  ],
 );

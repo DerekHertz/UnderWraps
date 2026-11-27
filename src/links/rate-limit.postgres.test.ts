@@ -2,9 +2,9 @@
 // Postgres server can race many hits at once. Set TEST_POSTGRES_URL (see README); CI always does.
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { linkPreviewCounters, users } from "@/db/schema";
+import { linkImportCounters, linkPreviewCounters, users } from "@/db/schema";
 import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
-import { takeHit } from "./rate-limit";
+import { reserveImport, takeHit } from "./rate-limit";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -73,6 +73,25 @@ describe.skipIf(!serverUrl)("takeHit on a real Postgres server", () => {
       .where(eq(linkPreviewCounters.userId, cal));
     expect(await takeHit(testDb.db, cal, limit)).toBe(true);
     expect((await counters(cal)).map((r) => r.hits)).toEqual([1]);
+  });
+
+  it("reserves import batches all or nothing under concurrency: exactly what fits gets in", async () => {
+    const eve = await newUser();
+    const limit = { limit: 100, windowMs: 60 * 60_000 };
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => reserveImport(testDb.db, eve, 25, limit)),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(4);
+    for (const refused of results.filter((r) => !r.ok)) {
+      expect(refused).toMatchObject({ ok: false, left: 0 });
+    }
+    const [row] = await testDb.db
+      .select()
+      .from(linkImportCounters)
+      .where(eq(linkImportCounters.userId, eve));
+    expect(row.hits).toBe(100);
+    // Single-link previews are untouched.
+    expect(await takeHit(testDb.db, eve)).toBe(true);
   });
 
   it("goes when its user is deleted", async () => {

@@ -121,3 +121,25 @@ describe("sign-in guard paths", () => {
     expect(accepted).toBeGreaterThan(100);
   });
 });
+
+describe("a share to /add, signed out (#59)", () => {
+  it("comes back to the same /add link after sign-in, and only on this site", () => {
+    const shared = `/add?${new URLSearchParams({ url: "https://shop.example/mug?a=1&b=2", text: "Look! https://x.example/" })}`;
+    const [pathname, search] = [shared.slice(0, 4), shared.slice(4)];
+    const signIn = signInRedirectPath(pathname, search);
+    const callback = new URL(signIn, "http://app.invalid").searchParams.get("callbackUrl");
+    expect(callback).toBe(shared);
+    expect(safeCallbackPath(callback)).toBe(shared);
+    // Whatever the shared link names, the callback stays a path here.
+    const back = new URL(safeCallbackPath(callback), "https://gifts.example");
+    expect(back.origin).toBe("https://gifts.example");
+    expect(back.pathname).toBe("/add");
+    expect(back.searchParams.get("url")).toBe("https://shop.example/mug?a=1&b=2");
+  });
+
+  it("/add is not public: the proxy sends a signed-out share to sign-in", () => {
+    expect(isPublicPath("/add")).toBe(false);
+    expect(isPublicPath("/my-list/import")).toBe(false);
+    expect(isPublicPath("/help/share")).toBe(false);
+  });
+});

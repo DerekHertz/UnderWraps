@@ -36,6 +36,13 @@
       "when": 1795669550140,
       "tag": "0004_items_priority",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795813582011,
+      "tag": "0005_wish_drafts",
+      "breakpoints": true
     }
   ]
 }

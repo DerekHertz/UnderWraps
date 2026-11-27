@@ -23,7 +23,9 @@ async function count(table: typeof claims | typeof items | typeof lists | typeof
 }
 
 describe("schema", () => {
-  it("migrations apply cleanly to an empty database", async () => {
+  // A fresh PGlite boots and runs every migration: seconds on a busy machine, as in
+  // pglite-shared.test.ts.
+  it("migrations apply cleanly to an empty database", { timeout: 30_000 }, async () => {
     const fresh = await createTestDb();
     try {
       const tables = await fresh.execute<{ table_name: string }>(sql`
@@ -36,11 +38,13 @@ describe("schema", () => {
         "invites",
         "items",
         "kid_managers",
+        "link_import_counters",
         "link_preview_counters",
         "lists",
         "members",
         "sessions",
         "users",
+        "wish_drafts",
       ]);
       const triggers = await fresh.execute<{ tgname: string }>(sql`
         select tgname from pg_trigger where not tgisinternal order by tgname`);

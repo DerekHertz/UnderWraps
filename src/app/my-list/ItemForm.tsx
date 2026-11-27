@@ -1,6 +1,16 @@
 "use client";
 
-import { useActionState, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useActionState,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { approveDraft } from "@/drafts/actions";
+import type { Draft } from "@/drafts/store";
 import { saveItem, type ItemFormState } from "@/items/actions";
 import {
   itemFieldErrors,
@@ -39,31 +49,52 @@ const LOOKUP_MESSAGES: Record<Exclude<Lookup, "idle">, string> = {
   nothing: "Couldn't read details from that link. Fill them in yourself.",
 };
 
+/** What a draft's own lookup found, as the form's status line starts out. */
+function draftLookup(draft: Draft | undefined): Lookup {
+  return draft?.lookup === "filled" || draft?.lookup === "nothing" ? draft.lookup : "idle";
+}
+
 /**
- * Add or edit a wish. The same `itemInput` the server action uses runs here first, so most
- * mistakes show under their field without a round trip; the server's answer wins when it differs.
+ * Add or edit a wish, or approve an imported draft (#59) into one: the same fields either way. The
+ * same `itemInput` the server action uses runs here first, so most mistakes show under their field
+ * without a round trip; the server's answer wins when it differs.
  */
 export function ItemForm({
   item,
   kid,
+  draft,
+  startLink,
+  notice,
+  initialState = IDLE,
   words,
   titleId,
   onDone,
+  onDiscard,
 }: {
   item: EditorItem | null;
-  /** Whose list an add goes on, when it isn't the signed-in member's own. */
+  /** Whose list an add (or a draft) goes on, when it isn't the signed-in member's own. */
   kid?: Kid;
+  /** An imported draft: the form approves it (the wish goes on the list, the draft goes). */
+  draft?: Draft;
+  /** A link to start a new wish from (a share, #59): filled in and looked up straight away. */
+  startLink?: string;
+  /** A message above the fields, e.g. why a shared link wasn't filled in. */
+  notice?: string;
+  /** For a draft that came back from "Approve all" with errors: its messages and values. */
+  initialState?: ItemFormState;
   words: ListWords;
   titleId: string;
   onDone: () => void;
+  /** A draft's Discard button. */
+  onDiscard?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(
     async (previous: ItemFormState, formData: FormData) => {
-      const next = await saveItem(previous, formData);
+      const next = await (draft ? approveDraft : saveItem)(previous, formData);
       if (next.status === "saved") onDone();
       return next;
     },
-    IDLE,
+    initialState,
   );
   const [localErrors, setLocalErrors] = useState<ItemFieldErrors | null>(null);
   const errors = localErrors ?? (state.status === "invalid" ? state.errors : {});
@@ -71,11 +102,11 @@ export function ItemForm({
     state.status === "invalid"
       ? state.values
       : {
-          title: item?.title ?? "",
-          url: item?.url ?? "",
-          price: priceFieldText(item?.priceCents ?? null),
+          title: item?.title ?? draft?.title ?? "",
+          url: item?.url ?? draft?.url ?? startLink ?? "",
+          price: priceFieldText(item?.priceCents ?? draft?.priceCents ?? null),
           note: item?.note ?? "",
-          image: item?.imageUrl ?? "",
+          image: item?.imageUrl ?? draft?.imageUrl ?? "",
           priority: item?.priority ?? false,
         };
   const [image, setImage] = useState(initial.image);
@@ -97,24 +128,40 @@ export function ItemForm({
   const title = useRef<HTMLInputElement>(null);
   const price = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
-  const [lookup, setLookup] = useState<Lookup>("idle");
-  // The link last looked up (the saved one, for an edit), and which lookup is the latest.
-  const lookedUp = useRef(normalizeProductUrl(initial.url));
+  const [lookup, setLookup] = useState<Lookup>(startLink ? "loading" : draftLookup(draft));
+  // The link last looked up (the saved one for an edit, the imported one for a draft; none yet for
+  // a shared link), and which lookup is the latest.
+  const lookedUp = useRef(startLink ? null : normalizeProductUrl(initial.url));
   const latest = useRef(0);
 
+  const empty = (input: HTMLInputElement | null) => input !== null && !input.value.trim();
+
   /**
-   * Fills the name, price and picture from the page at `raw`, but only fields that are still empty
+   * Starts a lookup of `raw` if it is a new link and a field it could fill is still empty: the
+   * link, and which lookup this is, for finishLookup. Null when there's nothing to look up.
+   */
+  function startLookup(raw: string): { url: string; mine: number } | null {
+    const url = normalizeProductUrl(raw);
+    if (!url || url === lookedUp.current) return null;
+    lookedUp.current = url;
+    if (![title.current, price.current, imageInput.current].some(empty)) return null;
+    return { url, mine: ++latest.current };
+  }
+
+  /** Looks the link up after a paste or when the link field is left. */
+  function autofill(raw: string) {
+    const started = startLookup(raw);
+    if (!started) return;
+    setLookup("loading");
+    void finishLookup(started);
+  }
+
+  /**
+   * Fills the name, price and picture from the page at `url`, but only fields that are still empty
    * when the answer comes back: anything the user typed, before or during the lookup, stays. An
    * answer for a link the user has since changed is dropped; the new link gets its own lookup.
    */
-  async function autofill(raw: string) {
-    const url = normalizeProductUrl(raw);
-    if (!url || url === lookedUp.current) return;
-    lookedUp.current = url;
-    const empty = (input: HTMLInputElement | null) => input !== null && !input.value.trim();
-    if (![title.current, price.current, imageInput.current].some(empty)) return;
-    const mine = ++latest.current;
-    setLookup("loading");
+  async function finishLookup({ url, mine }: { url: string; mine: number }) {
     const preview = await previewLink(url).catch(
       () => ({}) as Awaited<ReturnType<typeof previewLink>>,
     );
@@ -149,6 +196,15 @@ export function ItemForm({
     }
   }
 
+  // A shared link is looked up as soon as the form is on screen, as if it had just been pasted (the
+  // status line starts at "loading" for it). A second run (React's dev double effects) finds it
+  // already looked up and does nothing.
+  useEffect(() => {
+    const started = startLink ? startLookup(startLink) : null;
+    if (started) void finishLookup(started);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the link the form opened with
+  }, []);
+
   const id = useId();
   const field = (name: ItemField) => ({
     id: `${id}-${name}`,
@@ -160,22 +216,31 @@ export function ItemForm({
 
   return (
     <div className="px-4 pt-3 pb-7 sm:px-6 sm:pt-5">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 id={titleId} className="font-display text-[28px] leading-[1.1]">
-          {item ? "Edit wish" : "Add a wish"}
-        </h2>
-        <Button variant="ghost" size="sm" aria-label="Close" className="-mr-2" onClick={onDone}>
-          <Icon name="close" />
-        </Button>
-      </div>
+      {!draft && (
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 id={titleId} className="font-display text-[28px] leading-[1.1]">
+            {item ? "Edit wish" : "Add a wish"}
+          </h2>
+          <Button variant="ghost" size="sm" aria-label="Close" className="-mr-2" onClick={onDone}>
+            <Icon name="close" />
+          </Button>
+        </div>
+      )}
+      {notice && (
+        <p role="alert" className="mb-3 rounded-md bg-new-bg px-3 py-2 text-new-ink">
+          {notice}
+        </p>
+      )}
       <form
         action={formAction}
         onSubmit={checkFirst}
         noValidate
         aria-labelledby={titleId}
+        data-draft-id={draft?.id}
         className="grid gap-4"
       >
         {item && <input type="hidden" name="itemId" value={item.id} />}
+        {draft && <input type="hidden" name="draftId" value={draft.id} />}
         {!item && kid && <input type="hidden" name="kidId" value={kid.id} />}
         <Field
           label="Product link"
@@ -196,9 +261,9 @@ export function ItemForm({
               onPaste={(event) => {
                 const input = event.currentTarget;
                 // The pasted text lands in the field after this event.
-                setTimeout(() => void autofill(input.value));
+                setTimeout(() => autofill(input.value));
               }}
-              onBlur={(event) => void autofill(event.currentTarget.value)}
+              onBlur={(event) => autofill(event.currentTarget.value)}
               className={INPUT}
             />
           </div>
@@ -313,9 +378,16 @@ export function ItemForm({
           </p>
         </div>
         <div className="mt-1 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-          <Button variant="ghost" onClick={onDone}>
-            Cancel
-          </Button>
+          {draft ? (
+            <Button variant="ghost" onClick={onDiscard} disabled={pending}>
+              <Icon name="trash" />
+              <span>Discard</span>
+            </Button>
+          ) : (
+            <Button variant="ghost" onClick={onDone}>
+              Cancel
+            </Button>
+          )}
           <button type="submit" disabled={pending} className={buttonClasses("primary")}>
             {item ? (
               "Save changes"
