@@ -95,10 +95,26 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
       .select({ creator: families.createdByMemberId })
       .from(families)
       .where(eq(families.id, familyId));
+    const { rows: gifts } = await pool.query<{
+      itemId: ItemId;
+      owner: MemberId;
+      organizer: MemberId;
+      open: boolean;
+      contributors: MemberId[];
+    }>(
+      `select c.item_id "itemId", c.owner_member_id owner, c.claimer_member_id organizer,
+              c.chip_in_open open,
+              coalesce(array_agg(cc.member_id) filter (where cc.member_id is not null), '{}')
+                contributors
+         from claims c left join claim_contributors cc on cc.claim_id = c.id
+        where c.family_id = $1 group by c.id`,
+      [familyId],
+    );
     return {
       adults: people.filter((p) => p.kind === "adult"),
       kids: people.filter((p) => p.kind === "kid").map((p) => p.id),
       wishes: wishes.map((w) => w.id),
+      gifts,
       creator: family?.creator ?? null,
     };
   }
@@ -121,15 +137,29 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
   }
 
   const anyWish = (c: Ctx) => pick(c.s.wishes) ?? (crypto.randomUUID() as ItemId);
+  // Group gifts and bought (#52) need a role on the claim, so they mostly pick, from the (stale)
+  // snapshot, a gift where the actor has it, and otherwise any wish.
+  const giftWhere = (c: Ctx, has: (g: Snapshot["gifts"][number]) => boolean) =>
+    (c.n % 4 !== 0 && pick(c.s.gifts.filter(has))?.itemId) || anyWish(c);
+  const organizing = (c: Ctx) => giftWhere(c, (g) => g.organizer === c.me.id);
   const ops: Record<string, (c: Ctx) => Promise<unknown>> = {
     claim: (c) => claimItem(db, c.me, anyWish(c)),
-    unclaim: (c) => unclaimItem(db, c.me, anyWish(c), { confirmed: c.n % 2 === 0 }),
-    // Group gifts and bought (#52): each needs the right role on the claim, so many are refused.
-    bought: (c) => setBought(db, c.me, anyWish(c), c.n % 3 !== 0),
-    "open chip-in": (c) => setChipIn(db, c.me, anyWish(c), true),
-    "close chip-in": (c) => setChipIn(db, c.me, anyWish(c), false),
-    "chip in": (c) => chipIn(db, c.me, anyWish(c)),
-    "leave chip-in": (c) => leaveChipIn(db, c.me, anyWish(c)),
+    unclaim: (c) => unclaimItem(db, c.me, organizing(c), { confirmed: c.n % 2 === 0 }),
+    bought: (c) => setBought(db, c.me, organizing(c), c.n % 3 !== 0),
+    "open chip-in": (c) => setChipIn(db, c.me, organizing(c), true),
+    "close chip-in": (c) => setChipIn(db, c.me, organizing(c), false),
+    "chip in": (c) =>
+      chipIn(
+        db,
+        c.me,
+        giftWhere(c, (g) => g.open && g.organizer !== c.me.id && g.owner !== c.me.id),
+      ),
+    "leave chip-in": (c) =>
+      leaveChipIn(
+        db,
+        c.me,
+        giftWhere(c, (g) => g.contributors.includes(c.me.id)),
+      ),
     "add wish": async (c) => {
       const owner = pick([c.me.id, ...(await managedBy(c.me))])!;
       return withEditableList(db, c.me, { memberId: owner }, (tx, list) =>
@@ -228,6 +258,8 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
       [familyId],
     );
     expect(tally.errors).toEqual([]);
+    // Phase 2's departures must cascade through group gifts, so there have to be some.
+    expect(groups.rows[0].contributors).toBeGreaterThan(0);
     expect(await invariantViolations(pool)).toEqual([]);
 
     // Phase 2: everyone leaves, typing the family's name, while the ordinary writes go on, until
