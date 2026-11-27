@@ -4,7 +4,7 @@ import type { Db } from "@/db";
 import type { ItemId } from "@/db/ids";
 import { isForeignKeyViolation } from "@/db/errors";
 import { claims, items } from "@/db/schema";
-import { lockActingAdult } from "@/family/store";
+import { asFamilyAdult } from "@/family/lock";
 
 // Claiming and unclaiming on any database handle (the app's, or a test's). The actor comes from the
 // session; a client-sent item id only names the item. Results say what happened and nothing more:
@@ -44,11 +44,7 @@ async function claimable(db: Db, actor: AdultMember, itemId: ItemId): Promise<Ta
  */
 export async function claimItem(db: Db, actor: AdultMember, itemId: ItemId): Promise<ClaimResult> {
   try {
-    return await db.transaction(async (tx): Promise<ClaimResult> => {
-      // Step 4 of the lock order (src/family/store.ts), before any item or claim row: the insert
-      // below KEY SHAREs the claimer too, and the last adult's family deletion holds that row while
-      // it cascades to the items.
-      if (!(await lockActingAdult(tx, actor))) return { ok: false, reason: "not_found" };
+    const result = await asFamilyAdult(db, actor, "write", async (tx): Promise<ClaimResult> => {
       const target = await claimable(tx, actor, itemId);
       if (!target.ok) return target;
       const inserted = await tx
@@ -63,17 +59,21 @@ export async function claimItem(db: Db, actor: AdultMember, itemId: ItemId): Pro
         .returning({ id: claims.id });
       return inserted.length === 1 ? { ok: true } : { ok: false, reason: "already_claimed" };
     });
+    return result ?? { ok: false, reason: "not_found" };
   } catch (error) {
-    // The item was deleted between the lookup and the insert (claims_item_fk).
+    // The wish was deleted (an ordinary write too) between the lookup and the insert.
     if (isForeignKeyViolation(error)) return { ok: false, reason: "not_found" };
     throw error;
   }
 }
 
 /** `actor` is no longer getting `itemId`. Only the member who claimed it can take it back. */
-export function unclaimItem(db: Db, actor: AdultMember, itemId: ItemId): Promise<UnclaimResult> {
-  return db.transaction(async (tx): Promise<UnclaimResult> => {
-    if (!(await lockActingAdult(tx, actor))) return { ok: false, reason: "not_found" };
+export async function unclaimItem(
+  db: Db,
+  actor: AdultMember,
+  itemId: ItemId,
+): Promise<UnclaimResult> {
+  const result = await asFamilyAdult(db, actor, "write", async (tx): Promise<UnclaimResult> => {
     const target = await claimable(tx, actor, itemId);
     if (!target.ok) return target;
     const deleted = await tx
@@ -82,4 +82,5 @@ export function unclaimItem(db: Db, actor: AdultMember, itemId: ItemId): Promise
       .returning({ id: claims.id });
     return deleted.length === 1 ? { ok: true } : { ok: false, reason: "not_claimer" };
   });
+  return result ?? { ok: false, reason: "not_found" };
 }

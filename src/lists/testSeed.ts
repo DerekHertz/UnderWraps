@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "@/db";
 import { items, kidManagers, lists, members } from "@/db/schema";
 import { isTestAuthEnabled, processAuthEnv } from "@/auth/test-mode";
+import { withFamilyWrite } from "@/family/lock";
 import { kidNameInput } from "@/kids/input";
 import type { Viewer } from "./listView";
 
@@ -35,8 +36,9 @@ export const seedInput = z.object({
 export type SeedInput = z.infer<typeof seedInput>;
 
 /** Adds `input.items` to the member's list and creates each kid (managed by them) with a list. */
-export function seedList(db: Db, member: Viewer, input: SeedInput) {
-  return db.transaction(async (tx) => {
+export async function seedList(db: Db, member: Viewer, input: SeedInput) {
+  // It adds kids, so it is a membership change (src/family/lock.ts).
+  const seeded = await withFamilyWrite(db, member.familyId, "membership", async (tx) => {
     const add = async (ownerMemberId: Viewer["id"], wishes: SeedInput["items"]) => {
       const [list] = await tx.select().from(lists).where(eq(lists.memberId, ownerMemberId));
       if (wishes.length === 0) return;
@@ -62,4 +64,6 @@ export function seedList(db: Db, member: Viewer, input: SeedInput) {
     }
     return { kidIds };
   });
+  if (!seeded) throw new Error("The family is gone.");
+  return seeded;
 }

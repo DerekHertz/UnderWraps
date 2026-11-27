@@ -3,23 +3,32 @@
 // DATABASE (CI runs one; see README). Each run migrates a throwaway database and drops it after.
 //
 // Each race is run in both orders, pinned with a paused transaction, and every test ends by
-// checking the whole database for orphans. A deadlock (40P01) or any other error fails the test.
+// checking the whole database for broken invariants. A deadlock (40P01) or any other error fails
+// the test. Every write, the tests' own setup included, must hold its family's lock
+// (src/family/lock.ts): the database rejects one that doesn't (src/db/test-family-lock.ts).
+// ./interleavings.postgres.test.ts pauses each pair at every query; these pin the cases by name.
 import { and, eq, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AdultMember } from "@/auth/current";
 import { claimItem, unclaimItem } from "@/claims/store";
 import type { Db } from "@/db/client";
-import { isForeignKeyViolation } from "@/db/errors";
 import type { FamilyId, ItemId, MemberId } from "@/db/ids";
 import { families, invites, items, kidManagers, lists, members, users } from "@/db/schema";
 import { claimRows } from "@/db/test-fixtures";
-import { createTestDatabase, pauseAfter, waitFor, type TestDatabase } from "@/db/test-postgres";
+import { installFamilyLockGuard } from "@/db/test-family-lock";
+import { createTestDatabase, pauseAfter, type TestDatabase } from "@/db/test-postgres";
+import {
+  blockedOrDone as blockedOrDoneOn,
+  invariantViolations,
+  openSession,
+  settle,
+} from "@/db/test-races";
 import { itemInput } from "@/items/input";
 import { withEditableList } from "@/items/can-edit-list";
-import { addItem, deleteItem, listOfMember, updateItem } from "@/items/store";
+import { addItem, deleteItem, updateItem } from "@/items/store";
 import { addKid, removeKid } from "@/kids/store";
+import { withFamilyWrite } from "./lock";
 import {
   activeInviteToken,
   createFamilyWithOwner,
@@ -35,22 +44,6 @@ if (!serverUrl && process.env.GITHUB_ACTIONS) {
   throw new Error("TEST_POSTGRES_URL must be set in CI so these tests don't silently skip");
 }
 
-type Settled<T> = { value: T } | { error: string };
-
-/** A promise's outcome as a value, so a deadlock or constraint error shows up in an assertion. */
-function settle<T>(promise: Promise<T>): Promise<Settled<T>> & { done: () => boolean } {
-  let done = false;
-  const settled = promise.then(
-    (value) => ({ value }),
-    (error: unknown) => {
-      const pg = (error as Error).cause ?? error;
-      return { error: `${(pg as { code?: string }).code ?? ""} ${String(pg)}` };
-    },
-  );
-  void settled.finally(() => (done = true));
-  return Object.assign(settled, { done: () => done });
-}
-
 const FAMILY = "Whitfield";
 const EDIT = itemInput.parse({
   title: "Wool socks",
@@ -60,32 +53,32 @@ const EDIT = itemInput.parse({
   image: "",
   priority: false,
 });
+const RENAMED = itemInput.parse({
+  title: "Rain boots",
+  url: "https://shop.example.test/boots",
+  price: "",
+  note: "",
+  image: "",
+  priority: true,
+});
+
+// The statement after which each transaction holds the family row: a membership change's lock, and
+// a family's deletion.
+const FAMILY_LOCKED = /from "families"[\s\S]* for no key update/i;
+const FAMILY_DELETED = /^delete from "families"/;
+const WRITTEN = {
+  edit: /^update "items"/,
+  delete: /^delete from "items"/,
+  add: /^insert into "items"/,
+};
 
 describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", () => {
   let testDb: TestDatabase;
   let pool: Pool;
   let db: Db;
 
-  async function session() {
-    const client = await testDb.connect();
-    const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0].pid;
-    const sessionDb: Db = drizzle({ client });
-    return { client, pid, db: sessionDb };
-  }
-
-  /** Whether backend `pid` is blocked on a lock (pg_stat_activity, read on its own connection). */
-  async function waitsOnLock(pid: number) {
-    const { rows } = await pool.query<{ wait_event_type: string | null }>(
-      "select wait_event_type from pg_stat_activity where pid = $1",
-      [pid],
-    );
-    return rows[0]?.wait_event_type === "Lock";
-  }
-
-  /** Resolves once `pid` is blocked on a lock, or `p` has settled (the bug these tests catch). */
-  function blockedOrDone(pid: number, p: { done: () => boolean }) {
-    return waitFor(async () => p.done() || (await waitsOnLock(pid)));
-  }
+  const session = () => openSession(testDb);
+  const blockedOrDone = (pid: number, p: { done: () => boolean }) => blockedOrDoneOn(pool, pid, p);
 
   type Person = FamilyUser & { member: AdultMember };
 
@@ -118,9 +111,31 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     return { familyId: family.id, token, people };
   }
 
-  async function wish(owner: { id: MemberId }): Promise<ItemId> {
-    const list = (await listOfMember(db, owner.id))!;
-    return (await addItem(db, list, EDIT)).id;
+  /** A wish on `ownerId`'s list, added by `by` (the owner, or the kid's manager). */
+  async function wish(by: Person, ownerId: MemberId = by.member.id): Promise<ItemId> {
+    const added = await withEditableList(db, by.member, { memberId: ownerId }, (tx, list) =>
+      addItem(tx, list, EDIT),
+    );
+    return added!.id;
+  }
+
+  /** The write `who` makes on `ownerId`'s list: on `itemId` for an edit or delete. */
+  function write(
+    sessionDb: Db,
+    who: Person,
+    kind: keyof typeof WRITTEN,
+    ownerId: MemberId,
+    itemId: ItemId,
+  ) {
+    const actor = who.member;
+    if (kind === "add") {
+      return withEditableList(sessionDb, actor, { memberId: ownerId }, (tx, list) =>
+        addItem(tx, list, RENAMED).then(() => true),
+      );
+    }
+    return withEditableList(sessionDb, actor, { itemId }, (tx, list) =>
+      kind === "edit" ? updateItem(tx, list, itemId, RENAMED) : deleteItem(tx, list, itemId),
+    );
   }
 
   async function exists(table: typeof families | typeof members | typeof items, id: string) {
@@ -147,58 +162,45 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     return rows.map((r) => r.id);
   }
 
-  /**
-   * Every family has an adult and a creator, and nothing points at a row that's gone. Foreign keys
-   * already rule most of these out; the first two are what only the locking guarantees.
-   */
-  async function orphans() {
-    const { rows } = await pool.query<{ problem: string; n: number }>(`
-      select 'family without an adult' as problem, count(*)::int as n from families f
-        where not exists (select 1 from members m where m.family_id = f.id and m.kind = 'adult')
-      union all
-      select 'family without a creator', count(*)::int from families where created_by_member_id is null
-      union all
-      select 'kid without a manager', count(*)::int from members k where k.kind = 'kid'
-        and not exists (select 1 from kid_managers km where km.kid_member_id = k.id)
-      union all
-      select 'member without a list', count(*)::int from members m
-        where not exists (select 1 from lists l where l.member_id = m.id)
-      union all
-      select 'claim on a missing item', count(*)::int from claims c
-        where not exists (select 1 from items i where i.id = c.item_id)`);
-    return rows.filter((r) => r.n > 0);
+  async function titlesOn(ownerId: MemberId) {
+    const rows = await db
+      .select({ title: items.title })
+      .from(items)
+      .where(eq(items.ownerMemberId, ownerId));
+    return rows.map((r) => r.title).sort();
   }
 
   beforeAll(async () => {
     testDb = await createTestDatabase(serverUrl!, { poolMax: 16 });
     ({ pool, db } = testDb);
-  });
+    await installFamilyLockGuard(db);
+  }, 60_000);
 
   afterEach(async () => {
-    expect(await orphans()).toEqual([]);
+    expect(await invariantViolations(pool)).toEqual([]);
   });
 
   afterAll(async () => {
     await testDb?.drop();
-  });
+  }, 60_000);
 
   describe("leave vs a concurrent claim on your wish", () => {
     it("a claim already in flight lands first, then goes with the wish", async () => {
-      const { familyId, people } = await family("Ann", "Ben");
+      const { people } = await family("Ann", "Ben");
       const [ann, ben] = people;
-      const socks = await wish(ann.member);
+      const socks = await wish(ann);
       const [a, b] = [await session(), await session()];
 
-      // Session A is Ben's claim, inserted but not committed.
-      await a.client.query("begin");
-      await a.client.query(
-        "insert into claims (item_id, owner_member_id, family_id, claimer_member_id) values ($1, $2, $3, $4)",
-        [socks, ann.member.id, familyId, ben.member.id],
-      );
+      // Ben's claim has inserted its row and not committed.
+      const inserted = pauseAfter(a.client, /^insert into "claims"/);
+      const claiming = settle(claimItem(a.db, ben.member, socks));
+      await inserted.reached;
       const leaving = settle(leaveFamily(b.db, ann.id, ann.member.id, null));
       await blockedOrDone(b.pid, leaving);
-      await a.client.query("commit");
+      expect(leaving.done() ? "left" : "waiting").toBe("waiting");
+      inserted.release();
 
+      expect(await claiming).toEqual({ value: { ok: true } });
       expect(await leaving).toEqual({ value: { status: "left" } });
       expect(await exists(items, socks)).toBe(false);
       expect(await claimRows(db, { itemId: socks })).toEqual([]);
@@ -207,7 +209,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     it("a claim that arrives mid-leave waits, then finds the wish gone", async () => {
       const { people } = await family("Ann", "Ben");
       const [ann, ben] = people;
-      const socks = await wish(ann.member);
+      const socks = await wish(ann);
       const [a, b] = [await session(), await session()];
 
       const deleted = pauseAfter(a.client, /^delete from "members"/);
@@ -225,7 +227,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     it("a burst of claims against a leave never errors", async () => {
       const { people } = await family("Ann", "Ben", "Cleo");
       const [ann, ben, cleo] = people;
-      const wishes = await Promise.all([wish(ann.member), wish(ann.member), wish(ann.member)]);
+      const wishes = await Promise.all([wish(ann), wish(ann), wish(ann)]);
       const results = await Promise.all([
         settle(leaveFamily(db, ann.id, ann.member.id, null)),
         ...wishes.flatMap((w) => [
@@ -240,18 +242,18 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
   });
 
   describe("the last adult leaving vs a concurrent join", () => {
-    it("a join already holding the link finishes first, so the leaver just leaves", async () => {
+    it("a join already holding the family finishes first, so the leaver just leaves", async () => {
       const { familyId, token, people } = await family("Ann");
       const [ann] = people;
       const ben = await user("Ben");
       const [a, b] = [await session(), await session()];
 
-      const lockedInvite = pauseAfter(a.client, /for share/i);
+      const locked = pauseAfter(a.client, FAMILY_LOCKED);
       const joining = settle(joinByInvite(a.db, ben, token));
-      await lockedInvite.reached;
+      await locked.reached;
       const leaving = settle(leaveFamily(b.db, ann.id, ann.member.id, FAMILY));
       await blockedOrDone(b.pid, leaving);
-      lockedInvite.release();
+      locked.release();
 
       expect(await joining).toEqual({
         value: { status: "member", family: { id: familyId, name: FAMILY } },
@@ -269,12 +271,12 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const ben = await user("Ben");
       const [a, b] = [await session(), await session()];
 
-      const lockedInvites = pauseAfter(a.client, /from "invites"[\s\S]* for update/i);
+      const deleted = pauseAfter(a.client, FAMILY_DELETED);
       const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, FAMILY));
-      await lockedInvites.reached;
+      await deleted.reached;
       const joining = settle(joinByInvite(b.db, ben, token));
       await blockedOrDone(b.pid, joining);
-      lockedInvites.release();
+      deleted.release();
 
       expect(await leaving).toEqual({ value: { status: "family_deleted" } });
       expect(await joining).toEqual({ value: { status: "invalid" } });
@@ -287,15 +289,17 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     it("an edit in flight lands first, then goes with the list", async () => {
       const { people } = await family("Ann", "Ben");
       const [ann, ben] = people;
-      const socks = await wish(ben.member);
+      const socks = await wish(ben);
       const [a, b] = [await session(), await session()];
 
-      await a.client.query("begin");
-      await a.client.query("update items set title = 'Edited' where id = $1", [socks]);
+      const written = pauseAfter(a.client, WRITTEN.edit);
+      const editing = settle(write(a.db, ben, "edit", ben.member.id, socks));
+      await written.reached;
       const removing = settle(removeMember(b.db, ann.member, ben.member.id));
       await blockedOrDone(b.pid, removing);
-      await a.client.query("commit");
+      written.release();
 
+      expect(await editing).toEqual({ value: true });
       expect(await removing).toEqual({ value: { status: "removed" } });
       expect(await exists(members, ben.member.id)).toBe(false);
       expect(await exists(items, socks)).toBe(false);
@@ -304,28 +308,24 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     it("an edit or add that arrives mid-remove waits, then changes nothing", async () => {
       const { people } = await family("Ann", "Ben");
       const [ann, ben] = people;
-      const socks = await wish(ben.member);
-      const list = (await listOfMember(db, ben.member.id))!;
+      const socks = await wish(ben);
+      const [list] = await db.select().from(lists).where(eq(lists.memberId, ben.member.id));
       const [a, b, c] = [await session(), await session(), await session()];
 
       const deleted = pauseAfter(a.client, /^delete from "members"/);
       const removing = settle(removeMember(a.db, ann.member, ben.member.id));
       await deleted.reached;
-      const editing = settle(updateItem(b.db, list, socks, EDIT));
-      const adding = settle(addItem(c.db, list, EDIT));
+      const editing = settle(write(b.db, ben, "edit", ben.member.id, socks));
+      const adding = settle(write(c.db, ben, "add", ben.member.id, socks));
       await blockedOrDone(b.pid, editing);
       await blockedOrDone(c.pid, adding);
       deleted.release();
 
       expect(await removing).toEqual({ value: { status: "removed" } });
-      expect(await editing).toEqual({ value: false });
-      // The list is gone, so the insert's foreign key fails; saveItem answers that with a 404.
-      const added = await addItem(db, list, EDIT).then(
-        () => null,
-        (error: unknown) => error,
-      );
-      expect(isForeignKeyViolation(added)).toBe(true);
-      expect(await adding).toMatchObject({ error: expect.stringMatching(/^23503 /) });
+      // Both wait on the family lock, then find Ben gone before writing anything: saveItem and
+      // removeItem answer null with a 404.
+      expect(await editing).toEqual({ value: null });
+      expect(await adding).toEqual({ value: null });
       expect(await db.select().from(lists).where(eq(lists.id, list.id))).toEqual([]);
       expect(await db.select().from(items).where(eq(items.listId, list.id))).toEqual([]);
     });
@@ -337,7 +337,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const [ann, ben] = people;
       const [a, b] = [await session(), await session()];
 
-      const lockedFamily = pauseAfter(a.client, /from "families"[\s\S]* for no key update/i);
+      const lockedFamily = pauseAfter(a.client, FAMILY_LOCKED);
       const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, null));
       await lockedFamily.reached;
       const removing = settle(removeMember(b.db, ann.member, ben.member.id));
@@ -355,7 +355,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const [ann, ben, cleo] = people;
       const [a, b] = [await session(), await session()];
 
-      const lockedFamily = pauseAfter(a.client, /from "families"[\s\S]* for no key update/i);
+      const lockedFamily = pauseAfter(a.client, FAMILY_LOCKED);
       const removing = settle(removeMember(a.db, ann.member, ben.member.id));
       await lockedFamily.reached;
       const leaving = settle(leaveFamily(b.db, ann.id, ann.member.id, null));
@@ -386,12 +386,17 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
   });
 
   describe("the last two adults leaving at once", () => {
-    async function bothLeave(dropInvites: boolean) {
+    /** A family with no invite rows, say once the people who made the links have left. */
+    function dropInvites(familyId: FamilyId) {
+      return withFamilyWrite(db, familyId, "membership", (tx) =>
+        tx.delete(invites).where(eq(invites.familyId, familyId)),
+      );
+    }
+
+    async function bothLeave(noInvites: boolean) {
       const { familyId, people } = await family("Ann", "Ben");
       const [ann, ben] = people;
-      // With no invite rows (say the people who made the links have left), only the family-row
-      // lock keeps the two leaves apart.
-      if (dropInvites) await db.delete(invites).where(eq(invites.familyId, familyId));
+      if (noInvites) await dropInvites(familyId);
       const [a, b] = [await session(), await session()];
 
       // Ann has counted the adults (two) and is about to act on it.
@@ -417,7 +422,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     it("all at once, repeatedly: one leaves, one deletes, nothing is left behind", async () => {
       for (let round = 0; round < 10; round++) {
         const { familyId, people } = await family("Ann", "Ben");
-        if (round % 2) await db.delete(invites).where(eq(invites.familyId, familyId));
+        if (round % 2) await dropInvites(familyId);
         const results = await Promise.all(
           people.map((p) => settle(leaveFamily(db, p.id, p.member.id, FAMILY))),
         );
@@ -431,18 +436,17 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
   it("a removed adult with a claim in flight on someone else's wish: the claim goes with them", async () => {
     const { people } = await family("Ann", "Ben", "Cleo");
     const [ann, ben, cleo] = people;
-    const mug = await wish(cleo.member);
+    const mug = await wish(cleo);
     const [a, b] = [await session(), await session()];
 
-    await a.client.query("begin");
-    await a.client.query(
-      "insert into claims (item_id, owner_member_id, family_id, claimer_member_id) values ($1, $2, $3, $4)",
-      [mug, cleo.member.id, cleo.member.familyId, ben.member.id],
-    );
+    const inserted = pauseAfter(a.client, /^insert into "claims"/);
+    const claiming = settle(claimItem(a.db, ben.member, mug));
+    await inserted.reached;
     const removing = settle(removeMember(b.db, ann.member, ben.member.id));
     await blockedOrDone(b.pid, removing);
-    await a.client.query("commit");
+    inserted.release();
 
+    expect(await claiming).toEqual({ value: { ok: true } });
     expect(await removing).toEqual({ value: { status: "removed" } });
     expect(await exists(items, mug)).toBe(true);
     expect(await claimRows(db, { itemId: mug })).toEqual([]);
@@ -450,13 +454,16 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
 
   /** Maya, a kid Ann manages (Ben too, with `coManager`), and her list. */
   async function kid(ann: Person, coManager?: Person) {
-    const maya = await addKid(db, ann.member, "Maya");
+    const maya = (await addKid(db, ann.member, "Maya"))!;
     if (coManager) {
-      await db.insert(kidManagers).values({
-        familyId: ann.member.familyId,
-        kidMemberId: maya.id,
-        managerMemberId: coManager.member.id,
-      });
+      // M2 has no co-manager screen; a link change is a membership change (src/family/lock.ts).
+      await withFamilyWrite(db, ann.member.familyId, "membership", (tx) =>
+        tx.insert(kidManagers).values({
+          familyId: ann.member.familyId,
+          kidMemberId: maya.id,
+          managerMemberId: coManager.member.id,
+        }),
+      );
     }
     return maya.id;
   }
@@ -470,21 +477,19 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
   }
 
   describe("the last adult deleting the family vs their claim on their kid's wish", () => {
-    it("deletion first: the claim waits on the adult, then finds the wish gone", async () => {
+    it("deletion first: the claim waits on the family, then finds it gone", async () => {
       const { familyId, people } = await family("Ann");
       const [ann] = people;
       const maya = await kid(ann);
-      const kite = await wish({ id: maya });
-      const [a, b, c] = [await session(), await session(), await session()];
+      const kite = await wish(ann, maya);
+      const [a, b] = [await session(), await session()];
 
-      // C holds Maya's list, so the family's cascade stops there, holding every member row.
-      await c.client.query("begin");
-      await c.client.query("select 1 from lists where member_id = $1 for key share", [maya]);
+      const deleted = pauseAfter(a.client, FAMILY_DELETED);
       const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, FAMILY));
-      await blockedOrDone(a.pid, leaving);
+      await deleted.reached;
       const claiming = settle(claimItem(b.db, ann.member, kite));
       await blockedOrDone(b.pid, claiming);
-      await c.client.query("commit");
+      deleted.release();
 
       expect(await leaving).toEqual({ value: { status: "family_deleted" } });
       expect(await claiming).toEqual({ value: { ok: false, reason: "not_found" } });
@@ -495,7 +500,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const { people } = await family("Ann");
       const [ann] = people;
       const maya = await kid(ann);
-      const kite = await wish({ id: maya });
+      const kite = await wish(ann, maya);
       const [a, b] = [await session(), await session()];
 
       const inserted = pauseAfter(a.client, /^insert into "claims"/);
@@ -515,8 +520,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
         const { familyId, people } = await family("Ann");
         const [ann] = people;
         const maya = await kid(ann);
-        const owner = { id: maya };
-        const wishes = [await wish(owner), await wish(owner), await wish(owner)];
+        const wishes = [await wish(ann, maya), await wish(ann, maya), await wish(ann, maya)];
         await claimItem(db, ann.member, wishes[0]);
         const results = await Promise.all([
           settle(claimItem(db, ann.member, wishes[1])),
@@ -555,12 +559,14 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const maya = await kid(ann, ben);
       const [a, b] = [await session(), await session()];
 
-      await a.client.query("begin");
-      await a.client.query("delete from members where id = $1", [maya]);
+      const deleted = pauseAfter(a.client, /^delete from "members"/);
+      const removingKid = settle(removeKid(a.db, ann.member, maya));
+      await deleted.reached;
       const removing = settle(removeMember(b.db, ann.member, ben.member.id));
       await blockedOrDone(b.pid, removing);
-      await a.client.query("commit");
+      deleted.release();
 
+      expect(await removingKid).toEqual({ value: true });
       expect(await removing).toEqual({ value: { status: "removed" } });
       expect(await exists(members, maya)).toBe(false);
       expect(await exists(members, ben.member.id)).toBe(false);
@@ -584,38 +590,47 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     });
 
     it("the other manager's link goes after the check: the remove wins, the link change fails", async () => {
-      const { people } = await family("Ann", "Ben");
+      const { familyId, people } = await family("Ann", "Ben");
       const [ann, ben] = people;
       const maya = await kid(ann, ben);
       const [a, c] = [await session(), await session()];
 
-      // M2 has no co-manager screen, so the link change is raw SQL.
+      // M2 has no co-manager screen, so the link change is SQL, locking the family as one must.
       const checked = pauseAfter(a.client, /having count\(\*\) = 1/);
       const removing = settle(removeMember(a.db, ann.member, ben.member.id));
       await checked.reached;
       const unlinking = settle(
-        c.client.query(
-          "delete from kid_managers where kid_member_id = $1 and manager_member_id = $2",
-          [maya, ann.member.id],
+        withFamilyWrite(c.db, familyId, "membership", (tx) =>
+          tx
+            .delete(kidManagers)
+            .where(
+              and(
+                eq(kidManagers.kidMemberId, maya),
+                eq(kidManagers.managerMemberId, ann.member.id),
+              ),
+            ),
         ),
       );
       await blockedOrDone(c.pid, unlinking);
       checked.release();
 
       expect(await removing).toEqual({ value: { status: "removed" } });
+      // Ann's link was Maya's last one by then: the kid_has_manager trigger refuses it at commit.
       expect(await unlinking).toMatchObject({ error: expect.stringMatching(/^23514 /) });
       expect(await managersOf(maya)).toEqual([ann.member.id]);
     });
 
     it("the link goes first: the remove is blocked and names the kid", async () => {
-      const { people } = await family("Ann", "Ben");
+      const { familyId, people } = await family("Ann", "Ben");
       const [ann, ben] = people;
       const maya = await kid(ann, ben);
-      await db
-        .delete(kidManagers)
-        .where(
-          and(eq(kidManagers.kidMemberId, maya), eq(kidManagers.managerMemberId, ann.member.id)),
-        );
+      await withFamilyWrite(db, familyId, "membership", (tx) =>
+        tx
+          .delete(kidManagers)
+          .where(
+            and(eq(kidManagers.kidMemberId, maya), eq(kidManagers.managerMemberId, ann.member.id)),
+          ),
+      );
 
       expect(await removeMember(db, ann.member, ben.member.id)).toEqual({
         status: "blocked",
@@ -632,7 +647,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const before = await activeInviteToken(db, familyId);
       const [a, b] = [await session(), await session()];
 
-      const lockedFamily = pauseAfter(a.client, /from "families"[\s\S]* for no key update/i);
+      const lockedFamily = pauseAfter(a.client, FAMILY_LOCKED);
       const leaving = settle(leaveFamily(a.db, ben.id, ben.member.id, null));
       await lockedFamily.reached;
       const resetting = settle(rotateInvite(b.db, familyId, ben.member.id));
@@ -649,7 +664,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const [ann] = people;
       const [a, b] = [await session(), await session()];
 
-      const lockedFamily = pauseAfter(a.client, /from "families"[\s\S]* for no key update/i);
+      const lockedFamily = pauseAfter(a.client, FAMILY_LOCKED);
       const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, FAMILY));
       await lockedFamily.reached;
       const resetting = settle(rotateInvite(b.db, familyId, ann.member.id));
@@ -679,55 +694,16 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
   });
 
   // saveItem and removeItem (#7, #50): the right to change a list's wishes is checked and used in
-  // one transaction (withEditableList), so a removal that commits first leaves the wish untouched
-  // and 404s the write, and a write already holding that right finishes before the removal.
+  // one transaction that holds the family row (withEditableList), so a removal that commits first
+  // leaves the wish untouched and 404s the write, and a write already holding the family finishes
+  // before the removal.
   describe("wish writes vs removing the adult who makes them", () => {
-    const RENAMED = itemInput.parse({
-      title: "Rain boots",
-      url: "https://shop.example.test/boots",
-      price: "",
-      note: "",
-      image: "",
-      priority: true,
-    });
-
-    type Write = "edit" | "delete" | "add";
-
-    /** The write `who` makes on `ownerId`'s list: on `itemId` for an edit or delete. */
-    function write(sessionDb: Db, who: Person, kind: Write, ownerId: MemberId, itemId: ItemId) {
-      const actor = who.member;
-      if (kind === "add") {
-        return withEditableList(sessionDb, actor, { memberId: ownerId }, (tx, list) =>
-          addItem(tx, list, RENAMED).then(() => true),
-        );
-      }
-      return withEditableList(sessionDb, actor, { itemId }, (tx, list) =>
-        kind === "edit" ? updateItem(tx, list, itemId, RENAMED) : deleteItem(tx, list, itemId),
-      );
-    }
-
-    const WRITTEN = {
-      edit: /^update "items"/,
-      delete: /^delete from "items"/,
-      add: /^insert into "items"/,
-    };
-    // removeMember's lock on the departing adult's row (lock order step 4), held to its commit.
-    const MEMBER_LOCKED = /from "members" where [\s\S]* for update$/;
-
-    async function titlesOn(ownerId: MemberId) {
-      const rows = await db
-        .select({ title: items.title })
-        .from(items)
-        .where(eq(items.ownerMemberId, ownerId));
-      return rows.map((r) => r.title).sort();
-    }
-
     /** Ann (the creator) and Ben, and one wish: Ben's own, or with `coManaged` Maya's (both manage her). */
     async function setup(coManaged: boolean) {
       const { people } = await family("Ann", "Ben");
       const [ann, ben] = people;
       const ownerId = coManaged ? await kid(ann, ben) : ben.member.id;
-      const itemId = await wish({ id: ownerId });
+      const itemId = await wish(ben, ownerId);
       return { ann, ben, ownerId, itemId };
     }
 
@@ -756,7 +732,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
         const { ann, ben, ownerId, itemId } = await setup(true);
         const [a, b] = [await session(), await session()];
 
-        const locked = pauseAfter(a.client, MEMBER_LOCKED);
+        const locked = pauseAfter(a.client, FAMILY_LOCKED);
         const removing = settle(removeMember(a.db, ann.member, ben.member.id));
         await locked.reached;
         const writing = settle(write(b.db, ben, kind, ownerId, itemId));
@@ -792,7 +768,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const { ann, ben, ownerId, itemId } = await setup(false);
       const [a, b] = [await session(), await session()];
 
-      const locked = pauseAfter(a.client, MEMBER_LOCKED);
+      const locked = pauseAfter(a.client, FAMILY_LOCKED);
       const removing = settle(removeMember(a.db, ann.member, ben.member.id));
       await locked.reached;
       const writing = settle(write(b.db, ben, "edit", ownerId, itemId));
@@ -809,7 +785,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const { people } = await family("Ann");
       const [ann] = people;
       const maya = await kid(ann);
-      const itemId = await wish({ id: maya });
+      const itemId = await wish(ann, maya);
       const [a, b] = [await session(), await session()];
 
       const written = pauseAfter(a.client, WRITTEN.edit);
@@ -828,10 +804,10 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       const { familyId, people } = await family("Ann");
       const [ann] = people;
       const maya = await kid(ann);
-      const itemId = await wish({ id: maya });
+      const itemId = await wish(ann, maya);
       const [a, b] = [await session(), await session()];
 
-      const deleted = pauseAfter(a.client, /^delete from "families"/);
+      const deleted = pauseAfter(a.client, FAMILY_DELETED);
       const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, FAMILY));
       await deleted.reached;
       const writing = settle(write(b.db, ann, "add", maya, itemId));
@@ -843,11 +819,40 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       expect(await exists(families, familyId)).toBe(false);
     });
 
+    // Codex's 6616e66 deadlock: the add held the adult (FOR KEY SHARE) and needed the kid; the
+    // family's cascade, scanning members in physical order after the adult's row was rewritten by
+    // a rename, held the kid and needed the adult. The add now holds the family row, which the
+    // deletion takes first, so the two never hold rows the other needs.
+    it("the last adult deleting the family vs an add paused after its first lock, adult renamed", async () => {
+      const { familyId, people } = await family("Ann");
+      const [ann] = people;
+      const maya = await kid(ann);
+      await withFamilyWrite(db, familyId, "write", (tx) =>
+        tx.update(members).set({ displayName: "Ann W." }).where(eq(members.id, ann.member.id)),
+      );
+      const [a, b] = [await session(), await session()];
+      // Codex's repro ran on a near-empty table: the cascade scanned members in physical order.
+      for (const s of [a, b]) {
+        await s.client.query("set enable_indexscan = off; set enable_bitmapscan = off");
+      }
+
+      const locked = pauseAfter(a.client, / for (key )?share$/);
+      const writing = settle(write(a.db, ann, "add", maya, maya as unknown as ItemId));
+      await locked.reached;
+      const leaving = settle(leaveFamily(b.db, ann.id, ann.member.id, FAMILY));
+      await blockedOrDone(b.pid, leaving);
+      locked.release();
+
+      expect(await writing).toEqual({ value: true });
+      expect(await leaving).toEqual({ value: { status: "family_deleted" } });
+      expect(await exists(families, familyId)).toBe(false);
+    });
+
     it("an adult who doesn't manage the kid can't write on her list", async () => {
       const { people } = await family("Ann", "Ben");
       const [ann, ben] = people;
       const maya = await kid(ann);
-      const itemId = await wish({ id: maya });
+      const itemId = await wish(ann, maya);
       for (const kind of ["edit", "delete", "add"] as const) {
         expect(await write(db, ben, kind, maya, itemId)).toBeNull();
       }

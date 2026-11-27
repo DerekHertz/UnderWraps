@@ -1,10 +1,9 @@
 import "server-only";
-import { eq, and } from "drizzle-orm";
 import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { FamilyId, ItemId, ListId, MemberId } from "@/db/ids";
-import { members, type MemberKind } from "@/db/schema";
-import { lockActingAdult } from "@/family/store";
+import type { MemberKind } from "@/db/schema";
+import { asFamilyAdult } from "@/family/lock";
 import { managesKid } from "@/kids/store";
 import { listOfItem, listOfMember } from "./store";
 
@@ -38,15 +37,13 @@ export type ListTarget = { memberId: MemberId } | { itemId: ItemId };
 /**
  * Runs `write` on the list `target` names in one transaction that holds `actor`'s right to edit
  * that list until it commits, and returns its result. Null, with nothing written, when they may
- * not edit it, or no longer may by the time the locks are held: a leave or remove of the actor, or
- * the kid's deletion, committed first. Every wish add, edit and delete goes through here.
+ * not edit it, or no longer may once the family is locked: a leave or remove of the actor, the
+ * kid's removal or the family's deletion committed first. Every wish add, edit and delete goes
+ * through here.
  *
- * Lock order (src/family/store.ts): the actor's member row FOR KEY SHARE (step 4), then, on a
- * kid's list, the kid's row FOR SHARE (step 5), then canEditList, then the write (step 6). Leaving
- * and removing lock the departing adult FOR UPDATE and their kids FOR NO KEY UPDATE, deleting a kid
- * locks the kid, and so does any change to a kid's managers, so each of those either waits for the
- * write to commit or makes it see the right gone. FOR SHARE (not KEY SHARE) on the kid is what
- * keeps the manager link that canEditList reads from changing under the write.
+ * An ordinary write (src/family/lock.ts): the family row FOR SHARE, then canEditList, then the
+ * write. Every change to who is in the family or who manages a kid waits for it, or happened
+ * before it and is what canEditList sees.
  */
 export function withEditableList<T>(
   db: Db,
@@ -54,25 +51,12 @@ export function withEditableList<T>(
   target: ListTarget,
   write: (tx: Db, list: EditableList) => Promise<T>,
 ): Promise<T | null> {
-  return db.transaction(async (tx) => {
-    if (!(await lockActingAdult(tx, actor))) return null;
+  return asFamilyAdult(db, actor, "write", async (tx) => {
     const list =
       "itemId" in target
         ? await listOfItem(tx, target.itemId)
         : await listOfMember(tx, target.memberId);
-    if (!list) return null;
-    if (list.ownerKind === "kid" && !(await lockKid(tx, list.memberId))) return null;
-    if (!(await canEditList(tx, actor, list))) return null;
+    if (!list || !(await canEditList(tx, actor, list))) return null;
     return write(tx, list);
   });
-}
-
-/** Step 5 for a wish write: the kid's row FOR SHARE, or false once the kid is gone. */
-async function lockKid(tx: Db, kidId: MemberId): Promise<boolean> {
-  const [kid] = await tx
-    .select({ id: members.id })
-    .from(members)
-    .where(and(eq(members.id, kidId), eq(members.kind, "kid")))
-    .for("share");
-  return kid !== undefined;
 }

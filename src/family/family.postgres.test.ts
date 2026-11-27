@@ -185,8 +185,10 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
     const ben = await person("Ben");
     const [a, b] = [await session(), await session()];
 
-    // Session A has revoked the link but not committed yet.
+    // Session A is a reset that has revoked the link but not committed yet. Like every change to
+    // a family's invites, it holds the family row's membership lock (src/family/lock.ts).
     await a.client.query("begin");
+    await a.client.query("select id from families where id = $1 for no key update", [family.id]);
     await a.client.query("update invites set revoked_at = now() where token = $1", [oldToken]);
 
     let settled = false;
@@ -207,8 +209,8 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
     const ben = await person("Ben");
     const [a, b] = [await session(), await session()];
 
-    // Session A is Ben's join, paused right after it share-locks the invite.
-    const lockedInvite = pauseAfter(a.client, /for share/i);
+    // Session A is Ben's join, paused right after it locks the family the invite opens.
+    const lockedInvite = pauseAfter(a.client, /from "families"[\s\S]* for no key update/i);
     const settle = <T>(p: Promise<T>) =>
       p.then(
         (value) => ({ value }),
@@ -217,13 +219,12 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
     const aJoin = settle(joinByInvite(a.db, ben, oldToken));
     await lockedInvite.reached;
 
-    // Session B resets the link and queues behind the join's invite lock.
+    // Session B resets the link and queues behind the join's family lock.
     let resetSettled = false;
     const bReset = settle(rotateInvite(b.db, family.id, owner.id));
     void bReset.finally(() => (resetSettled = true));
     await waitFor(async () => resetSettled || (await waitsOnLock(b.pid)));
 
-    // The join now inserts Ben's member row and list, which checks the family row's key.
     lockedInvite.release();
     const [joined, reset] = await Promise.all([aJoin, bReset]);
 

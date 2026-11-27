@@ -20,9 +20,9 @@ import { addItem, deleteItem, updateItem } from "./store";
 // Wish server actions. Each is a public POST endpoint: the actor comes from the session, the list
 // comes from the database (the item's own list; for an add, the actor's own or that of the kid the
 // form names), and canEditList decides. A client-sent item or kid id only names the target; it
-// never grants access. The write runs inside withEditableList, which checks again under the locks
-// it holds to commit, so a leave or removal that lands between the check and the write wins with
-// a 404 instead of the write going through anyway (#50).
+// never grants access. The write runs inside withEditableList, which checks again under the family
+// lock it holds to commit, so a leave or removal that lands between the check and the write wins
+// with a 404 instead of the write going through anyway (#50).
 
 export type ItemFormState =
   | { status: "idle" }

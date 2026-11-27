@@ -3,6 +3,7 @@ import type { Db } from "@/db";
 import type { AdultMember } from "@/auth/current";
 import type { FamilyId, ItemId, MemberId } from "@/db/ids";
 import { families, members, users } from "@/db/schema";
+import { lockFamily } from "@/family/lock";
 import { activeInviteToken, createFamilyWithOwner, joinByInvite } from "@/family/store";
 import { claimItem } from "@/claims/store";
 import { addItem, listOfMember } from "@/items/store";
@@ -140,6 +141,9 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
     DEMO_FAMILY_NAME,
     DEMO_FAMILY_ID,
   );
+  // The rest writes inside the family, some of it (the wishes) directly: hold its row as every
+  // membership change does (src/family/lock.ts).
+  await lockFamily(db, family.id, "membership");
   const token = await activeInviteToken(db, family.id);
   if (!token) throw new Error("The new demo family has no invite link.");
   for (const adult of DEMO_ADULTS.slice(1)) {
@@ -165,6 +169,7 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
   }
   for (const kid of DEMO_KIDS) {
     const added = await addKid(db, actor(kid.manager), kidNameInput.parse(kid.name));
+    if (!added) throw new Error(`${kid.manager} could not add ${kid.name}.`);
     memberIds.set(kid.name, added.id);
   }
 
