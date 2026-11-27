@@ -5,7 +5,9 @@ import { managedBy, wishCount } from "@/lists/labels";
 import type { MemberCard } from "@/lists/listView";
 import { MY_LIST_PATH, memberPath } from "@/lists/paths";
 import { getHome } from "@/lists/queries";
+import { SHOPPING_PATH } from "@/claims/paths";
 import { buttonClasses } from "@/ui/Button";
+import { cx } from "@/ui/cx";
 import { Icon } from "@/ui/icons";
 import { MiniBundle } from "@/ui/MiniBundle";
 
@@ -24,6 +26,15 @@ export async function FamilyHome({ familyId }: { familyId: FamilyId }) {
       <section className="grid gap-2 laptop:col-span-2">
         <h1>The {family.name} family</h1>
         <p className="text-lead text-ink-2">{lede}</p>
+        {/* The phone header has no room for a sixth item (#52), so the shopping list lives here,
+            where everyone lands, and on the account page. */}
+        <Link
+          href={SHOPPING_PATH}
+          className={cx(buttonClasses("secondary", "sm"), "mt-1 justify-self-start")}
+        >
+          <Icon name="bag" />
+          <span>My shopping list</span>
+        </Link>
       </section>
       <section aria-labelledby="members-heading" className="grid content-start gap-2">
         <div className="flex flex-wrap items-center justify-between gap-x-3">

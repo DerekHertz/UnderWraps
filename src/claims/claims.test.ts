@@ -5,12 +5,13 @@ import type { AdultMember } from "@/auth/current";
 import { getDb } from "@/db";
 import type { ItemId } from "@/db/ids";
 import type { PgliteDb } from "@/db/pglite";
-import { claims, members, sessions } from "@/db/schema";
+import { claimContributors, claims, members, sessions } from "@/db/schema";
 import {
   addAdult,
   addItem,
   addKid,
   claim,
+  contribute,
   createFamily,
   type TestMember,
 } from "@/db/test-fixtures";
@@ -69,6 +70,22 @@ async function whitfields() {
 
 async function claimsOn(itemId: ItemId) {
   return db.select().from(claims).where(eq(claims.itemId, itemId));
+}
+
+async function claimOn(itemId: ItemId) {
+  const [row] = await claimsOn(itemId);
+  return row;
+}
+
+/** Who chipped in on `itemId`'s claim, earliest first. */
+async function contributorsOn(itemId: ItemId) {
+  const rows = await db
+    .select({ memberId: claimContributors.memberId })
+    .from(claimContributors)
+    .innerJoin(claims, eq(claims.id, claimContributors.claimId))
+    .where(eq(claims.itemId, itemId))
+    .orderBy(claimContributors.createdAt);
+  return rows.map((r) => r.memberId);
 }
 
 /** Every request from here on is signed in as the adult `who`. */
@@ -189,6 +206,69 @@ describe("claim server actions", () => {
     expect(await actions.unclaimItem(item)).toEqual({ ok: true });
     expect(await claimsOn(item)).toEqual([]);
     expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("bought, chip-in and leave as the signed-in member, refreshing the page", async () => {
+    const { ann, ben, cal } = await whitfields();
+    const item = await addItem(db, ann);
+    await claimItem(db, adult(ben), item);
+    await signInAs(ben);
+
+    expect(await actions.setBought(item, true)).toEqual({ ok: true });
+    expect(await actions.setChipIn(item, true)).toEqual({ ok: true });
+    await signInAs(cal);
+    expect(await actions.chipIn(item)).toEqual({ ok: true });
+    expect(await contributorsOn(item)).toEqual([cal.id]);
+    expect(await actions.leaveChipIn(item)).toEqual({ ok: true });
+    expect(await contributorsOn(item)).toEqual([]);
+    expect(refresh).toHaveBeenCalledTimes(4);
+    expect(await claimOn(item)).toEqual(
+      expect.objectContaining({ boughtAt: expect.any(Date), chipInOpen: true }),
+    );
+  });
+
+  it("malformed switches are refused and change nothing", async () => {
+    const { ann, ben } = await whitfields();
+    const item = await addItem(db, ann);
+    await claimItem(db, adult(ben), item);
+    await signInAs(ben);
+
+    expect(await actions.setBought(item, "yes")).toEqual({ ok: false, reason: "not_found" });
+    expect(await actions.setChipIn(item, 1)).toEqual({ ok: false, reason: "not_found" });
+    expect(await actions.unclaimItem(item, "true")).toEqual({ ok: false, reason: "not_found" });
+    expect(await claimOn(item)).toEqual(
+      expect.objectContaining({ boughtAt: null, chipInOpen: false }),
+    );
+  });
+
+  it("the owner's responses carry nothing about a bought group gift on their wish", async () => {
+    const { ann, ben, cal } = await whitfields();
+    const item = await addItem(db, ann);
+    const [row] = await claim(db, item, ann, ben.id);
+    await db
+      .update(claims)
+      .set({ boughtAt: new Date(), chipInOpen: true })
+      .where(eq(claims.id, row.id));
+    await contribute(db, row, cal.id);
+    await signInAs(ann);
+
+    const responses = [
+      await actions.unclaimItem(item),
+      await actions.unclaimItem(item, true),
+      await actions.setBought(item, false),
+      await actions.setChipIn(item, false),
+      await actions.chipIn(item),
+      await actions.leaveChipIn(item),
+    ];
+
+    expect(responses).toEqual(Array(6).fill({ ok: false, reason: "own_item" }));
+    const json = JSON.stringify(responses);
+    for (const leak of ["Ben", "Cal", ben.id, cal.id, row.id]) expect(json).not.toContain(leak);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(await claimOn(item)).toEqual(
+      expect.objectContaining({ boughtAt: expect.any(Date), chipInOpen: true }),
+    );
+    expect(await contributorsOn(item)).toEqual([cal.id]);
   });
 
   it("the owner's response carries no claim info for their own wish", async () => {

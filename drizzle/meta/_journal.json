@@ -36,6 +36,20 @@
       "when": 1795669550140,
       "tag": "0004_items_priority",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795812957274,
+      "tag": "0005_claims_bought_chip_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795812961172,
+      "tag": "0006_claim_contributors",
+      "breakpoints": true
     }
   ]
 }

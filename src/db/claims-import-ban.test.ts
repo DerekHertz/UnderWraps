@@ -19,11 +19,13 @@ async function restrictedImportErrors(code: string, filePath = probe) {
   return result.messages.filter((m) => m.ruleId === "no-restricted-imports").length;
 }
 
-describe("ESLint ban on importing the claims table outside src/db", () => {
+describe("ESLint ban on importing the claims tables outside src/db", () => {
   it.each([
     `import { claims } from "@/db/schema";`,
     `import { claims } from "@/db/schema.js";`,
     `import { claims as c } from "../db/schema";`,
+    `import { claimContributors } from "@/db/schema";`,
+    `export { claimContributors as c } from "../db/schema.js";`,
     `import * as schema from "@/db/schema";`,
     `import * as schema from "@/db/schema.js";`,
     `export { claims } from "@/db/schema.js";`,

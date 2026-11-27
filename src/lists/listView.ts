@@ -34,8 +34,23 @@ export type ListItem = {
   priority: boolean;
 };
 
-/** Someone is getting this wish: whether it's the viewer, and who. Never the claimer's id. */
-export type ItemClaim = { byMe: boolean; claimerName: string };
+/**
+ * A group gift (#52): whether others may still chip in, how many people are in (the organizer
+ * included) and whether the viewer is one of them. `names` (organizer first) only for the people in
+ * it, who settle up between themselves; null for everyone else.
+ */
+export type ItemGroup = { open: boolean; count: number; imIn: boolean; names: string[] | null };
+
+/**
+ * Someone is getting this wish: whether it's the viewer (the organizer), who, whether it's bought
+ * yet, and the group gift, if it is one. Never the claimer's or a contributor's id.
+ */
+export type ItemClaim = {
+  byMe: boolean;
+  claimerName: string;
+  bought: boolean;
+  group: ItemGroup | null;
+};
 
 /** A wish with its claim (null: nobody has it yet), for anyone in the family but its owner. */
 export type ViewerListItem = ListItem & { claim: ItemClaim | null };
