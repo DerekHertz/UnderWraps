@@ -7,6 +7,7 @@ const BASE: ItemFormValues = {
   price: "",
   note: "",
   image: "",
+  priority: false,
 };
 
 function parse(fields: Partial<ItemFormValues>) {

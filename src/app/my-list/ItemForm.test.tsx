@@ -133,6 +133,7 @@ describe("link autofill", () => {
       priceCents: null,
       note: null,
       imageUrl: null,
+      priority: false,
     });
     await userEvent.setup().click(form.link);
     await userEvent.setup().tab();

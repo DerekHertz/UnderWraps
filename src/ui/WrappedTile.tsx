@@ -11,7 +11,7 @@ import { ProductImage } from "./ProductImage";
 import { closeGift, finishUntie, openGift, useOpenStage } from "./openGift";
 import { Sprig } from "./season/decor";
 import { Sheet } from "./Sheet";
-import { ClaimTag } from "./Tag";
+import { ClaimTag, PriorityTag } from "./Tag";
 
 /** What the tile shows about a wish. No claim data lives here: that comes with the viewer. */
 export type GiftDisplay = {
@@ -24,6 +24,8 @@ export type GiftDisplay = {
   url?: string;
   /** The product's picture, hot-linked. Shown on the tag and in the detail when it loads. */
   imageUrl?: string;
+  /** The owner flagged it as a top wish. */
+  priority?: boolean;
 };
 
 export type WrappedTileProps = {
@@ -106,6 +108,7 @@ export function WrappedTile(props: WrappedTileProps) {
         data-state={phase}
         data-viewer={viewer.role}
         data-claim={viewer.role === "member" ? viewer.claim.status : undefined}
+        data-priority={item.priority ? "" : undefined}
         onClick={open}
       >
         <span className="cloth" aria-hidden="true">
@@ -140,8 +143,14 @@ export function WrappedTile(props: WrappedTileProps) {
         {/* The tag carries all the copy, and its text is the button's accessible name. The {" "}
             separators keep words apart for screen readers; flex layout ignores them. */}
         <span className="tag">
-          {claim && <ClaimTag claim={claim} />}
-          {claim && " "}
+          {(item.priority || claim) && (
+            <span className="t-chips">
+              {item.priority && <PriorityTag />}
+              {item.priority && claim && " "}
+              {claim && <ClaimTag claim={claim} />}
+            </span>
+          )}
+          {(item.priority || claim) && " "}
           <ProductImage src={item.imageUrl} className="t-photo" />
           <span className="t-title">{item.title}</span>
           {price && " "}
@@ -199,6 +208,7 @@ function GiftDetail({
           src={item.imageUrl}
           className="mb-3.5 aspect-[16/10] w-full rounded-md border-[1.5px] border-line"
         />
+        {item.priority && <PriorityTag size="lg" className="mb-2" />}
         {item.store && <p className="text-aside text-ink-2">{item.store}</p>}
         <h2 id={titleId} className="mt-1 mb-2 font-display text-detail-title">
           {item.title}

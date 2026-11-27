@@ -21,6 +21,7 @@ const itemInput = z.object({
   priceCents: z.number().int().nullable().default(null),
   note: z.string().nullable().default(null),
   imageUrl: z.string().nullable().default(null),
+  priority: z.boolean().default(false),
 });
 
 export const seedInput = z.object({
