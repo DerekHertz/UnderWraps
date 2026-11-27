@@ -398,6 +398,20 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
   await closeGift(cal);
   await ben.reload();
   await expect(groupRow).toContainText("Group gift you organize · nobody else in yet");
+
+  // From a claimed gift's detail straight to the shopping list: the list must be usable, not left
+  // inert behind the detail's modal, which stays in the hidden page after the navigation.
+  await openList(ben, "Ann Whitfield");
+  const fromDetail = await openGift(ben, puzzle);
+  await fromDetail.getByRole("link", { name: "My shopping list" }).click();
+  await expect(ben.getByRole("heading", { level: 1, name: "My shopping list" })).toBeVisible();
+  const puzzleRow = forAnn.getByRole("listitem").filter({ hasText: puzzle });
+  await puzzleRow.getByRole("button", { name: "Bought" }).click({ timeout: 10_000 });
+  await expect(puzzleRow.getByRole("button", { name: "Bought" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(totals).toContainText("1 bought gift has no price");
   await ben.context().close();
   await cal.context().close();
 });
