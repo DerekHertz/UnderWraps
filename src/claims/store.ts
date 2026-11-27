@@ -3,7 +3,8 @@ import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { ItemId } from "@/db/ids";
 import { isForeignKeyViolation } from "@/db/errors";
-import { claims, items, members } from "@/db/schema";
+import { claims, items } from "@/db/schema";
+import { lockActingAdult } from "@/family/store";
 
 // Claiming and unclaiming on any database handle (the app's, or a test's). The actor comes from the
 // session; a client-sent item id only names the item. Results say what happened and nothing more:
@@ -35,28 +36,6 @@ async function claimable(db: Db, actor: AdultMember, itemId: ItemId): Promise<Ta
 }
 
 /**
- * Locks the acting adult's member row (FOR KEY SHARE) for the rest of the transaction, or false
- * when they are no longer a member. This is step 4 of the lock order in src/family/store.ts, and
- * every claim write takes it before touching an item or a claim: the insert below KEY SHAREs the
- * claimer too, and the last adult's family deletion holds that row while it cascades to the items.
- * A leave or remove of this adult then waits for the claim, or the claim waits and finds them gone.
- */
-async function lockClaimer(tx: Db, actor: AdultMember): Promise<boolean> {
-  const [me] = await tx
-    .select({ id: members.id })
-    .from(members)
-    .where(
-      and(
-        eq(members.id, actor.id),
-        eq(members.familyId, actor.familyId),
-        eq(members.kind, "adult"),
-      ),
-    )
-    .for("key share");
-  return me !== undefined;
-}
-
-/**
  * `actor` is getting `itemId`. Anyone in the item's family may claim it except its owner. That
  * includes the adult who manages a kid: the kid owns their list, and parents buying for their own
  * kids is the point (#9). The `claims_item_unique` constraint is the only thing that decides a race:
@@ -66,7 +45,10 @@ async function lockClaimer(tx: Db, actor: AdultMember): Promise<boolean> {
 export async function claimItem(db: Db, actor: AdultMember, itemId: ItemId): Promise<ClaimResult> {
   try {
     return await db.transaction(async (tx): Promise<ClaimResult> => {
-      if (!(await lockClaimer(tx, actor))) return { ok: false, reason: "not_found" };
+      // Step 4 of the lock order (src/family/store.ts), before any item or claim row: the insert
+      // below KEY SHAREs the claimer too, and the last adult's family deletion holds that row while
+      // it cascades to the items.
+      if (!(await lockActingAdult(tx, actor))) return { ok: false, reason: "not_found" };
       const target = await claimable(tx, actor, itemId);
       if (!target.ok) return target;
       const inserted = await tx
@@ -91,7 +73,7 @@ export async function claimItem(db: Db, actor: AdultMember, itemId: ItemId): Pro
 /** `actor` is no longer getting `itemId`. Only the member who claimed it can take it back. */
 export function unclaimItem(db: Db, actor: AdultMember, itemId: ItemId): Promise<UnclaimResult> {
   return db.transaction(async (tx): Promise<UnclaimResult> => {
-    if (!(await lockClaimer(tx, actor))) return { ok: false, reason: "not_found" };
+    if (!(await lockActingAdult(tx, actor))) return { ok: false, reason: "not_found" };
     const target = await claimable(tx, actor, itemId);
     if (!target.ok) return target;
     const deleted = await tx

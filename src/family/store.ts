@@ -101,7 +101,8 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 // Lock order (#5, #50). The one global order for every transaction that writes family data. A
 // writer may start at any step and skip steps, but never takes a lock from an earlier step after a
-// later one. Foreign-key checks count: inserting a row KEY SHAREs every row it references.
+// later one, except in the five cases listed after the steps. Foreign-key checks count: inserting
+// or updating a row's key KEY SHAREs every row it references.
 // 1. The row of the one user whose membership changes (lockUser): the creator, the joiner, the
 //    leaver, or the member being removed. Never more than one user row per transaction.
 // 2. The family row, FOR NO KEY UPDATE (lockFamily): reset, leave, remove. Departures queue here,
@@ -109,26 +110,44 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 // 3. The family's invite rows: reset updates them; leave locks them FOR UPDATE (lockInvites) so a
 //    join already holding its invite finishes first and a later one finds the invite gone.
 // 4. One adult's member row: FOR UPDATE for the adult leaving or being removed (lockMember), or
-//    FOR KEY SHARE for the adult a reset or a claim write acts as (src/claims/store.ts).
-// 5. Kid member rows, FOR NO KEY UPDATE, in id order (lockKidsManagedBy): every kid whose
+//    FOR KEY SHARE (lockActingAdult) for the adult a reset, a claim write (src/claims/store.ts) or
+//    a wish add, edit or delete (withEditableList, src/items/can-edit-list.ts) acts as.
+// 5. Kid member rows, in id order. FOR NO KEY UPDATE (lockKidsManagedBy) for every kid whose
 //    kid_managers link the transaction may delete, before it reads or deletes any link. The
 //    kid_has_manager trigger takes the same lock at commit, and deleting a kid (src/kids/store.ts)
 //    locks that kid's row first, so one transaction at a time changes a kid's managers, and a
 //    remove names the kid it would orphan instead of failing at commit with 23514. A co-manager
 //    screen (Later, #15) must lock the kid row the same way before it adds or deletes a link.
+//    FOR SHARE for the one kid whose list a wish write is on, so the manager link it checks can't
+//    change before it commits.
 // 6. Everything else: lists, items, claims, kid_managers links, and the rows a member's or a
 //    family's DELETE cascades to.
-// Claim writes start at step 4: they lock the acting adult before any item or claim row, and so
-// must #52's bought and group-gift writes. A claim insert KEY SHAREs its item and its claimer, and
-// a family's cascade deletes members before items; a claim that took the item first could wait on
-// the adult the cascade holds while the cascade waits on that item (40P01).
-// Join takes its invite FOR SHARE before any family lock (step 3 before 2), and its member and
-// list inserts then KEY SHARE the family row for the foreign-key check. That is deadlock-free only
-// because the family lock is FOR NO KEY UPDATE, which never conflicts with KEY SHARE. Never take
-// FOR UPDATE on a families row in a transaction that also touches its invites. Deleting the family
-// (the last adult leaving) is the one exception, and it runs only after step 3, when no join can
-// still be holding the family's key. It takes no member lock first: an add-kid in flight KEY
-// SHAREs the family row and then the adult's row, so the delete must queue at the family row.
+// Claim and wish writes start at step 4: they lock the acting adult before any list, item or claim
+// row, and so must #52's bought and group-gift writes. A claim insert KEY SHAREs its item and its
+// claimer, and a family's cascade deletes members before items; a claim that took the item first
+// could wait on the adult the cascade holds while the cascade waits on that item (40P01). A wish
+// write that checked its right and then wrote unlocked could land after the removal that ended it.
+// The exceptions, each deadlock-free for the reason given:
+// - Join takes its invite FOR SHARE before any family lock (step 3 before 2), and its member and
+//   list inserts then KEY SHARE the family row for the foreign-key check. That works only because
+//   the family lock is FOR NO KEY UPDATE, which never conflicts with KEY SHARE. Never take FOR
+//   UPDATE on a families row in a transaction that also touches its invites.
+// - Deleting the family (the last adult leaving) takes FOR UPDATE on it anyway, but only after step
+//   3, when no join can still be holding the family's key. It takes no member lock first (an
+//   add-kid in flight KEY SHAREs the family row and then the adult's row, so the delete must queue
+//   at the family row), and relies on the cascade's order instead: one DELETE on members takes
+//   every member row before any list, item or claim, so a claim or wish write holding an adult or
+//   kid row (steps 4-5) makes the cascade wait before it reaches a row that write still needs.
+// - Reset (rotateInvite) KEY SHAREs the resetting adult (step 4) before it updates the invites
+//   (step 3). It holds the family lock, so no leave or remove is between those steps, and a join
+//   holding an invite never waits on an existing member row.
+// - Handing creatorship on: leave sets created_by_member_id to the heir after locking the leaver
+//   and their kids (steps 4-5), and remove records a pre-#50 family's resolved creator; each
+//   update's foreign-key check KEY SHAREs a second adult. Locking that adult FOR UPDATE needs the
+//   family lock this transaction holds, so nothing holding the second adult waits on it.
+// - The test-only list seeder (src/lists/testSeed.ts, e2e only) inserts the adult's wishes, which
+//   KEY SHAREs their list (step 6), before its kid and kid_managers inserts KEY SHARE their member
+//   row (step 4). It never runs beside a leave or remove of the same adult.
 
 /**
  * Serializes membership changes for one user until the transaction ends. A row lock, not an
@@ -220,12 +239,7 @@ export function rotateInvite(
   return db.transaction(async (tx) => {
     if (!(await lockFamily(tx, familyId))) return null;
     // Leaving and removing queue on the family lock too, so this adult stays until the commit.
-    const [me] = await tx
-      .select({ id: members.id })
-      .from(members)
-      .where(adultIn(familyId, byMemberId))
-      .for("key share");
-    if (!me) return null;
+    if (!(await lockActingAdult(tx, { id: byMemberId, familyId }))) return null;
     await tx
       .update(invites)
       .set({ revokedAt: sql`now()` })
@@ -305,6 +319,24 @@ async function lockInvites(tx: Tx, familyId: FamilyId) {
     .from(invites)
     .where(eq(invites.familyId, familyId))
     .for("update");
+}
+
+/**
+ * Step 4 for an adult acting (a reset, a claim, a wish write): their member row FOR KEY SHARE until
+ * the transaction ends, or false when they are no longer an adult of the family. A leave or remove
+ * of them (lockMember, FOR UPDATE) then waits for the action to commit, or the action waits and
+ * finds them gone.
+ */
+export async function lockActingAdult(
+  tx: Db,
+  actor: { id: MemberId; familyId: FamilyId },
+): Promise<boolean> {
+  const [me] = await tx
+    .select({ id: members.id })
+    .from(members)
+    .where(adultIn(actor.familyId, actor.id))
+    .for("key share");
+  return me !== undefined;
 }
 
 async function lockMember(tx: Tx, memberId: MemberId) {

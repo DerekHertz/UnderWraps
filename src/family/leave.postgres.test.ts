@@ -17,7 +17,8 @@ import { families, invites, items, kidManagers, lists, members, users } from "@/
 import { claimRows } from "@/db/test-fixtures";
 import { createTestDatabase, pauseAfter, waitFor, type TestDatabase } from "@/db/test-postgres";
 import { itemInput } from "@/items/input";
-import { addItem, listOfMember, updateItem } from "@/items/store";
+import { withEditableList } from "@/items/can-edit-list";
+import { addItem, deleteItem, listOfMember, updateItem } from "@/items/store";
 import { addKid, removeKid } from "@/kids/store";
 import {
   activeInviteToken,
@@ -674,6 +675,183 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
       expect(await resetting).toMatchObject({ value: expect.any(String) });
       expect(await leaving).toEqual({ value: { status: "left" } });
       expect(await activeInviteToken(db, familyId)).toBeNull();
+    });
+  });
+
+  // saveItem and removeItem (#7, #50): the right to change a list's wishes is checked and used in
+  // one transaction (withEditableList), so a removal that commits first leaves the wish untouched
+  // and 404s the write, and a write already holding that right finishes before the removal.
+  describe("wish writes vs removing the adult who makes them", () => {
+    const RENAMED = itemInput.parse({
+      title: "Rain boots",
+      url: "https://shop.example.test/boots",
+      price: "",
+      note: "",
+      image: "",
+      priority: true,
+    });
+
+    type Write = "edit" | "delete" | "add";
+
+    /** The write `who` makes on `ownerId`'s list: on `itemId` for an edit or delete. */
+    function write(sessionDb: Db, who: Person, kind: Write, ownerId: MemberId, itemId: ItemId) {
+      const actor = who.member;
+      if (kind === "add") {
+        return withEditableList(sessionDb, actor, { memberId: ownerId }, (tx, list) =>
+          addItem(tx, list, RENAMED).then(() => true),
+        );
+      }
+      return withEditableList(sessionDb, actor, { itemId }, (tx, list) =>
+        kind === "edit" ? updateItem(tx, list, itemId, RENAMED) : deleteItem(tx, list, itemId),
+      );
+    }
+
+    const WRITTEN = {
+      edit: /^update "items"/,
+      delete: /^delete from "items"/,
+      add: /^insert into "items"/,
+    };
+    // removeMember's lock on the departing adult's row (lock order step 4), held to its commit.
+    const MEMBER_LOCKED = /from "members" where [\s\S]* for update$/;
+
+    async function titlesOn(ownerId: MemberId) {
+      const rows = await db
+        .select({ title: items.title })
+        .from(items)
+        .where(eq(items.ownerMemberId, ownerId));
+      return rows.map((r) => r.title).sort();
+    }
+
+    /** Ann (the creator) and Ben, and one wish: Ben's own, or with `coManaged` Maya's (both manage her). */
+    async function setup(coManaged: boolean) {
+      const { people } = await family("Ann", "Ben");
+      const [ann, ben] = people;
+      const ownerId = coManaged ? await kid(ann, ben) : ben.member.id;
+      const itemId = await wish({ id: ownerId });
+      return { ann, ben, ownerId, itemId };
+    }
+
+    for (const kind of ["edit", "delete", "add"] as const) {
+      it(`a co-manager's ${kind} on the kid's list in flight: the removal waits for it`, async () => {
+        const { ann, ben, ownerId, itemId } = await setup(true);
+        const [a, b] = [await session(), await session()];
+
+        const written = pauseAfter(a.client, WRITTEN[kind]);
+        const writing = settle(write(a.db, ben, kind, ownerId, itemId));
+        await written.reached;
+        const removing = settle(removeMember(b.db, ann.member, ben.member.id));
+        await blockedOrDone(b.pid, removing);
+        expect(removing.done() ? "removed" : "waiting").toBe("waiting");
+        written.release();
+
+        expect(await writing).toEqual({ value: true });
+        expect(await removing).toEqual({ value: { status: "removed" } });
+        // Maya and her list stay: the write Ben made while he was her manager stands.
+        expect(await titlesOn(ownerId)).toEqual(
+          { edit: ["Rain boots"], delete: [], add: ["Rain boots", "Wool socks"] }[kind],
+        );
+      });
+
+      it(`the co-manager's removal first: their ${kind} on the kid's list waits, then 404s`, async () => {
+        const { ann, ben, ownerId, itemId } = await setup(true);
+        const [a, b] = [await session(), await session()];
+
+        const locked = pauseAfter(a.client, MEMBER_LOCKED);
+        const removing = settle(removeMember(a.db, ann.member, ben.member.id));
+        await locked.reached;
+        const writing = settle(write(b.db, ben, kind, ownerId, itemId));
+        await blockedOrDone(b.pid, writing);
+        expect(writing.done() ? "written" : "waiting").toBe("waiting");
+        locked.release();
+
+        expect(await removing).toEqual({ value: { status: "removed" } });
+        expect(await writing).toEqual({ value: null });
+        expect(await titlesOn(ownerId)).toEqual(["Wool socks"]);
+        expect(await managersOf(ownerId)).toEqual([ann.member.id]);
+      });
+    }
+
+    it("an owner's edit of their own wish in flight: their removal waits, then takes the wish", async () => {
+      const { ann, ben, ownerId, itemId } = await setup(false);
+      const [a, b] = [await session(), await session()];
+
+      const written = pauseAfter(a.client, WRITTEN.edit);
+      const writing = settle(write(a.db, ben, "edit", ownerId, itemId));
+      await written.reached;
+      const removing = settle(removeMember(b.db, ann.member, ben.member.id));
+      await blockedOrDone(b.pid, removing);
+      expect(removing.done() ? "removed" : "waiting").toBe("waiting");
+      written.release();
+
+      expect(await writing).toEqual({ value: true });
+      expect(await removing).toEqual({ value: { status: "removed" } });
+      expect(await exists(items, itemId)).toBe(false);
+    });
+
+    it("the owner's removal first: their edit waits, then 404s", async () => {
+      const { ann, ben, ownerId, itemId } = await setup(false);
+      const [a, b] = [await session(), await session()];
+
+      const locked = pauseAfter(a.client, MEMBER_LOCKED);
+      const removing = settle(removeMember(a.db, ann.member, ben.member.id));
+      await locked.reached;
+      const writing = settle(write(b.db, ben, "edit", ownerId, itemId));
+      await blockedOrDone(b.pid, writing);
+      expect(writing.done() ? "written" : "waiting").toBe("waiting");
+      locked.release();
+
+      expect(await removing).toEqual({ value: { status: "removed" } });
+      expect(await writing).toEqual({ value: null });
+      expect(await exists(items, itemId)).toBe(false);
+    });
+
+    it("the last adult's edit of their kid's wish in flight: deleting the family waits for it", async () => {
+      const { people } = await family("Ann");
+      const [ann] = people;
+      const maya = await kid(ann);
+      const itemId = await wish({ id: maya });
+      const [a, b] = [await session(), await session()];
+
+      const written = pauseAfter(a.client, WRITTEN.edit);
+      const writing = settle(write(a.db, ann, "edit", maya, itemId));
+      await written.reached;
+      const leaving = settle(leaveFamily(b.db, ann.id, ann.member.id, FAMILY));
+      await blockedOrDone(b.pid, leaving);
+      written.release();
+
+      expect(await writing).toEqual({ value: true });
+      expect(await leaving).toEqual({ value: { status: "family_deleted" } });
+      expect(await exists(items, itemId)).toBe(false);
+    });
+
+    it("the last adult deleting the family first: their add to the kid's list waits, then 404s", async () => {
+      const { familyId, people } = await family("Ann");
+      const [ann] = people;
+      const maya = await kid(ann);
+      const itemId = await wish({ id: maya });
+      const [a, b] = [await session(), await session()];
+
+      const deleted = pauseAfter(a.client, /^delete from "families"/);
+      const leaving = settle(leaveFamily(a.db, ann.id, ann.member.id, FAMILY));
+      await deleted.reached;
+      const writing = settle(write(b.db, ann, "add", maya, itemId));
+      await blockedOrDone(b.pid, writing);
+      deleted.release();
+
+      expect(await leaving).toEqual({ value: { status: "family_deleted" } });
+      expect(await writing).toEqual({ value: null });
+      expect(await exists(families, familyId)).toBe(false);
+    });
+
+    it("an adult who doesn't manage the kid can't write on her list", async () => {
+      const { people } = await family("Ann", "Ben");
+      const [ann, ben] = people;
+      const maya = await kid(ann);
+      const itemId = await wish({ id: maya });
+      for (const kind of ["edit", "delete", "add"] as const) {
+        expect(await write(db, ben, kind, maya, itemId)).toBeNull();
+      }
+      expect(await titlesOn(maya)).toEqual(["Wool socks"]);
     });
   });
 

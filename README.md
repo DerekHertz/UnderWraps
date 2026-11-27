@@ -317,7 +317,7 @@ Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setu
 
 `src/items/`: `input.ts` holds `itemInput`, the one zod schema for a wish, used by both the editor form (`src/app/my-list/ItemForm.tsx`, for instant inline errors) and the server actions (`actions.ts`, the check that counts). Links must be http(s) and are stored normalized (a bare `rei.com/x` gets `https://`); prices are typed in dollars and stored as integer `priceCents`, parsed without floating point.
 
-- Every mutation takes the actor from the session (`editor.ts`), loads the target list from the database (the item's own list, or the actor's for an add) and asks `canEditList(actor, list)` (`can-edit-list.ts`) before writing. Anything else is a 404. A client-sent item id only names the target.
+- Every mutation takes the actor from the session (`editor.ts`), loads the target list from the database (the item's own list, or the actor's for an add) and asks `canEditList` (`can-edit-list.ts`). Anything else is a 404. A client-sent item id only names the target. The write itself runs in `withEditableList`, one transaction that locks the acting adult (and, on a kid's list, the kid) and asks `canEditList` again before writing, so a leave or removal that commits first turns the write into a 404 (#50).
 - `canEditList` allows the list's owner, or the adult who manages the kid that owns it (a `kid_managers` row in the same family). It is the one check for every list mutation.
 - `/my-list` reads its wishes through `getListView` (as the list's owner), so it gets the owner's claim-free view (see Claims below). The kid editor reads only wishes.
 
