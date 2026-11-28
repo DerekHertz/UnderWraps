@@ -38,7 +38,7 @@ export function LeftFamilyKept({ children }: { children: ReactNode }) {
         labelledBy={titleId}
       >
         <div className="grid gap-4 px-6 pt-6 pb-7">
-          <h2 id={titleId} className="font-display text-sheet-title break-words">
+          <h2 id={titleId} className="font-display text-[28px] leading-[1.1] break-words">
             You left the {familyName} family
           </h2>
           <p role="status" className="text-ink-2">

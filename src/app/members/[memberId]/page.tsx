@@ -74,7 +74,7 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
         </div>
       </section>
       {items.length === 0 ? (
-        <EmptyState title={`${owner.displayName} hasn't made a wish yet`} cloth="kasuri">
+        <EmptyState title={`${owner.displayName} hasn't added anything yet`} cloth="kasuri">
           Their wishes will show up here as soon as they add some.
         </EmptyState>
       ) : (

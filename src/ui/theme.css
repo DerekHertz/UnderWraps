@@ -98,8 +98,6 @@
   --text-title--line-height: 1.15;
   --text-detail-title: 27px;
   --text-detail-title--line-height: 1.15;
-  --text-sheet-title: 28px; /* sheet and dialog headings (editor, kids, leave, remove) */
-  --text-sheet-title--line-height: 1.1;
   --text-h2: 34px;
   --text-h2--line-height: 1.1;
   --text-h1: clamp(34px, 5.4vw, 46px);

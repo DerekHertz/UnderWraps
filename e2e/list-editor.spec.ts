@@ -68,7 +68,7 @@ function wishes(page: Page) {
 test("add item with URL and price, edit it, delete it", async ({ page }, testInfo) => {
   test.slow();
   await ownerOnMyList(page, testInfo, "Jordan");
-  await expect(page.getByRole("heading", { name: "Time to make a wish" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nothing on your list yet" })).toBeVisible();
   await shoot(page, testInfo, "empty-list");
 
   await addWish(page, {
@@ -149,7 +149,7 @@ test("add item with URL and price, edit it, delete it", async ({ page }, testInf
     await expect(editor(page)).toBeHidden();
   }
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Time to make a wish" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nothing on your list yet" })).toBeVisible();
 });
 
 test("invalid URL shows inline error", async ({ page }, testInfo) => {

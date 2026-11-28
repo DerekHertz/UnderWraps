@@ -21,7 +21,7 @@
     "smoke:prod": "node scripts/smoke-prod.mjs",
     "smoke:local": "node scripts/smoke-local.mjs",
     "verify": "node scripts/verify.mjs",
-    "brand:assets": "tsx scripts/brand-assets.ts"
+    "brand:icons": "tsx scripts/brand-icons.ts"
   },
   "packageManager": "pnpm@12.23.0",
   "engines": {

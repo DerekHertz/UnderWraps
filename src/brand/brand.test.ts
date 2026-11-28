@@ -1,21 +1,24 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { icoSizes, pngSize, rasterFiles, vectorFiles } from "./files";
-import { BRAND } from "./mark";
+import { ICON_SOURCE, icoSizes, pngSize, RASTER_ICONS, SVG_FAVICON } from "./icons";
 
 const root = join(__dirname, "..", "..");
 const read = (rel: string) => readFileSync(join(root, rel));
 
-describe("the brand files (#65)", () => {
-  it.each(vectorFiles().map((f) => [f.path, f.svg]))(
-    "%s is what src/brand/mark.ts draws (run `pnpm brand:assets` after changing the mark)",
-    (path, svg) => {
-      expect(read(path).toString("utf8").trim()).toBe(svg);
-    },
-  );
+describe("the app icons (#65)", () => {
+  it("come from one square SVG source", () => {
+    const svg = read(ICON_SOURCE).toString("utf8");
+    expect(svg).toMatch(/^<svg [^>]*viewBox="0 0 512 512"/);
+    // Self-contained: no fonts or files to fetch, so every browser draws the same icon.
+    expect(svg).not.toMatch(/<text|<image|href=|@import|url\(http/);
+  });
 
-  it.each(rasterFiles().map((f) => [f.path, f.sizes]))("%s is a PNG at %j", (path, sizes) => {
+  it(`${SVG_FAVICON} is the source (run \`pnpm brand:icons\` after changing it)`, () => {
+    expect(read(SVG_FAVICON).toString("utf8")).toBe(read(ICON_SOURCE).toString("utf8"));
+  });
+
+  it.each(RASTER_ICONS.map((i) => [i.path, i.sizes]))("%s is a PNG at %j", (path, sizes) => {
     const data = new Uint8Array(read(path));
     if (path.endsWith(".ico")) {
       expect(icoSizes(data)).toEqual(sizes);
@@ -23,33 +26,5 @@ describe("the brand files (#65)", () => {
     }
     expect(Buffer.from(data.subarray(1, 4)).toString()).toBe("PNG");
     expect(pngSize(data)).toEqual({ width: sizes[0], height: sizes[0] });
-  });
-
-  it("uses the colours of the design tokens in src/ui/theme.css", () => {
-    const theme = read("src/ui/theme.css").toString("utf8");
-    const token = (name: string) =>
-      new RegExp(`--color-${name}:\s*([^;]+);`).exec(theme)?.[1].trim().toLowerCase();
-    expect({
-      cobalt: token("cobalt"),
-      cobaltDeep: token("cobalt-deep"),
-      butter: token("butter"),
-      tomato: token("tomato"),
-      card: token("card"),
-      bg: token("bg"),
-      ink: token("ink"),
-      white: token("white"),
-    }).toEqual({
-      cobalt: BRAND.cobalt,
-      cobaltDeep: BRAND.cobaltDeep,
-      butter: BRAND.butter,
-      tomato: BRAND.tomato,
-      card: BRAND.card,
-      bg: BRAND.bg,
-      ink: BRAND.ink,
-      white: BRAND.white,
-    });
-    // --color-shade is rgb(40 28 16).
-    expect(theme).toMatch(/--color-shade:\s*rgb\(40 28 16\)/);
-    expect(BRAND.shade).toBe("#281c10");
   });
 });

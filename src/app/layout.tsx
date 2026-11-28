@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Atkinson_Hyperlegible, Young_Serif } from "next/font/google";
-import { BRAND } from "@/brand/mark";
 import { APP_DESCRIPTION, APP_NAME } from "@/config/app";
 import "./globals.css";
 
@@ -20,7 +19,7 @@ const atkinson = Atkinson_Hyperlegible({
 });
 
 // Pages set their own title ("My list"); the template adds the name. Icons come from the files
-// next to this layout (favicon.ico, icon.svg, apple-icon.png), written by `pnpm brand:assets`.
+// next to this layout (favicon.ico, icon.svg, apple-icon.png), written by `pnpm brand:icons`.
 export const metadata: Metadata = {
   title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
   description: APP_DESCRIPTION,
@@ -32,8 +31,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  // The browser bar and the installed app's status bar take the page's oat, so the header runs on.
-  themeColor: BRAND.bg,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

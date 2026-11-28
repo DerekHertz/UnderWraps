@@ -218,7 +218,7 @@ export function ItemForm({
     <div className="px-4 pt-3 pb-7 sm:px-6 sm:pt-5">
       {!draft && (
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 id={titleId} className="font-display text-sheet-title">
+          <h2 id={titleId} className="font-display text-[28px] leading-[1.1]">
             {item ? "Edit wish" : "Add a wish"}
           </h2>
           <Button variant="ghost" size="sm" aria-label="Close" className="-mr-2" onClick={onDone}>

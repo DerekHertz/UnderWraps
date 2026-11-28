@@ -12,7 +12,7 @@ import { Icon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
 
 const IDLE: RemoveMemberState = { status: "idle" };
-const TITLE = "font-display text-sheet-title break-words";
+const TITLE = "font-display text-[28px] leading-[1.1] break-words";
 
 type Target = { id: MemberId; displayName: string; itemCount: number };
 

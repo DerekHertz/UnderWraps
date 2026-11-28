@@ -32,14 +32,14 @@ The secret list. Claims, bought state, chip-in groups and contributor names are 
 
 - Next.js 16 App Router, Tailwind 4, Auth.js Google sign-in, Postgres. Deployed on Vercel at https://gift-app-tan.vercel.app.
 - Claim redaction is a hard rule. No UI may show claim data to a list's owner, and that includes counts, hints and animations that would give it away.
-- Existing manifest (`src/app/manifest.ts`) and app icons (`src/app/app-icon-*.png`). The app is already a share target on Android.
+- Existing manifest (`src/app/manifest.ts`) and app icons, all drawn from one placeholder source (`src/brand/icon.svg`, `pnpm brand:icons`). The app is already a share target on Android.
 - Undecided: whether there will be a public landing page, onboarding for new families, a custom domain, or native store apps. The family agent (M3, #60) is still waiting on decisions.
 
 ## Brand Commitments
 
-- Name: **Under Wraps**, chosen Nov 27, 2026. It covers both halves of the product: wrapping gifts and keeping secrets. The code still says `gift-app` (`src/config/app.ts`).
+- Name: **Under Wraps**, chosen Nov 27, 2026. It covers both halves of the product: wrapping gifts and keeping secrets. The name lives in `APP_NAME` (`src/config/app.ts`); the repo, package and Vercel project keep `gift-app`.
 - Voice: festive. It celebrates and has fun with the secret-keeping, but stays plain enough for a grandparent to finish any task without reading twice.
-- Approved visual direction on record: issue #1, the "A + furoshiki" design brief. Its approved mockups are on branch `design/mockups-r3`. Any visual work treats it as the incumbent world: hold to it, or replace it only when Derek says to.
+- Visual direction: being redesigned (Nov 27, 2026). The furoshiki world (#1) is retired as the target; new mockups pending Derek's pick.
 
 ## Evidence on Hand
 

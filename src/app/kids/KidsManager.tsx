@@ -239,7 +239,7 @@ function RenameForm({
   return (
     <form action={action} noValidate className="grid gap-4 px-6 pt-6 pb-7">
       <input type="hidden" name="kidId" value={kid.id} />
-      <h2 id={titleId} className="font-display text-sheet-title break-words">
+      <h2 id={titleId} className="font-display text-[28px] leading-[1.1] break-words">
         Rename {kid.displayName}
       </h2>
       <NameField
@@ -279,7 +279,7 @@ function RemoveConfirm({
       className="grid gap-4 px-6 pt-6 pb-7"
     >
       <input type="hidden" name="kidId" value={kid.id} />
-      <h2 id={titleId} className="font-display text-sheet-title break-words">
+      <h2 id={titleId} className="font-display text-[28px] leading-[1.1] break-words">
         Remove {kid.displayName}?
       </h2>
       <p className="text-ink-2">

@@ -49,7 +49,7 @@ async function Shopping() {
   const { people, totals } = await getMyShoppingList();
   if (people.length === 0) {
     return (
-      <EmptyState title="No gifts picked yet" cloth="lattice">
+      <EmptyState title="Nothing to buy yet" cloth="lattice">
         Open someone&apos;s list and pick a gift. Everything you&apos;re getting shows up here.
       </EmptyState>
     );

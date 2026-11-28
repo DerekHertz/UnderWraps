@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { ACCOUNT_PATH } from "@/account/paths";
-import { BrandMark } from "@/brand/BrandMark";
 import { APP_NAME } from "@/config/app";
 import { buttonClasses } from "./Button";
 import { cx } from "./cx";
@@ -10,11 +9,11 @@ import { Garland } from "./season/decor";
 export type NavItem = { href: string; label: string; current?: boolean };
 
 /**
- * The top bar: the logo (the furoshiki mark and APP_NAME), the main nav, the signed-in person's initial linking to
+ * The top bar: the wordmark (APP_NAME), the main nav, the signed-in person's initial linking to
  * their account and (given a `signOut` server action) a Sign out button, with the Christmas string
  * lights hanging underneath when festive touches are on. Under 640px the account link is just the
- * initial, Sign out is an icon and the gaps tighten, and under 480px the name is read out but only
- * the mark shows, so the bar holds one line down to 375px.
+ * initial, Sign out is an icon and the gaps tighten, and under 480px the wordmark stacks on two
+ * lines, so the bar holds one row down to 375px.
  */
 export function AppHeader({
   nav,
@@ -36,10 +35,9 @@ export function AppHeader({
         {/* min-h-11 and the padding make a 44px touch target without moving the lettering. */}
         <Link
           href={homeHref}
-          className="-mx-1 inline-flex min-h-11 min-w-11 shrink-0 items-center gap-2 px-1 font-display text-wordmark text-cobalt no-underline"
+          className="-mx-1 inline-flex min-h-11 shrink-0 items-center px-1 font-display text-wordmark text-cobalt no-underline max-[479px]:w-min max-[479px]:text-[19px]"
         >
-          <BrandMark className="size-9 laptop:size-10" />
-          <span className="max-[479px]:sr-only">{APP_NAME}</span>
+          {APP_NAME}
         </Link>
         <nav aria-label="Main" className="ml-auto flex gap-1">
           {nav.map((item) => (

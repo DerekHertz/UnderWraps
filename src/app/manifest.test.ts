@@ -17,7 +17,7 @@ describe("the web app manifest (#59)", () => {
     expect(m.start_url).toBe("/");
     const sizes = m.icons?.filter((i) => i.type === "image/png").map((i) => i.sizes);
     expect(sizes).toEqual(expect.arrayContaining(["192x192", "512x512"]));
-    // Each icon is a file in public/ (written by `pnpm brand:assets`), outside the sign-in proxy
+    // Each icon is a file in public/ (written by `pnpm brand:icons`), outside the sign-in proxy
     // because its path has a file extension.
     for (const icon of m.icons ?? []) {
       expect(icon.src).toMatch(/^\/[\w-]+\.png$/);
@@ -26,19 +26,14 @@ describe("the web app manifest (#59)", () => {
     }
   });
 
-  it("has an 'any' and a 'maskable' 512px icon, each its own drawing (#65)", () => {
+  it("has an 'any' and a 'maskable' 512px icon, each its own file (#65)", () => {
     const icons = m.icons ?? [];
     const any = icons.find((i) => i.purpose === "any" && i.sizes === "512x512");
     const maskable = icons.find((i) => i.purpose === "maskable" && i.sizes === "512x512");
     expect(any).toBeDefined();
     expect(maskable).toBeDefined();
-    // A maskable icon is cropped to the launcher's shape; the 'any' one keeps its rounded tile.
+    // A maskable icon is full-bleed for the launcher to crop; the 'any' one has rounded corners.
     expect(maskable!.src).not.toBe(any!.src);
-  });
-
-  it("takes its colours from the page: oat behind the splash and the status bar", () => {
-    expect(m.background_color).toBe("#f6f2ea");
-    expect(m.theme_color).toBe("#f6f2ea");
   });
 
   it("is a share target: GET /add with url and text", () => {
