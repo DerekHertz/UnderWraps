@@ -1,22 +1,72 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { GiftStack } from "./GiftStack";
+import { APP_NAME } from "@/config/app";
+import type { Cloth } from "./cloth/cloth";
+import { Mark } from "./cloth/Mark";
+import { PersonBundle } from "./cloth/PersonBundle";
+import { cx } from "./cx";
 
-/** Text inputs on the welcome screens (sign-in, create family). */
-export const FIELD = "min-h-12 w-full rounded-md border-2 border-line-2 bg-card px-3";
+// The heap from mockups/under-wraps-r2/signin.html: [cloth, size px, left %, bottom %].
+const HEAP: [Cloth, number, number, number][] = [
+  [{ pattern: "seigaiha", dye: "beni" }, 148, 8, 0],
+  [{ pattern: "tatewaku", dye: "sumi" }, 118, 31, 14],
+  [{ pattern: "kanoko", dye: "fuji" }, 104, 55, 0],
+  [{ pattern: "shima", dye: "karashi" }, 132, 71, 10],
+  [{ pattern: "uroko", dye: "matsu" }, 96, -2, 30],
+  [{ pattern: "ichimatsu", dye: "nando" }, 110, 20, 44],
+  [{ pattern: "shippo", dye: "azuki" }, 124, 44, 38],
+  [{ pattern: "kanoko", dye: "kaki" }, 92, 68, 52],
+];
 
 /**
- * The welcome screens' layout, from the join mockup (#1): the stack of gifts beside (laptop) or
- * above (phone) one paper card. Sign-in, create family and the invite pages share it.
+ * The welcome screens (sign-in, join, start your family, not found): the night sky with the winter
+ * layer's snow, the words on one side and a heap of tied bundles on the other (below them on a
+ * phone), from mockups/under-wraps-r2/signin.html. `underBar` leaves room for the brand bar when
+ * the page has one.
  */
-export function WelcomeLayout({ children }: { children: ReactNode }) {
+export function WelcomeLayout({
+  underBar = false,
+  children,
+}: {
+  underBar?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <main className="mx-auto grid w-full flex-1 content-start justify-items-center gap-2 px-4 pt-3 pb-10 laptop:max-w-[1120px] laptop:grid-cols-[minmax(0,1fr)_460px] laptop:content-center laptop:items-center laptop:gap-[72px] laptop:px-12 laptop:pt-6 laptop:pb-12">
-      <div className="grid h-[250px] w-full items-end justify-items-center overflow-x-clip laptop:h-[520px] laptop:overflow-x-visible">
-        <GiftStack />
+    <main className="door band band-sky">
+      <div aria-hidden="true" className="snow xmas" />
+      <div className={cx("door-in", underBar && "door-under-bar")}>
+        <div className="door-words">{children}</div>
+        <div className="heap" aria-hidden="true">
+          {HEAP.map(([cloth, size, left, bottom]) => (
+            <span
+              key={`${cloth.pattern}-${cloth.dye}`}
+              style={{ width: size, left: `${left}%`, bottom: `${bottom}%` }}
+            >
+              <PersonBundle cloth={cloth} size={size} />
+            </span>
+          ))}
+        </div>
       </div>
-      <section className="grid w-full max-w-[460px] gap-4 rounded-xl bg-card px-[22px] py-[26px] shadow-card laptop:p-9">
-        {children}
-      </section>
     </main>
   );
 }
+
+/** The mark and wordmark, large, at the top of a welcome screen without a brand bar. */
+export function BrandLockup() {
+  return (
+    <Link
+      href="/"
+      className="inline-flex min-h-11 items-center gap-2.5 font-display text-[24px] leading-none font-bold tracking-[0.005em] no-underline"
+    >
+      <Mark size={36} />
+      {APP_NAME}
+    </Link>
+  );
+}
+
+/** A welcome screen's title: the sign-in pitch's size, under the lockup. */
+export const WELCOME_TITLE =
+  "mt-[26px] max-w-[15em] text-[clamp(30px,4.2vw,50px)] leading-[1.08] text-balance";
+
+/** The line under a welcome screen's title. */
+export const WELCOME_LEAD = "mt-3.5 max-w-[34ch] text-lead opacity-90";

@@ -11,12 +11,12 @@ import { Button, buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
 import { EmptyState } from "@/ui/EmptyState";
 import { Icon } from "@/ui/icons";
-import { MiniBundle } from "@/ui/MiniBundle";
+import { PersonBundle } from "@/ui/cloth/PersonBundle";
 import { Sheet } from "@/ui/Sheet";
 
 const IDLE: KidNameState = { status: "idle" };
 const FIELD =
-  "min-h-12 w-full min-w-0 rounded-md border-2 border-line-2 bg-card px-3 text-ink outline-none focus:border-cobalt aria-invalid:border-new-ink";
+  "min-h-12 w-full min-w-0 rounded-control border-2 border-line bg-surface px-3 text-ink outline-none focus:border-ink aria-invalid:border-berry";
 
 type Content = { kind: "rename" | "remove"; kid: ManagedKid };
 /** One showing of the sheet. A new showing gets a new id, even for the same kid. */
@@ -59,7 +59,7 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
     <div className="grid gap-8 laptop:grid-cols-[minmax(0,1fr)_340px] laptop:gap-x-14">
       <section className="mt-2 grid gap-1 laptop:col-span-2">
         <h1>Kids I manage</h1>
-        <p className="max-w-[52ch] text-lead text-ink-2">
+        <p className="max-w-[52ch] text-lead text-ink-soft">
           Kids don&apos;t sign in. Add them here and keep their wishlists for them.
         </p>
       </section>
@@ -77,11 +77,11 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
             {kids.map((kid) => (
               <li key={kid.id} className="grid gap-2 border-b-2 border-line py-3">
                 <div className="flex min-h-12 items-center gap-4">
-                  <MiniBundle personId={kid.id} name={kid.displayName} />
+                  <PersonBundle memberId={kid.id} size={56} />
                   <span className="grid min-w-0 flex-1">
                     <span className="truncate font-bold">{kid.displayName}</span>
-                    <span className="flex items-center gap-1.5 text-aside text-ink-2">
-                      <span className="rounded-pill bg-new-bg px-[7px] text-meta font-bold text-new-ink">
+                    <span className="flex items-center gap-1.5 text-aside text-ink-soft">
+                      <span className="rounded-control bg-berry-wash px-[7px] text-meta font-bold text-berry">
                         Kid
                       </span>
                       <span>{wishCount(kid.itemCount)}</span>
@@ -91,13 +91,13 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
                 <div className="flex flex-wrap items-center gap-1 sm:pl-14">
                   <Link
                     href={kidListPath(kid.id)}
-                    className={cx(buttonClasses("secondary", "sm"), "mr-1")}
+                    className={cx(buttonClasses("quiet", "sm"), "mr-1")}
                   >
                     <Icon name="edit" />
                     <span>Edit {kid.displayName}&apos;s list</span>
                   </Link>
                   <Button
-                    variant="ghost"
+                    variant="plain"
                     size="sm"
                     aria-label={`Rename ${kid.displayName}`}
                     onClick={() => show({ kind: "rename", kid })}
@@ -105,7 +105,7 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
                     Rename
                   </Button>
                   <Button
-                    variant="ghost"
+                    variant="plain"
                     size="sm"
                     aria-label={`Remove ${kid.displayName}`}
                     onClick={() => show({ kind: "remove", kid })}
@@ -150,13 +150,13 @@ function AddKidForm({ nameField }: { nameField: RefObject<HTMLInputElement | nul
   return (
     <section
       aria-labelledby={`${id}-title`}
-      className="grid content-start gap-3 self-start rounded-lg bg-cobalt-pale p-[18px]"
+      className="grid content-start gap-3 self-start rounded-panel bg-sunk p-[18px]"
     >
       <div>
         <h2 id={`${id}-title`} className="font-display text-section">
           Add a kid
         </h2>
-        <p className="mt-0.5 text-label text-ink-2">
+        <p className="mt-0.5 text-label text-ink-soft">
           Everyone in the family sees their list. You keep it for them.
         </p>
       </div>
@@ -210,7 +210,7 @@ function NameField({
         className={FIELD}
       />
       {error && (
-        <p id={`${id}-error`} className="text-label font-bold text-new-ink">
+        <p id={`${id}-error`} className="text-label font-bold text-berry">
           {error}
         </p>
       )}
@@ -250,7 +250,7 @@ function RenameForm({
         autoFocus
       />
       <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-        <Button variant="ghost" onClick={onDone}>
+        <Button variant="plain" onClick={onDone}>
           Cancel
         </Button>
         <button type="submit" disabled={pending} className={buttonClasses("primary")}>
@@ -282,13 +282,13 @@ function RemoveConfirm({
       <h2 id={titleId} className="font-display text-[28px] leading-[1.1] break-words">
         Remove {kid.displayName}?
       </h2>
-      <p className="text-ink-2">
+      <p className="text-ink-soft">
         <b className="text-ink">{kid.displayName}&apos;s list</b>
         {kid.itemCount > 0 && ` and its ${wishCount(kid.itemCount)}`} will be deleted for everyone
         in the family. This can&apos;t be undone.
       </p>
       <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-        <Button variant="ghost" onClick={onDone} data-autofocus>
+        <Button variant="plain" onClick={onDone} data-autofocus>
           Keep {kid.displayName}
         </Button>
         <SubmitButton>

@@ -99,7 +99,7 @@ test("a long email and long unbroken names wrap inside their Account cards", asy
   await expect(main.getByLabel("Your name in the family")).toHaveValue(displayName);
 
   // The cards clip what overflows them, so the page itself never scrolls sideways: measure each card.
-  const cards = main.locator(":scope > div");
+  const cards = main.locator("[data-account-card]");
   await expect(cards).toHaveCount(2);
   for (const card of await cards.all()) {
     const heading = await card.getByRole("heading", { level: 2 }).textContent();

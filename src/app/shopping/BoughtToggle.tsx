@@ -26,9 +26,9 @@ export function BoughtToggle({
     <>
       <Button
         size="sm"
-        variant="secondary"
+        variant="quiet"
         // Over the secondary variant's own border, fill and ink.
-        className={cx(bought && "border-me-ink! bg-me-bg! text-me-ink!")}
+        className={cx(bought && "border-primary! bg-primary! text-on-primary!")}
         aria-pressed={bought}
         disabled={pending}
         onClick={() =>
@@ -43,7 +43,7 @@ export function BoughtToggle({
         <span>Bought</span>
       </Button>
       {notice && (
-        <p role="status" className="text-label text-ink-2">
+        <p role="status" className="text-label text-ink-soft">
           {notice}
         </p>
       )}

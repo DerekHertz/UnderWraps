@@ -98,7 +98,7 @@ export function MyListEditor({
       <section className="mt-2 mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div>
           <h1 className="break-words">{words.heading}</h1>
-          <p className="mt-1 max-w-[46ch] text-lead text-ink-2">
+          <p className="mt-1 max-w-[46ch] text-lead text-ink-soft">
             {items.length > 0 && `${count} `}
             {words.lead}
           </p>
@@ -108,7 +108,7 @@ export function MyListEditor({
             <Link
               href={importHref}
               data-testid="import-wishes"
-              className={cx(buttonClasses("secondary"), "w-full sm:w-auto")}
+              className={cx(buttonClasses("quiet"), "w-full sm:w-auto")}
             >
               <Icon name="link" />
               <span>Add from links</span>
@@ -128,12 +128,12 @@ export function MyListEditor({
       </section>
 
       {draftsWaiting > 0 && (
-        <p className="mb-6 rounded-md bg-new-bg px-4 py-3 text-new-ink">
+        <p className="mb-6 rounded-control bg-berry-wash px-4 py-3 text-berry">
           {draftsWaiting === 1 ? "1 imported wish is" : `${draftsWaiting} imported wishes are`}{" "}
           waiting for you to check.{" "}
           <Link
             href={importHref}
-            className="inline-flex min-h-11 items-center align-middle font-bold text-new-ink"
+            className="inline-flex min-h-11 items-center align-middle font-bold text-berry"
           >
             Review {draftsWaiting === 1 ? "it" : "them"}
           </Link>
@@ -159,7 +159,7 @@ export function MyListEditor({
               <Link
                 href={importHref}
                 data-testid="import-wishes"
-                className={buttonClasses("secondary")}
+                className={buttonClasses("quiet")}
               >
                 <Icon name="link" />
                 <span>Add many from links</span>
@@ -231,7 +231,7 @@ function WishCard({
       <div className="flex gap-3 pt-3.5 pr-4 pb-1 pl-4">
         <ProductImage
           src={item.imageUrl}
-          className="size-16 flex-none rounded-md border-[1.5px] border-line"
+          className="size-16 flex-none rounded-control border-[1.5px] border-line"
         />
         <div className="min-w-0 flex-1">
           {item.priority && <PriorityTag className="mb-1.5" />}
@@ -240,12 +240,12 @@ function WishCard({
             href={item.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-aside text-ink-2 underline-offset-2"
+            className="text-aside text-ink-soft underline-offset-2"
           >
             {storeOf(item.url)}
           </a>
           {item.note && (
-            <p className="mt-1 text-label break-words text-ink-2 italic">{item.note}</p>
+            <p className="mt-1 text-label break-words text-ink-soft italic">{item.note}</p>
           )}
         </div>
         {item.priceCents !== null && (
@@ -253,11 +253,11 @@ function WishCard({
         )}
       </div>
       <div className="flex gap-1 px-2 pb-1.5">
-        <Button variant="ghost" size="sm" onClick={onEdit} aria-label={`Edit ${item.title}`}>
+        <Button variant="plain" size="sm" onClick={onEdit} aria-label={`Edit ${item.title}`}>
           <Icon name="edit" />
           <span>Edit</span>
         </Button>
-        <Button variant="ghost" size="sm" onClick={onRemove} aria-label={`Remove ${item.title}`}>
+        <Button variant="plain" size="sm" onClick={onRemove} aria-label={`Remove ${item.title}`}>
           <Icon name="trash" />
           <span>Remove</span>
         </Button>
@@ -289,11 +289,11 @@ function RemoveConfirm({
       <h2 id={titleId} className="font-display text-[28px] leading-[1.1]">
         Remove this wish?
       </h2>
-      <p className="text-ink-2">
+      <p className="text-ink-soft">
         <b className="text-ink">{item.title}</b> comes off {words.whose} list for everyone.
       </p>
       <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-        <Button variant="ghost" onClick={onDone} data-autofocus>
+        <Button variant="plain" onClick={onDone} data-autofocus>
           Keep it
         </Button>
         <SubmitButton>

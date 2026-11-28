@@ -9,7 +9,7 @@ import { Icon } from "./icons";
 import { prefersReducedMotion, UNWRAP_MS } from "./motion";
 import { ProductImage } from "./ProductImage";
 import { closeGift, finishUntie, openGift, useOpenStage } from "./openGift";
-import { Sprig } from "./season/decor";
+import { Sprig } from "./cloth/PersonBundle";
 import { Sheet } from "./Sheet";
 import { ClaimTag, GroupTag, PriorityTag } from "./Tag";
 
@@ -202,24 +202,24 @@ function GiftDetail({
         aria-label="Close"
         data-autofocus
         onClick={onClose}
-        className="absolute top-1.5 right-2.5 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-card text-ink shadow-float"
+        className="absolute top-1.5 right-2.5 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-surface text-ink shadow-float"
       >
         <Icon name="close" />
       </button>
       <div className="px-6 pt-3.5 pb-7 max-sm:pb-[calc(30px+env(safe-area-inset-bottom))]">
         <ProductImage
           src={item.imageUrl}
-          className="mb-3.5 aspect-[16/10] w-full rounded-md border-[1.5px] border-line"
+          className="mb-3.5 aspect-[16/10] w-full rounded-control border-[1.5px] border-line"
         />
         {item.priority && <PriorityTag size="lg" className="mb-2" />}
-        {item.store && <p className="text-aside text-ink-2">{item.store}</p>}
+        {item.store && <p className="text-aside text-ink-soft">{item.store}</p>}
         <h2 id={titleId} className="mt-1 mb-2 font-display text-detail-title">
           {item.title}
         </h2>
-        {price && <p className="font-display text-detail-price text-cobalt">{price}</p>}
+        {price && <p className="font-display text-detail-price text-ink">{price}</p>}
         {item.note && (
-          <div className="mt-4 rounded-[4px_12px_12px_4px] border-l-4 border-butter bg-bg py-3 pr-3.5 pl-4">
-            <p className="text-meta font-bold text-ink-2">From {shortName(ownerName)}</p>
+          <div className="mt-4 rounded-control bg-ground px-3.5 py-3">
+            <p className="text-meta font-bold text-ink-soft">From {shortName(ownerName)}</p>
             <p className="text-lead italic">{item.note}</p>
           </div>
         )}
@@ -227,7 +227,7 @@ function GiftDetail({
           <div className="mt-[18px] flex flex-col items-stretch gap-2.5">{claimSlot}</div>
         )}
         {item.url && (
-          <ButtonLink href={item.url} external variant="secondary" className="mt-2.5 w-full">
+          <ButtonLink href={item.url} external variant="quiet" className="mt-2.5 w-full">
             <Icon name="link" />
             <span>View product</span>
           </ButtonLink>

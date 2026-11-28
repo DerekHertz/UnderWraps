@@ -252,7 +252,7 @@ People are rows in a white 18px panel, divided by hairlines; two columns on desk
 
 ### Navigation
 
-The brand bar lives inside the cloth header in white: mark, wordmark, then on desktop three links (current one on a 16% white wash) and the viewer's bundle in a snow circle. On phone the same destinations are a fixed bottom tab bar; the current tab is berry and 700.
+The brand bar lives inside the cloth header in white: mark, wordmark, then on desktop three links in opaque white (the current one 700 and underlined; no fading or white wash, which would drop white under 4.5:1 on the lightest dyes) and the viewer's bundle in a snow circle. On phone the same destinations are a fixed bottom tab bar; the current tab is berry and 700.
 
 ### The wish bundle (signature)
 

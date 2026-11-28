@@ -66,11 +66,10 @@ test("tile opens dialog on laptop and bottom sheet on phone", async ({ page }, t
   const dialog = page.getByRole("dialog", { name: "Sourdough class at Hearth & Crumb" });
   await expect(dialog).toBeVisible();
   await page.waitForTimeout(400); // let the sheet finish rising
-  // "View product" is a secondary button: a 2px ink outline.
-  await expect(dialog.getByRole("link", { name: "View product" })).toHaveCSS(
-    "border-top-color",
-    "rgb(31, 36, 64)",
-  );
+  // "View product" is a quiet button: a line-coloured outline, 11px corners, never a pill.
+  const viewProduct = dialog.getByRole("link", { name: "View product" });
+  await expect(viewProduct).toHaveCSS("border-top-color", "rgb(214, 219, 231)");
+  await expect(viewProduct).toHaveCSS("border-top-left-radius", "11px");
   const box = (await dialog.boundingBox())!;
   const viewport = page.viewportSize()!;
 
@@ -140,24 +139,23 @@ test("untie runs ~600ms then opens detail", async ({ page }) => {
   await expect(tile(page, "Hario V60")).toHaveCSS("opacity", "0.45");
 });
 
-test("festive toggle hides every .xmas element and the page still lays out with no horizontal scroll at 390", async ({
+test("the winter layer is one switch: off hides every .xmas element and the page still lays out at 390", async ({
   page,
 }) => {
-  await page.goto(GALLERY);
-  const toggle = page.getByRole("button", { name: "Festive touches" });
   const visibleXmas = () =>
     page.evaluate(
       () =>
         Array.from(document.querySelectorAll(".xmas")).filter(
-          (el) => getComputedStyle(el).display !== "none",
+          (el) => el.getClientRects().length > 0,
         ).length,
     );
 
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // On (the root layout's default): snow on the night sky, a sprig by every knot.
+  await page.goto(GALLERY);
+  await expect(page.locator("html")).toHaveAttribute("data-season", "xmas");
   expect(await visibleXmas()).toBeGreaterThan(5);
 
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.goto(`${GALLERY}?season=off`);
   await expect(page.locator("html")).toHaveAttribute("data-season", "off");
   expect(await page.locator(".xmas").count()).toBeGreaterThan(5);
   expect(await visibleXmas()).toBe(0);
@@ -166,36 +164,10 @@ test("festive toggle hides every .xmas element and the page still lays out with 
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBe(0);
-  // The base still renders: the pile, the banner and the header are all there.
+  // The base still renders: the pile, the bundles and the brand bar are all there.
   await expect(page.getByRole("list", { name: "Tile states, viewer" })).toBeVisible();
+  await expect(page.locator("svg.bundle").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: APP_NAME, exact: true })).toBeVisible();
-
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  expect(await visibleXmas()).toBeGreaterThan(5);
-});
-
-test("festive touches off announces the plain occasion, not Christmas", async ({ page }) => {
-  // The banner beside the switch, in the gallery's intro.
-  const intro = page.locator("main > section").first();
-  const shows = (text: string) => expect(intro.getByText(text, { exact: true })).toBeVisible();
-  const hides = (text: string) => expect(intro.getByText(text, { exact: true })).toBeHidden();
-  const toggle = page.getByRole("button", { name: "Festive touches" });
-
-  await page.goto(`${GALLERY}?season=off`);
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await shows("Maya turns 9");
-  await shows("Wednesday, Feb 3 · 71 days");
-  await hides("Christmas 2026");
-
-  await toggle.click();
-  await shows("Christmas 2026");
-  await shows("Friday, Dec 25 · 31 days");
-  await hides("Maya turns 9");
-
-  await toggle.click();
-  await shows("Maya turns 9");
-  await hides("Christmas 2026");
 });
 
 test("two quick gift taps leave exactly one detail open, and closing it returns to the pile", async ({

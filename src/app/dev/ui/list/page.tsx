@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AppHeader } from "@/ui/AppHeader";
+import { AppBar } from "@/ui/shell/AppBar";
+import { SlimBand } from "@/ui/shell/Band";
 import { GiftPile } from "@/ui/GiftPile";
 import { Icon } from "@/ui/icons";
-import { MiniBundle } from "@/ui/MiniBundle";
+import { PersonBundle } from "@/ui/cloth/PersonBundle";
 import { SeasonScript } from "@/ui/season/SeasonScript";
 import { WrappedTile } from "@/ui/WrappedTile";
 import { ClaimSlot } from "@/ui/ClaimSlot";
-import { DEE_WISHES, OWNER_NAME, VIEWER } from "../fixtures";
+import { DEE_WISHES, DEV_HREFS, OWNER_NAME, VIEWER } from "../fixtures";
 
 export const metadata: Metadata = { title: "Aunt Dee's list · dev" };
 
@@ -18,26 +19,21 @@ export default function DevMemberListPage() {
   return (
     <>
       <SeasonScript fallback="xmas" />
-      <AppHeader
-        viewer={VIEWER}
-        nav={[
-          { href: "/dev/ui", label: "Family", current: true },
-          { href: "/dev/ui#owner", label: "My list" },
-        ]}
-      />
+      <AppBar current="family" viewer={VIEWER} hrefs={DEV_HREFS} />
+      <SlimBand />
       <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
         <Link
           href="/dev/ui"
-          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-2 no-underline"
+          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-soft no-underline"
         >
           <Icon name="back" />
           <span>Family</span>
         </Link>
         <section className="mt-1 mb-[30px] flex items-center gap-4 laptop:mt-2 laptop:mb-11 laptop:gap-[22px]">
-          <MiniBundle personId="dee" name={OWNER_NAME} size="lg" />
+          <PersonBundle memberId="dee" size={104} />
           <div>
             <h1>{OWNER_NAME}&apos;s list</h1>
-            <p className="mt-2 max-w-[46ch] text-lead text-ink-2">
+            <p className="mt-2 max-w-[46ch] text-lead text-ink-soft">
               {DEE_WISHES.length} wishes · <b className="text-ink">{open} still open</b> ·
               you&apos;re getting {mine}
             </p>

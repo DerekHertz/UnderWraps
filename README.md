@@ -328,7 +328,7 @@ Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setu
 
 ### Account
 
-`/account`, from the header (your initial, plus "Account" from 640px up): your Google email, sign out (Auth.js `signOut`, which deletes the database session), and your family's name with your display name in it. `src/account/actions.ts` renames only the session's own member row: the form's `memberId` must be that row, so another member's id, or a form left open while another account signed in, is a 404 and changes nothing. Names follow the same 1–80 trimmed-character rule as every member name.
+`/account`, from the header (the Account tab on a phone, your bundle in the brand bar on desktop): your Google email, sign out (Auth.js `signOut`, which deletes the database session), and your family's name with your display name in it. `src/account/actions.ts` renames only the session's own member row: the form's `memberId` must be that row, so another member's id, or a form left open while another account signed in, is a 404 and changes nothing. Names follow the same 1–80 trimmed-character rule as every member name.
 
 ### My list (wishes)
 
@@ -363,4 +363,4 @@ Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) is the setu
 
 ### Design system
 
-Tokens live in `src/ui/theme.css` (from design brief #1); components in `src/ui/`. Tailwind's default palette, radii and shadows are cleared, so only the tokens exist. Run `pnpm dev` and open `/dev/ui` for a gallery of every component and state, and `/dev/ui/list` for a member list built from the same fake data. Add `?season=off` to turn the Christmas layer off. The `/dev` pages 404 in production builds unless `GIFT_DEV_UI=1` is set at build time (the e2e suite sets it).
+"Their Cloth": [DESIGN.md](DESIGN.md) is the source of truth, `mockups/under-wraps-r2/` the approved mockups. Tokens (light and dark) live in `src/ui/theme.css`, the shell (cloth header band, brand bar, snow sheet, phone tab bar) in `src/ui/shell/` and `src/ui/shell.css`, and the cloth system in `src/ui/cloth/`: nine dyes, seven tonal patterns, and each person's cloth derived from their member id (`clothFor`), so it needs no database column and is the same for every viewer. Tailwind's default palette, radii and shadows are cleared, so only the tokens exist. Run `pnpm dev` and open `/dev/ui` for a gallery of every primitive, dye and state, and `/dev/ui/list` for a member list built from the same fake data. The winter layer (snow, the pine sprig, the days-to-Christmas line) is one switch, `WINTER` in `src/ui/winter/winter.ts`; add `?season=off` to a `/dev` page to see it off. The `/dev` pages 404 in production builds unless `GIFT_DEV_UI=1` is set at build time (the e2e suite sets it).

@@ -8,8 +8,8 @@
   margin: auto; /* Tailwind's preflight zeroes the UA margin that centres a modal dialog */
   padding: 0;
   border: 0;
-  border-radius: var(--radius-xl);
-  background: var(--color-card);
+  border-radius: var(--radius-sheet);
+  background: var(--color-surface);
   color: var(--color-ink);
   overflow: auto;
   overscroll-behavior: contain;
@@ -29,7 +29,7 @@
     width: 100%;
     max-width: 100%;
     margin: auto 0 0;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   }
   .sheet[open] {
     animation-name: sheet-up;
@@ -55,7 +55,7 @@
 /* The opened cloth stays as a 56px scalloped band across the top of the gift detail. */
 .sheet-cloth {
   height: 56px;
-  background: var(--cloth, var(--color-cobalt));
+  background: var(--cloth, var(--color-night));
   mask: radial-gradient(circle at 50% 100%, transparent 9px, #000 9.5px) 0 0 / 26px 100%;
 }
 

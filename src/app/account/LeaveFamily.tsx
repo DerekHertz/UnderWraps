@@ -8,14 +8,13 @@ import type { BlockingKid, FamilySummary } from "@/family/store";
 import { KIDS_PATH } from "@/kids/paths";
 import { Button, buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
+import { FIELD } from "@/ui/Field";
 import { FamilyChanged } from "@/ui/FamilyChanged";
 import { Icon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
 import { useShowLeftFamilyKept } from "./LeftFamilyKept";
 
 const IDLE: LeaveState = { status: "idle" };
-const FIELD =
-  "min-h-12 w-full min-w-0 rounded-md border-2 border-line-2 bg-card px-3 text-ink outline-none focus:border-cobalt aria-invalid:border-new-ink";
 const TITLE = "font-display text-[28px] leading-[1.1] break-words";
 
 type Preview = { lastAdult: boolean; blockedBy: BlockingKid[] };
@@ -45,18 +44,18 @@ export function LeaveFamily({
   return (
     <section
       aria-labelledby={`${titleId}-section`}
-      className="grid gap-2 border-t-2 border-line pt-4"
+      className="grid gap-2 border-t border-line pt-4"
     >
-      <h3 id={`${titleId}-section`} className="text-label font-bold">
+      <h3 id={`${titleId}-section`} className="text-label font-semibold">
         Leave the family
       </h3>
-      <p className="text-label text-ink-2">
+      <p className="text-label text-ink-soft">
         Your list goes, and gifts you said you&apos;d get open up for someone else.
       </p>
       <button
         ref={opener}
         type="button"
-        className={cx(buttonClasses("secondary", "sm"), "justify-self-start")}
+        className={cx(buttonClasses("quiet", "sm"), "justify-self-start")}
         onClick={() => {
           setShowing((n) => n + 1);
           setOpen(true);
@@ -123,7 +122,7 @@ function LeaveSheet({
           <h2 id={titleId} className={TITLE}>
             You can&apos;t leave yet
           </h2>
-          <p className="text-ink-2">
+          <p className="text-ink-soft">
             You&apos;re the only one managing {blockedBy.length === 1 ? "this kid" : "these kids"}.
             Remove {blockedBy.length === 1 ? "them" : "each one"} first, and then you can leave.
           </p>
@@ -135,7 +134,7 @@ function LeaveSheet({
             ))}
           </ul>
           <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-            <Button variant="ghost" onClick={onClose} data-autofocus>
+            <Button variant="plain" onClick={onClose} data-autofocus>
               Close
             </Button>
             <Link href={KIDS_PATH} className={buttonClasses("primary")}>
@@ -159,7 +158,7 @@ function LeaveSheet({
               <h2 id={titleId} className={TITLE}>
                 Leave the {family.name} family?
               </h2>
-              <p className="text-ink-2">
+              <p className="text-ink-soft">
                 Your list and its wishes will be deleted for everyone. Gifts you said you&apos;d get
                 go back to open, so someone else can get them. You can come back later with an
                 invite link.
@@ -168,7 +167,7 @@ function LeaveSheet({
           )}
           <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
             <Button
-              variant="ghost"
+              variant="plain"
               onClick={onClose}
               disabled={pending}
               data-autofocus={lastAdult ? undefined : true}
@@ -205,13 +204,13 @@ function ConfirmDelete({
       <h2 id={titleId} className={TITLE}>
         Delete the {familyName} family?
       </h2>
-      <p className="text-ink-2">
+      <p className="text-ink-soft">
         You&apos;re the last adult in it, so leaving deletes the whole family:{" "}
         <b className="text-ink">every list, wish and kid, and its invite link</b>. This can&apos;t
         be undone.
       </p>
       <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="text-label font-bold">
+        <label htmlFor={`${id}-name`} className="text-label font-semibold">
           Type <span className="break-words">{familyName}</span> to confirm
         </label>
         <input
@@ -228,7 +227,7 @@ function ConfirmDelete({
           className={FIELD}
         />
         {mismatch && (
-          <p id={`${id}-error`} className="text-label font-bold text-new-ink">
+          <p id={`${id}-error`} className="text-label font-semibold text-berry">
             That isn&apos;t the family&apos;s name.
           </p>
         )}

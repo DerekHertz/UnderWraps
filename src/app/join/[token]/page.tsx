@@ -7,8 +7,7 @@ import { joinFamily } from "@/family/actions";
 import { getJoinDecision } from "@/family/queries";
 import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
-import { Skeleton } from "@/ui/Skeleton";
-import { WelcomeLayout } from "@/ui/WelcomeLayout";
+import { BrandLockup, WELCOME_LEAD, WELCOME_TITLE, WelcomeLayout } from "@/ui/WelcomeLayout";
 
 export const metadata: Metadata = { title: "Join a family" };
 
@@ -19,7 +18,12 @@ export const metadata: Metadata = { title: "Join a family" };
 export default function JoinPage({ params }: PageProps<"/join/[token]">) {
   return (
     <WelcomeLayout>
-      <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+      <BrandLockup />
+      <Suspense
+        fallback={
+          <span className="mt-[26px] block h-48 w-full max-w-[460px] rounded-panel bg-white/15 motion-safe:animate-pulse" />
+        }
+      >
         <JoinForRequest params={params} />
       </Suspense>
     </WelcomeLayout>
@@ -35,11 +39,11 @@ async function JoinForRequest({ params }: Pick<PageProps<"/join/[token]">, "para
   if (decision.status === "invalid") {
     return (
       <>
-        <h1 className="text-cobalt">This invite link isn&apos;t valid anymore</h1>
-        <p className="text-lead text-ink-2">
+        <h1 className={WELCOME_TITLE}>This invite link isn&apos;t valid anymore</h1>
+        <p className={WELCOME_LEAD}>
           It may have been reset. Ask whoever sent it for the new link.
         </p>
-        <Link href="/" className={buttonClasses("secondary")}>
+        <Link href="/" className={cx(buttonClasses("on-cloth"), "mt-[22px]")}>
           Go home
         </Link>
       </>
@@ -47,7 +51,7 @@ async function JoinForRequest({ params }: Pick<PageProps<"/join/[token]">, "para
   }
 
   const heading = (
-    <h1 className="wrap-anywhere text-cobalt">
+    <h1 className={cx(WELCOME_TITLE, "wrap-anywhere")}>
       You&apos;re invited to the {decision.family.name} family
     </h1>
   );
@@ -56,11 +60,11 @@ async function JoinForRequest({ params }: Pick<PageProps<"/join/[token]">, "para
     return (
       <>
         {heading}
-        <p className="text-lead wrap-anywhere text-ink-2">
+        <p className={cx(WELCOME_LEAD, "wrap-anywhere")}>
           You&apos;re already in the {decision.ownFamily.name} family, and for now an account can be
           in one family.
         </p>
-        <Link href="/" className={buttonClasses("secondary")}>
+        <Link href="/" className={cx(buttonClasses("on-cloth"), "mt-[22px]")}>
           Go to your family
         </Link>
       </>
@@ -70,13 +74,16 @@ async function JoinForRequest({ params }: Pick<PageProps<"/join/[token]">, "para
   return (
     <>
       {heading}
-      <p className="text-lead text-ink-2">
+      <p className={WELCOME_LEAD}>
         Make your wishlist, peek at everyone else&apos;s, and nobody ends up with two of the same
         thing.
       </p>
-      <form action={joinFamily}>
+      <form action={joinFamily} className="mt-[22px] max-w-[340px]">
         <input type="hidden" name="token" value={token} />
-        <button type="submit" className={cx(buttonClasses("primary"), "w-full")}>
+        <button
+          type="submit"
+          className={cx(buttonClasses("on-cloth"), "min-h-[52px] w-full text-[16.5px]")}
+        >
           Join the family
         </button>
       </form>

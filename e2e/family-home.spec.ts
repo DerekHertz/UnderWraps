@@ -111,13 +111,37 @@ async function horizontalOverflow(page: Page) {
   );
 }
 
-/** The height of each link and button in the header: 44 each when every one fits on one line. */
-async function headerItemHeights(page: Page) {
-  return page
-    .getByRole("banner")
-    .evaluate((header) =>
-      [...header.querySelectorAll("a, button")].map((el) => el.getBoundingClientRect().height),
-    );
+/**
+ * The phone header: the brand bar holds one row (60px), and every link on screen in it (the
+ * wordmark, then the four tabs along the bottom) is a 44px touch target whose label fits on its line.
+ */
+async function expectPhoneHeader(page: Page) {
+  const { bar, targets } = await page.getByRole("banner").evaluate((header) => ({
+    bar: header.querySelector(".appbar-in")!.getBoundingClientRect().height,
+    targets: [...header.querySelectorAll("a, button")]
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => {
+        const { width, height } = el.getBoundingClientRect();
+        const label = el.querySelector("span") ?? el;
+        const lines = Math.round(
+          label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight),
+        );
+        return { name: el.textContent!.trim(), width, height, lines };
+      }),
+  }));
+  expect(bar).toBe(60);
+  expect(targets.map((t) => t.name)).toEqual([
+    "Under Wraps",
+    "Family",
+    "My list",
+    "Shopping",
+    "Account",
+  ]);
+  for (const t of targets) {
+    expect.soft(t.height, `${t.name} height`).toBeGreaterThanOrEqual(44);
+    expect.soft(t.width, `${t.name} width`).toBeGreaterThanOrEqual(44);
+    expect.soft(t.lines, `${t.name} lines`).toBe(1);
+  }
 }
 
 async function shoot(page: Page, testInfo: TestInfo, name: string) {
@@ -141,20 +165,38 @@ test("family home lists all members with my card first", async ({ page, browser 
   await seed(ben, { items: BEN_WISHES.slice(0, 3) });
 
   await page.goto("/");
+  // Your own row says how many wishes you have and nothing else; everyone else's also says how many
+  // nobody is getting yet. Kids are listed apart, under who manages them.
   await expect(memberCards(page)).toHaveText([
-    /My list\s*Ann Whitfield\s*2 wishes$/,
-    /Ben Okafor\s*3 wishes$/,
-    /Maya\s*Kid\s*Managed by you\s*1 wish$/,
+    /^My list\s*2 wishes · Ann Whitfield\s*Add a wish$/,
+    /^Ben Okafor\s*3 wishes · 3 still open$/,
+    /^Maya\s*1 wish · 1 still open$/,
   ]);
-  await expect(memberCards(page).first().getByRole("link")).toHaveAttribute("href", "/my-list");
+  await expect(
+    memberCards(page)
+      .first()
+      .getByRole("link", { name: /^My list/ }),
+  ).toHaveAttribute("href", "/my-list");
+  await expect(page.getByRole("heading", { level: 2, name: /^Kids/ })).toContainText(
+    "you manage Maya's list",
+  );
   await shoot(page, testInfo, "home");
 
   await ben.reload();
   await expect(memberCards(ben)).toHaveText([
-    /My list\s*Ben Okafor\s*3 wishes$/,
-    /Ann Whitfield\s*2 wishes$/,
-    /Maya\s*Kid\s*Managed by Ann Whitfield\s*1 wish$/,
+    /^My list\s*3 wishes · Ben Okafor\s*Add a wish$/,
+    /^Ann Whitfield\s*2 wishes · 2 still open$/,
+    /^Maya\s*Managed by Ann Whitfield · 1 wish · 1 still open$/,
   ]);
+  // Everyone wears the same cloth for every viewer: Ben's bundle on Ann's home is the one on his.
+  const bensCloth = await ben
+    .locator('[data-member="me"] [data-cloth]')
+    .first()
+    .getAttribute("data-cloth");
+  expect(bensCloth).toMatch(/^[a-z]+-[a-z]+$/);
+  await expect(
+    memberCards(page).filter({ hasText: "Ben Okafor" }).locator("[data-cloth]"),
+  ).toHaveAttribute("data-cloth", bensCloth!);
   // #5's invite link is still one tap from home.
   await expect(ben.getByRole("link", { name: "Get invite link" })).toHaveAttribute(
     "href",
@@ -231,11 +273,11 @@ test("no horizontal scroll at 390px", async ({ page, browser }, testInfo) => {
   await page.goto("/");
   await expect(memberCards(page)).toHaveCount(3);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-  // Wordmark, Family, My list, Account and Sign out all fit on one line. Text widths differ a little
-  // between platforms, so the bar must fit with room to spare: 375px is the narrowest common phone.
-  expect(await headerItemHeights(page)).toEqual([44, 44, 44, 44, 44]);
+  // The wordmark and the four tabs each fit on one line. Text widths differ a little between
+  // platforms, so the bar must fit with room to spare: 375px is the narrowest common phone.
+  await expectPhoneHeader(page);
   await page.setViewportSize({ width: 375, height: 844 });
-  expect(await headerItemHeights(page)).toEqual([44, 44, 44, 44, 44]);
+  await expectPhoneHeader(page);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 390, height: 844 });
 

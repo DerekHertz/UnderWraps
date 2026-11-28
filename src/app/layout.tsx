@@ -1,21 +1,22 @@
 import type { Metadata, Viewport } from "next";
-import { Atkinson_Hyperlegible, Young_Serif } from "next/font/google";
+import { Albert_Sans, Kaisei_Opti } from "next/font/google";
 import { APP_DESCRIPTION, APP_NAME } from "@/config/app";
+import { BundleSprite } from "@/ui/cloth/PersonBundle";
+import { WINTER } from "@/ui/winter/winter";
 import "./globals.css";
 
-// Display: headings, prices, the wordmark and initials. Body: everything else, picked for legibility.
-const youngSerif = Young_Serif({
-  weight: "400",
+// Display: names only (page and section titles, the wordmark, prices in an opened wish). Body:
+// every working job. DESIGN.md "Typography".
+const kaiseiOpti = Kaisei_Opti({
+  weight: ["700"],
   subsets: ["latin"],
   display: "swap",
-  variable: "--font-young-serif",
+  variable: "--font-kaisei-opti",
 });
-const atkinson = Atkinson_Hyperlegible({
-  weight: ["400", "700"],
-  style: ["normal", "italic"],
+const albertSans = Albert_Sans({
   subsets: ["latin"],
   display: "swap",
-  variable: "--font-atkinson",
+  variable: "--font-albert-sans",
 });
 
 // Pages set their own title ("My list"); the template adds the name. Icons come from the files
@@ -31,18 +32,24 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // The browser's own chrome is the night sky every page's header starts from.
+  themeColor: "#131a3d",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    // data-season is set before paint by <SeasonScript> on pages that use the Christmas layer.
+    // data-season is the winter layer's one switch (src/ui/winter/winter.ts). The /dev pages can
+    // override it before paint with <SeasonScript>.
     <html
       lang="en"
-      data-season="off"
-      className={`${youngSerif.variable} ${atkinson.variable} h-full antialiased`}
+      data-season={WINTER ? "xmas" : "off"}
+      className={`${kaiseiOpti.variable} ${albertSans.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="flex min-h-full flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        <BundleSprite />
+        {children}
+      </body>
     </html>
   );
 }

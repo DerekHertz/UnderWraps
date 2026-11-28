@@ -9,10 +9,10 @@ import { joinNames } from "@/ui/claim";
 import { EmptyState } from "@/ui/EmptyState";
 import { formatPrice, shortName } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
-import { MiniBundle } from "@/ui/MiniBundle";
+import { PersonBundle } from "@/ui/cloth/PersonBundle";
 import { Skeleton } from "@/ui/Skeleton";
-import { mainNav } from "../nav";
 import { SignedInHeader } from "../SignedInHeader";
+import { SlimBand } from "@/ui/shell/Band";
 import { BoughtToggle } from "./BoughtToggle";
 
 export const metadata: Metadata = { title: "My shopping list" };
@@ -25,19 +25,20 @@ export const metadata: Metadata = { title: "My shopping list" };
 export default function ShoppingPage() {
   return (
     <>
-      <Suspense fallback={<div className="h-[60px] laptop:h-[72px]" />}>
-        <SignedInHeader nav={mainNav()} />
+      <Suspense>
+        <SignedInHeader current="shopping" />
       </Suspense>
+      <SlimBand />
       <main className="mx-auto grid w-full max-w-[760px] content-start gap-4 px-4 pt-2 pb-16 laptop:pt-6 laptop:pb-24">
         <Link
           href="/"
-          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 justify-self-start font-bold text-ink-2 no-underline"
+          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 justify-self-start font-bold text-ink-soft no-underline"
         >
           <Icon name="back" />
           <span>Family</span>
         </Link>
         <h1>My shopping list</h1>
-        <Suspense fallback={<Skeleton className="h-64 w-full rounded-lg" />}>
+        <Suspense fallback={<Skeleton className="h-64 w-full rounded-panel" />}>
           <Shopping />
         </Suspense>
       </main>
@@ -93,13 +94,13 @@ function Totals({ totals }: { totals: ShoppingTotals }) {
             : `You're in on ${plural(group, "group gift")}`}
         </h2>
         {claimed > 0 && (
-          <p className="text-label text-ink-2">
+          <p className="text-label text-ink-soft">
             for {plural(recipients, "person", "people")} · {bought} bought ·{" "}
             <b className="text-ink">{formatPrice(totals.spentCents)} spent</b>
           </p>
         )}
         {notes.map((note) => (
-          <p key={note} className="text-label text-ink-2">
+          <p key={note} className="text-label text-ink-soft">
             {note}
           </p>
         ))}
@@ -113,13 +114,13 @@ function Person({ person }: { person: ShoppingPerson }) {
   return (
     <section aria-labelledby={headingId} className="grid gap-2">
       <div className="mt-2 flex items-center gap-3">
-        <MiniBundle personId={person.id} name={person.displayName} />
+        <PersonBundle memberId={person.id} size={56} />
         <h2 id={headingId} className="min-w-0 flex-1 font-display text-section break-words">
           For {person.displayName}
         </h2>
         <Link
           href={memberPath(person.id)}
-          className="-mr-1.5 inline-flex min-h-11 shrink-0 items-center gap-1 font-bold text-ink-2 no-underline"
+          className="-mr-1.5 inline-flex min-h-11 shrink-0 items-center gap-1 font-bold text-ink-soft no-underline"
         >
           <span>List</span>
           <Icon name="forward" />
@@ -157,14 +158,14 @@ function Entry({ entry }: { entry: ShoppingEntry }) {
           >
             {entry.title}
           </a>
-          <span className="inline-flex min-h-11 shrink-0 items-center font-display text-lead text-cobalt">
+          <span className="inline-flex min-h-11 shrink-0 items-center font-display text-lead text-ink">
             {price}
           </span>
         </div>
         {(entry.group || (!organizes && entry.bought)) && (
-          <p className="flex flex-wrap items-center gap-1.5 text-label text-ink-2">
+          <p className="flex flex-wrap items-center gap-1.5 text-label text-ink-soft">
             {!organizes && entry.bought && (
-              <span className="inline-flex items-center gap-1 rounded-pill bg-me-bg py-[3px] pr-[9px] pl-1.5 text-meta font-bold text-me-ink">
+              <span className="inline-flex items-center gap-1 rounded-chip bg-primary py-[3px] pr-[9px] pl-1.5 text-meta font-semibold text-on-primary">
                 <Icon name="check" size={15} />
                 Bought
               </span>

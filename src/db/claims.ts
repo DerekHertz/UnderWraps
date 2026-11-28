@@ -1,4 +1,4 @@
-import { and, eq, ne, sql, type SQL } from "drizzle-orm";
+import { and, count, eq, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./client";
 import type { ClaimId, ItemId, MemberId } from "./ids";
@@ -52,6 +52,29 @@ export async function claimsVisibleTo(
     .where(and(eq(claims.ownerMemberId, listOwner), ne(claims.ownerMemberId, viewer)))
     .orderBy(claims.createdAt);
   return rows.map(({ boughtAt, ...claim }) => ({ ...claim, bought: boughtAt !== null }));
+}
+
+/**
+ * How many wishes on each list someone is getting, for the family home's "3 still open". The same
+ * redaction as claimsVisibleTo, in the query: never the viewer's own list (an owner gets no count
+ * of their own wishes, not even a zero), and nothing outside the viewer's family. A kid's list
+ * counts like anyone else's, so the kid's managers see it.
+ */
+export async function claimedCountsVisibleTo(
+  db: Db,
+  viewer: MemberId,
+): Promise<Map<MemberId, number>> {
+  const viewerMember = alias(members, "viewer");
+  const rows = await db
+    .select({ ownerId: claims.ownerMemberId, n: count() })
+    .from(claims)
+    .innerJoin(
+      viewerMember,
+      and(eq(viewerMember.id, viewer), eq(viewerMember.familyId, claims.familyId)),
+    )
+    .where(ne(claims.ownerMemberId, viewer))
+    .groupBy(claims.ownerMemberId);
+  return new Map(rows.map((r) => [r.ownerId, r.n]));
 }
 
 /**

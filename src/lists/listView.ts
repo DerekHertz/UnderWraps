@@ -3,7 +3,7 @@ import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { redactForViewer } from "@/claims/redaction";
 import type { Db } from "@/db";
-import { claimsVisibleTo } from "@/db/claims";
+import { claimedCountsVisibleTo, claimsVisibleTo } from "@/db/claims";
 import type { ClaimId, FamilyId, ItemId, MemberId } from "@/db/ids";
 import { items, kidManagers, members, type MemberKind } from "@/db/schema";
 import { LIST_ORDER } from "./order";
@@ -75,8 +75,14 @@ export type ListView = OwnerListView | ViewerListView;
 /** A member card on the family home. */
 export type MemberCard = Member & { itemCount: number };
 
-/** The family home: the viewer's own card, then everyone else, oldest member first. */
-export type FamilyHomeView = { me: MemberCard; others: MemberCard[] };
+/** Someone else's card: also how many of their wishes nobody is getting yet. */
+export type OtherMemberCard = MemberCard & { stillOpen: number };
+
+/**
+ * The family home: the viewer's own card, then everyone else, oldest member first. Only the others
+ * carry a claim-derived count; the viewer's own card has no field that could hold one.
+ */
+export type FamilyHomeView = { me: MemberCard; others: OtherMemberCard[] };
 
 /**
  * `memberId`'s list as `viewer` may see it, or null when there is no such member in the viewer's
@@ -117,19 +123,23 @@ function wishesOf(db: Db, familyId: FamilyId, ownerId: MemberId): Promise<ListIt
  * the viewer is no longer among them: they left or were removed after the session resolved them.
  */
 export async function getFamilyHomeView(db: Db, viewer: Viewer): Promise<FamilyHomeView | null> {
-  const [everyone, counts] = await Promise.all([
+  const [everyone, counts, claimed] = await Promise.all([
     membersIn(db, viewer.familyId),
     db
       .select({ memberId: items.ownerMemberId, n: count() })
       .from(items)
       .where(eq(items.familyId, viewer.familyId))
       .groupBy(items.ownerMemberId),
+    claimedCountsVisibleTo(db, viewer.id),
   ]);
   const countOf = new Map(counts.map((c) => [c.memberId, c.n]));
   const cards = everyone.map((m) => ({ ...m, itemCount: countOf.get(m.id) ?? 0 }));
   const me = cards.find((c) => c.id === viewer.id);
   if (!me) return null;
-  return { me, others: cards.filter((c) => c.id !== viewer.id) };
+  const others = cards
+    .filter((c) => c.id !== viewer.id)
+    .map((c) => ({ ...c, stillOpen: Math.max(0, c.itemCount - (claimed.get(c.id) ?? 0)) }));
+  return { me, others };
 }
 
 /** The family's members (or just `only`), oldest first, each kid with their managers. */

@@ -67,7 +67,9 @@ test.describe("with test sign-in (next dev, AUTH_TEST_MODE=1)", () => {
     await page.goto("/sign-in");
     await expect(page).toHaveURL(`${TEST_AUTH_URL}/`);
 
-    await page.getByRole("button", { name: "Sign out" }).click();
+    // Sign out lives on Account, one tap from every page.
+    await page.getByRole("banner").getByRole("link", { name: "Account" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/sign-in$/);
 
     // The session is gone, not just hidden: / redirects again.

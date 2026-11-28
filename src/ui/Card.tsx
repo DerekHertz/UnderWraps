@@ -3,8 +3,8 @@ import { cx } from "./cx";
 import { clothClass, type Cloth } from "./gift";
 
 /**
- * A paper card. With `cloth`, a 10px strip of that cloth runs down the left edge: the owner's own
- * wishes are plain cards like this, never wrapped (you know what's in them).
+ * A panel (DESIGN.md "Panels"): white, 18px corners, nearly flat on the snow. Never nested. With
+ * `cloth`, a strip of that cloth runs down the left edge (the owner's list editor, until #71).
  */
 export function Card({
   cloth,
@@ -15,7 +15,7 @@ export function Card({
   return (
     <div
       className={cx(
-        "overflow-hidden rounded-lg bg-card shadow-card",
+        "overflow-hidden rounded-panel bg-surface shadow-panel",
         cloth && "grid grid-cols-[10px_minmax(0,1fr)]",
         className,
       )}
@@ -32,3 +32,6 @@ export function Card({
     </div>
   );
 }
+
+/** Card under its design-system name. */
+export const Panel = Card;

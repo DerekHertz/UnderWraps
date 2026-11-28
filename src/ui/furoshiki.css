@@ -1,15 +1,15 @@
 /*
- * The furoshiki: cloth patterns, the wrapped tile with its untie, the pile, and the mini bundle avatar.
+ * The furoshiki wish tile (until #71): cloth patterns, the wrapped tile with its untie, and the pile.
  * Ported from mockups/final-a-furoshiki/style.css onto the tokens in theme.css. State lives in data
  * attributes set by WrappedTile.tsx (data-size, data-claim, data-state), never in ad-hoc classes.
  */
 
 /* ---------- Cloths ----------
  * Six traditional patterns recoloured into the palette. Each sets --cloth (a full background) on any
- * element (tile, mini bundle, sheet band, card edge). Text never sits on a cloth. */
+ * element (tile, sheet band, card edge). Text never sits on a cloth. */
 .cloth-wave {
-  --a: var(--color-cobalt);
-  --b: var(--color-bg);
+  --a: var(--color-dye-ai);
+  --b: var(--color-dye-ai-tint);
   --cloth:
     radial-gradient(
         circle at 100% 150%,
@@ -69,74 +69,81 @@
 }
 .cloth-shibori {
   --cloth:
-    radial-gradient(circle, var(--color-card) 0 1.8px, transparent 2.4px) 0 0 / 22px 22px,
+    radial-gradient(circle, var(--color-dye-kaki-tint) 0 1.8px, transparent 2.4px) 0 0 / 22px 22px,
     radial-gradient(
         circle,
         transparent 3.6px,
-        color-mix(in srgb, var(--color-card) 92%, transparent) 4.2px 6px,
+        color-mix(in srgb, var(--color-dye-kaki-tint) 92%, transparent) 4.2px 6px,
         transparent 6.6px
       )
       0 0 / 22px 22px,
-    radial-gradient(circle, var(--color-butter) 0 2.2px, transparent 2.8px) 11px 11px / 22px 22px,
-    var(--color-tomato);
+    radial-gradient(circle, var(--color-dye-kaki-tint) 0 2.2px, transparent 2.8px) 11px 11px / 22px
+      22px,
+    var(--color-dye-kaki);
 }
 .cloth-lattice {
   --cloth:
     linear-gradient(
         90deg,
-        color-mix(in srgb, var(--color-card) 75%, transparent) 0 2px,
+        color-mix(in srgb, var(--color-dye-karashi-tint) 75%, transparent) 0 2px,
         transparent 2px
       )
       0 0 / 14px 14px,
-    linear-gradient(color-mix(in srgb, var(--color-card) 75%, transparent) 0 2px, transparent 2px) 0
-      0 / 14px 14px,
+    linear-gradient(
+        color-mix(in srgb, var(--color-dye-karashi-tint) 75%, transparent) 0 2px,
+        transparent 2px
+      )
+      0 0 / 14px 14px,
     linear-gradient(
         90deg,
-        color-mix(in srgb, var(--color-tomato) 70%, transparent) 0 3px,
+        color-mix(in srgb, var(--color-dye-karashi-tint) 70%, transparent) 0 3px,
         transparent 3px
       )
       5px 0 / 42px 42px,
-    linear-gradient(color-mix(in srgb, var(--color-tomato) 70%, transparent) 0 3px, transparent 3px)
+    linear-gradient(
+        color-mix(in srgb, var(--color-dye-karashi-tint) 70%, transparent) 0 3px,
+        transparent 3px
+      )
       0 5px / 42px 42px,
-    var(--color-butter);
+    var(--color-dye-karashi);
 }
 .cloth-cloud {
-  /* Cloud scroll motif. A data URI can't read a CSS variable: the stroke is --color-cobalt (#2d4cb3). */
-  --cloud-motif: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2244%22%20viewBox%3D%220%200%2064%2044%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%232d4cb3%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M5%2030c-1-6%206-9%2010-5%200-7%2011-9%2014-2%203-4%2011-3%2010%204%22%2F%3E%3Cpath%20d%3D%22M15%2026c1-3%206-3%206%201%200%203-5%204-5%201%22%2F%3E%3Cpath%20d%3D%22M38%2012c0-4%205-6%208-3%201-5%209-5%2010%200%203-1%206%201%205%204%22%2F%3E%3Cpath%20d%3D%22M46%2010c1-2%204-1%204%201s-3%202-3%200%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+  /* Cloud scroll motif. A data URI can't read a CSS variable: the stroke is --color-dye-matsu-tint (#a6c9b6). */
+  --cloud-motif: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2244%22%20viewBox%3D%220%200%2064%2044%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23a6c9b6%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M5%2030c-1-6%206-9%2010-5%200-7%2011-9%2014-2%203-4%2011-3%2010%204%22%2F%3E%3Cpath%20d%3D%22M15%2026c1-3%206-3%206%201%200%203-5%204-5%201%22%2F%3E%3Cpath%20d%3D%22M38%2012c0-4%205-6%208-3%201-5%209-5%2010%200%203-1%206%201%205%204%22%2F%3E%3Cpath%20d%3D%22M46%2010c1-2%204-1%204%201s-3%202-3%200%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
   --cloth:
-    var(--cloud-motif) 0 0 / 64px 44px, var(--cloud-motif) 32px 22px / 64px 44px, var(--color-mint);
+    var(--cloud-motif) 0 0 / 64px 44px, var(--cloud-motif) 32px 22px / 64px 44px,
+    var(--color-dye-matsu);
 }
 .cloth-kasuri {
   --cloth:
-    linear-gradient(var(--color-pink) 0 6px, transparent 6px) 0 0 / 100% 22px,
-    linear-gradient(var(--color-pink) 0 6px, transparent 6px) 12px 11px / 100% 22px,
+    linear-gradient(var(--color-dye-azuki) 0 6px, transparent 6px) 0 0 / 100% 22px,
+    linear-gradient(var(--color-dye-azuki) 0 6px, transparent 6px) 12px 11px / 100% 22px,
     repeating-linear-gradient(
       90deg,
-      var(--color-pink) 0 9px,
-      var(--color-card) 9px 12px,
-      var(--color-pink) 12px 22px,
-      var(--color-tomato) 22px 24px,
-      var(--color-pink) 24px 34px
+      var(--color-dye-azuki) 0 9px,
+      var(--color-dye-azuki-tint) 9px 12px,
+      var(--color-dye-azuki) 12px 22px,
+      var(--color-dye-azuki-tint) 22px 24px,
+      var(--color-dye-azuki) 24px 34px
     ),
-    var(--color-pink);
+    var(--color-dye-azuki);
 }
 .cloth-rings {
   --cloth:
     radial-gradient(
         circle at 50% 50%,
         transparent 5px,
-        color-mix(in srgb, var(--color-pink) 95%, transparent) 5.5px 7px,
+        color-mix(in srgb, var(--color-dye-fuji-tint) 95%, transparent) 5.5px 7px,
         transparent 7.5px
       )
       0 0 / 26px 26px,
-    radial-gradient(circle at 50% 50%, var(--color-butter) 0 1.8px, transparent 2.4px) 13px 13px /
-      26px 26px,
-    var(--color-ink);
+    radial-gradient(circle at 50% 50%, var(--color-dye-fuji-tint) 0 1.8px, transparent 2.4px) 13px
+      13px / 26px 26px,
+    var(--color-dye-fuji);
 }
 
 /* Light and shade shared by cloth parts. */
-.gift,
-.mini {
+.gift {
   --hi-12: color-mix(in srgb, var(--color-white) 12%, transparent);
   --hi-14: color-mix(in srgb, var(--color-white) 14%, transparent);
   --hi-16: color-mix(in srgb, var(--color-white) 16%, transparent);
@@ -202,7 +209,7 @@
   height: 100%;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: none;
   font: inherit;
   color: inherit;
@@ -240,7 +247,7 @@
   bottom: 0;
   top: calc(var(--k) * 0.6);
   border-radius: 40%;
-  background: color-mix(in srgb, var(--color-pool) 30%, transparent);
+  background: color-mix(in srgb, var(--color-shade) 30%, transparent);
   filter: blur(10px);
   transform: translateY(8px);
 }
@@ -248,7 +255,7 @@
   transform: translateY(-4px);
 }
 .gift:focus-visible {
-  outline: 3px solid var(--color-cobalt);
+  outline: 3px solid var(--color-berry);
   outline-offset: 4px;
 }
 
@@ -387,7 +394,7 @@
   top: calc(var(--k) * 0.7);
   bottom: 48px;
   width: 1.5px;
-  background: var(--color-knot-string);
+  background: var(--color-ink-soft);
 }
 
 /* A's hanging gift tag: cut top corners, a punched hole, rotated -1deg. It carries all the copy. */
@@ -402,7 +409,7 @@
   align-items: flex-start;
   gap: 2px;
   padding: 16px 12px 10px;
-  background: var(--color-card);
+  background: var(--color-surface);
   clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%, 0 12px);
   border-radius: 0 0 8px 8px;
   filter: drop-shadow(var(--drop-shadow-tag));
@@ -417,8 +424,8 @@
   height: 8px;
   margin-left: -4px;
   border-radius: 50%;
-  background: var(--color-bg);
-  box-shadow: inset 0 0 0 1.5px var(--color-line-2);
+  background: var(--color-ground);
+  box-shadow: inset 0 0 0 1.5px var(--color-line);
 }
 .gift .t-title {
   font-weight: 700;
@@ -431,7 +438,7 @@
 }
 .gift .t-price {
   font: 400 var(--text-tile-price) / 1.15 var(--font-display);
-  color: var(--color-cobalt);
+  color: var(--color-ink);
 }
 .gift .tag .t-chips {
   display: flex;
@@ -453,7 +460,7 @@
   width: var(--photo);
   aspect-ratio: 1;
   border: 1.5px solid var(--color-line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-chip);
 }
 
 /* Claimed by someone else: the cloth and knot go grey and the price steps back. Never in owner view:
@@ -465,7 +472,7 @@
   filter: saturate(0.2) brightness(1.1) contrast(0.85) drop-shadow(0 3px 2px var(--sh-20));
 }
 .gift[data-claim="other"] .t-price {
-  color: var(--color-ink-2);
+  color: var(--color-ink-soft);
 }
 
 /* The wish card that settles on the open cloth, and the breath of air. Both invisible until untying. */
@@ -481,8 +488,8 @@
   justify-content: center;
   gap: 3px;
   padding: 12px 14px;
-  background: var(--color-card);
-  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border-radius: var(--radius-control);
   box-shadow:
     0 8px 18px -10px color-mix(in srgb, var(--color-ink) 55%, transparent),
     inset 0 0 0 1.5px var(--color-line);
@@ -490,7 +497,7 @@
 }
 .gift .in-store {
   font-size: var(--text-meta);
-  color: var(--color-ink-2);
+  color: var(--color-ink-soft);
 }
 .gift .in-title {
   font-weight: 700;
@@ -498,7 +505,7 @@
 }
 .gift .in-price {
   font: 400 22px/1.1 var(--font-display);
-  color: var(--color-cobalt);
+  color: var(--color-ink);
 }
 .gift .wind {
   position: absolute;
@@ -511,7 +518,7 @@
 }
 .gift .wind path {
   fill: none;
-  stroke: color-mix(in srgb, var(--color-cobalt) 38%, transparent);
+  stroke: color-mix(in srgb, var(--color-ink) 38%, transparent);
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-dasharray: 260;
@@ -776,95 +783,6 @@
   }
 }
 
-/* ---------- Mini bundle ----------
- * A small pouch with two knot ears and an initial sticker, 42x34: the family avatar. */
-.mini {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 34px;
-  margin-top: 10px;
-  border-radius: 42% 42% 30% 30% / 46% 46% 30% 30%;
-  background: linear-gradient(var(--hi-16), var(--sh-14)), var(--cloth);
-  box-shadow: inset 0 -3px 0 var(--sh-12);
-}
-.mini::before,
-.mini::after {
-  content: "";
-  position: absolute;
-  top: -10px;
-  width: 16px;
-  height: 14px;
-  background: linear-gradient(170deg, var(--hi-16), var(--sh-26) 85%), var(--cloth);
-  box-shadow: inset 0 0 0 1px var(--sh-20);
-}
-.mini::before {
-  left: 5px;
-  border-radius: 4% 96% 8% 92% / 4% 92% 8% 96%;
-  rotate: -24deg;
-}
-.mini::after {
-  right: 5px;
-  border-radius: 96% 4% 92% 8% / 92% 4% 96% 8%;
-  rotate: 24deg;
-}
-.mini .mini-nub {
-  position: absolute;
-  z-index: 1;
-  left: 50%;
-  top: -5px;
-  width: 12px;
-  height: 9px;
-  translate: -50% 0;
-  border-radius: 46% 46% 40% 40%;
-  background: linear-gradient(var(--sh-04), var(--sh-30)), var(--cloth);
-  box-shadow: inset 0 0 0 1px var(--sh-20);
-}
-.mini .mini-sticker {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  margin-top: 4px;
-  border-radius: 50%;
-  background: var(--color-card);
-  color: var(--color-ink);
-  font: 400 14px/1 var(--font-display);
-  box-shadow: 0 1px 0 var(--sh-18);
-}
-.mini[data-size="lg"] {
-  width: 64px;
-  height: 52px;
-  margin-top: 16px;
-}
-.mini[data-size="lg"]::before,
-.mini[data-size="lg"]::after {
-  top: -15px;
-  width: 24px;
-  height: 21px;
-}
-.mini[data-size="lg"]::before {
-  left: 8px;
-}
-.mini[data-size="lg"]::after {
-  right: 8px;
-}
-.mini[data-size="lg"] .mini-nub {
-  top: -8px;
-  width: 18px;
-  height: 13px;
-}
-.mini[data-size="lg"] .mini-sticker {
-  width: 36px;
-  height: 36px;
-  margin-top: 6px;
-  font-size: 21px;
-}
-
 /* ---------- Reduced motion ----------
  * No untie, no hover lift, the pile doesn't fade. WrappedTile already skips the untying state; this is
  * the belt to its braces. */
@@ -883,31 +801,5 @@
   .pile:has(.gift:is([data-state="untying"], [data-state="untied"])) .gift[data-state="wrapped"] {
     opacity: 1;
     filter: none;
-  }
-}
-
-/* ---------- The stack ----------
- * A decorative heap of wrapped gifts (sign-in). Each gift places itself with --x/--y/--w/--h/--r. */
-.stack {
-  position: relative;
-  width: 330px;
-  height: 240px;
-}
-.stack .gift {
-  position: absolute;
-  left: var(--x);
-  bottom: calc(10px - var(--y));
-  width: var(--w);
-  height: var(--h);
-  rotate: var(--r);
-  cursor: default;
-}
-.stack .gift:hover {
-  transform: none;
-}
-@variant laptop {
-  .stack {
-    transform: scale(1.55);
-    transform-origin: bottom center;
   }
 }

@@ -1,23 +1,30 @@
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from "react";
 import { cx } from "./cx";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost";
+/**
+ * primary: night ink, one per view. quiet: a 1.5px line, fills with sunk on hover. on-cloth: white
+ * on a cloth header or the night sky. plain: no border, for icon actions and dismissals.
+ */
+export type ButtonVariant = "primary" | "quiet" | "on-cloth" | "plain";
 export type ButtonSize = "md" | "sm";
 
+// 11px corners, never a pill (DESIGN.md "Buttons"). A press scales to 0.98.
 const BASE =
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-pill border-2 font-body font-bold leading-none no-underline cursor-pointer transition-colors duration-150";
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control border-[1.5px] font-body font-semibold leading-none no-underline cursor-pointer transition-[background-color,transform] duration-150 ease-out active:scale-[.98] disabled:cursor-not-allowed disabled:active:scale-100";
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  // A solid cobalt pill on a 3px shelf. Disabled drops the shelf and goes flat grey (5.3:1).
+  // Hover warms 14% toward berry. Disabled goes flat: sunk with soft ink.
   primary:
-    "border-transparent bg-cobalt text-white shadow-button-primary hover:bg-cobalt-deep disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-ink disabled:shadow-none",
-  secondary: "bg-card text-ink border-ink hover:bg-bg",
-  ghost: "border-transparent bg-transparent text-ink hover:bg-ink/6",
+    "border-primary bg-primary text-on-primary hover:bg-[color-mix(in_srgb,var(--color-primary)_86%,var(--color-berry))] disabled:border-sunk disabled:bg-sunk disabled:text-ink-soft",
+  quiet:
+    "border-line bg-transparent text-ink hover:bg-sunk disabled:text-ink-soft disabled:hover:bg-transparent",
+  "on-cloth": "border-white bg-white text-night-ink hover:bg-snow disabled:opacity-70",
+  plain: "border-transparent bg-transparent text-ink hover:bg-sunk disabled:text-ink-soft",
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  md: "min-h-12 px-[22px] text-body",
-  sm: "min-h-11 px-3 text-label",
+  md: "min-h-[46px] px-[18px] text-label",
+  sm: "min-h-11 px-3.5 text-label",
 };
 
 export function buttonClasses(variant: ButtonVariant = "primary", size: ButtonSize = "md") {

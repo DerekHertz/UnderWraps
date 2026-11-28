@@ -1,10 +1,12 @@
 /*
- * Design tokens (final), from #1 "Design tokens (final)".
- * Source of truth: mockups/final-a-furoshiki/style.css (:root) on design/mockups-r3.
+ * Design tokens: "Their Cloth" (DESIGN.md, approved 28 Nov 2026). DESIGN.md's frontmatter is the
+ * source of truth; mockups/under-wraps-r2/_tools/css.mjs is the reference build.
  *
  * Tailwind's default palette, radii, shadows and easings are cleared so components can only use
  * these. Components never use ad-hoc hex: if a colour is missing, add a token here first.
- * src/ui/tokens.test.ts reads this file to check AA contrast and the motion durations.
+ * The semantic colours (ground, surface, ink…) flip for dark mode in the block at the end; fixed
+ * colours (night-ink, the dyes) don't. src/ui/tokens.test.ts reads this file to check AA contrast in
+ * both modes, and the motion durations.
  */
 @theme static {
   --color-*: initial;
@@ -13,56 +15,49 @@
   --drop-shadow-*: initial;
   --ease-*: initial;
 
-  /* Colour: base */
-  --color-bg: #f6f2ea; /* oat: page */
-  --color-card: #fffdf8; /* cards, gift tags, sheet, inputs */
-  --color-ink: #1f2440; /* body and heading text */
-  --color-ink-2: #4c5170; /* secondary text */
-  --color-line: #e6ded0; /* dividers */
-  --color-line-2: #d3c9b8; /* input and chip borders */
-  --color-white: #ffffff; /* text on cobalt */
-  --color-cobalt: #2d4cb3; /* primary buttons, prices, links, focus ring */
-  --color-cobalt-deep: #213a8c; /* primary hover, the shelf under primary buttons */
-  --color-cobalt-pale: #e3e8f8; /* invite panel, paste button, round icon buttons */
-  --color-on-cobalt-2: #dfe5fb; /* secondary text on cobalt (event banner date) */
+  /* Colour: the room (light; dark values below) */
+  --color-ground: #eef1f6; /* snow: the page */
+  --color-surface: #ffffff; /* panels, inputs, sheets */
+  --color-sunk: #e2e6ee; /* segmented track, quiet-button hover */
+  --color-ink: #141a36; /* night ink: text */
+  --color-ink-soft: #485070; /* secondary text */
+  --color-line: #d6dbe7; /* hairlines, input borders */
+  --color-berry: #a3262d; /* the one accent: stars, active tab, focus, selection, errors */
+  --color-berry-wash: #f7e7e8; /* behind an error or notice in berry */
+  --color-pine: #1f5a41; /* success text only */
+  --color-primary: #141a36; /* primary button fill */
+  --color-on-primary: #ffffff;
+  --color-shade: rgb(20 26 60); /* the colour of shadows on the page */
+  --color-scrim: rgb(8 10 26 / 0.5);
 
-  /* Colour: cloth (decor only, never text) */
-  --color-butter: #f4cb4f;
-  --color-tomato: #e2583e;
-  --color-pink: #f4a9ba;
-  --color-mint: #a6d8c5;
+  /* Colour: fixed in both modes */
+  --color-white: #ffffff; /* text on cloth and on the night sky */
+  --color-night-ink: #141a36; /* text on white over cloth (on-cloth buttons, mine chip) */
+  --color-snow: #eef1f6; /* on-cloth hover, the bundle's circle in the brand bar */
+  --color-night: #131a3d; /* the night sky, the app icon */
+  --color-sky-top: #0d1330;
+  --color-sky-mid: #1b2658;
+  --color-sky-low: #27356f;
 
-  /* Colour: states */
-  --color-me-bg: #ddefd9; /* claimed by you */
-  --color-me-ink: #24562a;
-  --color-other-bg: #ece6f6; /* claimed by someone else */
-  --color-other-ink: #4e3d7a;
-  --color-new-bg: #fde7b0; /* "2 new" badge */
-  --color-new-ink: #5d4300;
-  --color-disabled-bg: #e7e2d8;
-  --color-disabled-ink: #5f5a50;
-  --color-knot-string: #8a7a64;
-  --color-scrim: rgb(31 36 64 / 0.45);
-
-  /* Colour: light and shade on cloth (from the bundle and knot shadows in #1) */
-  --color-shade: rgb(40 28 16); /* warm shadow inside folds and under the knot */
-  --color-pool: rgb(70 56 36); /* blurred pool under each bundle */
-
-  /* Colour: Christmas accent layer (.xmas only) */
-  --color-fir: #2f5a3d;
-  --color-fir-light: #4f7a52;
-  --color-twig: #6a5038;
-  --color-berry-ring: #b9ae98;
-  --color-wire: #3a3f5c;
-  --color-bulb-cap: #6b6f86;
-  --color-bulb-butter: #f7d672;
-  --color-bulb-pink: #f7b9c7;
-  --color-bulb-mint: #b6e3d2;
-  --color-bulb-peri: #b5c4f6;
-  --color-glow-butter: #f4cb4f;
-  --color-glow-pink: #f4a9ba;
-  --color-glow-mint: #8fd6bb;
-  --color-glow-peri: #8fa6f0;
+  /* Colour: the nine dyes (cloth only), each with the tint that draws its pattern */
+  --color-dye-ai: #22305f;
+  --color-dye-ai-tint: #a9b6de;
+  --color-dye-beni: #a3262d;
+  --color-dye-beni-tint: #e7a19d;
+  --color-dye-kaki: #b9482a;
+  --color-dye-kaki-tint: #efbfa5;
+  --color-dye-matsu: #2c5a49;
+  --color-dye-matsu-tint: #a6c9b6;
+  --color-dye-azuki: #6d3044;
+  --color-dye-azuki-tint: #d8a8b5;
+  --color-dye-karashi: #8c6a1c;
+  --color-dye-karashi-tint: #e2c675;
+  --color-dye-sumi: #2d2d34;
+  --color-dye-sumi-tint: #a3a2a2;
+  --color-dye-fuji: #6c5f9c;
+  --color-dye-fuji-tint: #c6bde4;
+  --color-dye-nando: #2a5460;
+  --color-dye-nando-tint: #9fc3cc;
 
   /* Colour: Google "G" mark on the sign-in button (Google's brand colours, logo only, never text) */
   --color-google-blue: #4285f4;
@@ -71,64 +66,91 @@
   --color-google-red: #ea4335;
 
   /* Type. The font variables come from next/font in src/app/layout.tsx. */
-  --font-display: var(--font-young-serif), Georgia, serif;
-  --font-body: var(--font-atkinson), system-ui, sans-serif;
+  --font-display: var(--font-kaisei-opti), "Hiragino Mincho ProN", Georgia, serif;
+  --font-body: var(--font-albert-sans), system-ui, sans-serif;
 
-  /* Scale: 13 · 15 · 17 · 20 · 26 · 34 · 46, plus the brief's fixed sizes (body 16, tile price 19,
-     detail price 25, detail title 27). 13 is only for chips and meta. */
-  --text-meta: 13px;
+  /* Scale (DESIGN.md typography): caption 12.5–14.5 · label 15 · body 16 · title 21 · headline 25 ·
+     display clamp(34–52). Kaisei Opti only sets names: titles, the wordmark, opened-wish prices. */
+  --text-meta: 12.5px; /* state chips */
   --text-meta--line-height: 1.2;
-  --text-aside: 14px; /* secondary lines in rows and banners (from the mockups) */
-  --text-aside--line-height: 1.45;
-  --text-label: 15px;
-  --text-label--line-height: 1.25;
+  --text-caption: 13.5px; /* fine print, the days line */
+  --text-caption--line-height: 1.4;
+  --text-aside: 14px; /* counts and secondary lines in rows */
+  --text-aside--line-height: 1.4;
+  --text-label: 15px; /* buttons, field labels, person names */
+  --text-label--line-height: 1.3;
   --text-body: 16px;
-  --text-body--line-height: 1.55;
-  --text-lead: 17px;
-  --text-lead--line-height: 1.55;
-  --text-tile-price: 19px;
-  --text-tile-price--line-height: 1.15;
-  --text-section: 20px;
-  --text-section--line-height: 1.2;
-  --text-wordmark: 23px;
+  --text-body--line-height: 1.45;
+  --text-lead: 16.5px; /* the line under a page title */
+  --text-lead--line-height: 1.45;
+  --text-tile-price: 15px;
+  --text-tile-price--line-height: 1.3;
+  --text-wordmark: 19px;
   --text-wordmark--line-height: 1;
-  --text-detail-price: 25px;
-  --text-detail-price--line-height: 1;
-  --text-title: 26px;
+  --text-section: 21px; /* title: section headings */
+  --text-section--line-height: 1.2;
+  --text-section--letter-spacing: -0.005em;
+  --text-detail-price: 22px;
+  --text-detail-price--line-height: 1.1;
+  --text-title: 25px; /* headline: an opened wish */
   --text-title--line-height: 1.15;
-  --text-detail-title: 27px;
+  --text-detail-title: 25px;
   --text-detail-title--line-height: 1.15;
-  --text-h2: 34px;
+  --text-h2: 30px;
   --text-h2--line-height: 1.1;
-  --text-h1: clamp(34px, 5.4vw, 46px);
-  --text-h1--line-height: 1.08;
+  --text-h1: clamp(34px, 5vw, 52px); /* display: one per page, in the cloth header */
+  --text-h1--line-height: 1.04;
   --text-h1--letter-spacing: -0.012em;
 
-  /* Radii */
-  --radius-sm: 8px; /* paste button, small chips */
-  --radius-md: 12px; /* inputs, tiles, wish card */
-  --radius-lg: 16px; /* cards, picks, invite */
-  --radius-xl: 22px; /* sheet, dialog, editor, join card */
-  --radius-pill: 999px; /* buttons, filter chips, claim chips */
+  /* Radii: squared-off and calm. Controls are never pills. */
+  --radius-chip: 7px;
+  --radius-control: 11px; /* buttons, inputs, photos */
+  --radius-track: 12px; /* the segmented control's track */
+  --radius-panel: 18px;
+  --radius-sheet: 26px; /* the snow sheet's top corners, an opened wish */
 
-  /* Shadows */
-  --shadow-card: 0 1px 0 #e6ded0, 0 10px 22px -18px rgb(31 36 64 / 0.5);
-  --shadow-pop: 0 30px 60px -20px rgb(31 36 64 / 0.55);
-  --shadow-button-primary: 0 3px 0 #213a8c;
-  --shadow-float: 0 2px 6px rgb(31 36 64 / 0.18); /* round buttons floating on cloth (sheet close) */
-  --drop-shadow-tag: 0 2px 0 rgb(31 36 64 / 0.14);
-  --drop-shadow-knot: 0 3px 2px rgb(40 28 16 / 0.28);
+  /* Shadows: depth belongs to the cloth; panels are nearly flat. */
+  --shadow-panel: 0 1px 2px color-mix(in srgb, var(--color-shade) 6%, transparent);
+  --shadow-bundle:
+    0 14px 22px -14px color-mix(in srgb, var(--color-shade) 60%, transparent),
+    inset 0 -16px 20px -10px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.16);
+  --shadow-sheet: 0 -20px 50px rgb(8 10 26 / 0.35);
+  --shadow-pop: 0 30px 60px -20px rgb(8 10 26 / 0.55); /* a centred dialog */
+  --shadow-float: 0 2px 8px rgb(0 0 0 / 0.3); /* round buttons floating on cloth or a photo */
+  --shadow-seg: 0 1px 3px color-mix(in srgb, var(--color-shade) 16%, transparent);
+  --drop-shadow-knot: 0 3px 3px rgb(0 0 0 / 0.34);
+  --drop-shadow-fold: 0 4px 4px rgb(0 0 0 / 0.42);
+  --drop-shadow-tag: 0 2px 7px rgb(0 0 0 / 0.3);
 
   /* Motion */
-  --ease-out: cubic-bezier(0.3, 0.7, 0.2, 1); /* default: hover lift, sheet in, knot and tag */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); /* the untie, presses, the sheet */
   --ease-fold: cubic-bezier(0.5, 0.05, 0.25, 1); /* cloth corners falling open */
-  --ease-pop: cubic-bezier(0.3, 1.5, 0.5, 1); /* small overshoots (toggles) */
-  --default-transition-timing-function: cubic-bezier(0.3, 0.7, 0.2, 1);
+  --ease-pop: cubic-bezier(0.3, 1.5, 0.5, 1); /* small overshoots */
+  --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
   --duration-unwrap: 600ms; /* full untie, then the sheet opens */
   --duration-sheet: 280ms; /* sheet slides up / dialog fades and rises 16px */
-  --duration-hover: 250ms; /* tile lifts 4px on hover */
+  --duration-hover: 250ms;
   --duration-reduced: 120ms; /* reduced-motion crossfade for the sheet */
 
-  /* Layout: the pile and home switch to the laptop layout at 900px; the sheet becomes a dialog at 640px (sm). */
+  /* Layout: phone below 900px, desktop (brand-bar links, rail, 1200px cap) from 900px. */
   --breakpoint-laptop: 900px;
+}
+
+/* Dark mode: the same room at night. Only the semantic colours change. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-ground: #0c1024;
+    --color-surface: #161b38;
+    --color-sunk: #0f1430;
+    --color-ink: #eef1f9;
+    --color-ink-soft: #a9b1d0;
+    --color-line: #2b3259;
+    --color-berry: #f08f92;
+    --color-berry-wash: #3a1b2a;
+    --color-pine: #8fd0ad;
+    --color-primary: #eef1f9;
+    --color-on-primary: #11162f;
+    --color-shade: rgb(0 0 0);
+    color-scheme: dark;
+  }
 }

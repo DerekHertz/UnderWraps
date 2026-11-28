@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/icons";
-import { FIELD } from "@/ui/WelcomeLayout";
+import { FIELD } from "@/ui/Field";
 
 /** The invite URL in a read-only field, and a button that copies it. */
 export function CopyInviteLink({ url }: { url: string }) {
@@ -29,14 +29,14 @@ export function CopyInviteLink({ url }: { url: string }) {
           readOnly
           value={url}
           onFocus={(event) => event.currentTarget.select()}
-          className={`${FIELD} font-normal text-ink-2`}
+          className={`${FIELD} font-normal text-ink-soft`}
         />
       </label>
-      <Button variant="secondary" onClick={copy}>
+      <Button variant="quiet" onClick={copy}>
         <Icon name="copy" />
         <span>Copy invite link</span>
       </Button>
-      <p role="status" className="min-h-[1lh] text-label text-me-ink">
+      <p role="status" className="min-h-[1lh] text-label font-semibold text-pine">
         {status}
       </p>
     </div>

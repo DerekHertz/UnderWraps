@@ -10,12 +10,8 @@ import type { SharedLink } from "@/links/extract";
 import { MY_LIST_PATH } from "@/lists/paths";
 import { Skeleton } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
+import { SlimBand } from "@/ui/shell/Band";
 import { MyListEditor } from "./MyListEditor";
-
-const NAV = [
-  { href: "/", label: "Family" },
-  { href: MY_LIST_PATH, label: "My list", current: true },
-];
 
 /**
  * My list: at /my-list, or at /add with a shared link (#59), which opens the new-wish sheet on it.
@@ -31,11 +27,12 @@ export function MyListScreen({
 }) {
   return (
     <>
-      <Suspense fallback={<div className="h-[60px] laptop:h-[72px]" />}>
-        <SignedInHeader nav={NAV} returnTo={returnTo} />
+      <Suspense>
+        <SignedInHeader current="my-list" returnTo={returnTo} />
       </Suspense>
+      <SlimBand />
       <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
-        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-lg" />}>
+        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-panel" />}>
           <MyList share={share} returnTo={returnTo} />
         </Suspense>
       </main>
