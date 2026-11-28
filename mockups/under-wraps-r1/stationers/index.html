@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stationers · Under Wraps system</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400..700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{
+  --ground:#D7E8E4; --card:#F6FAF9; --card-2:#E6F0EE; --seal-bg:#E6F0EE;
+  --ink:#13233F; --ink-2:#3D4F66; --rule:#AFC9C4; --rule-soft:rgba(19,35,63,.13); --rule-strong:#5E7084;
+  --cord:#9C2A24; --lh:#13233F; --lh-ink:#F6FAF9; --lh-ink-2:#A9CFC8; --lh-line:rgba(169,207,200,.22);
+  --primary:#13233F; --primary-hover:#1F3459; --on-primary:#F6FAF9; --focus:#13233F; --mark-on:#F6FAF9;
+  --chip:#13233F; --on-chip:#F6FAF9;
+  --shadow-card:0 1px 2px rgba(19,35,63,.07),0 10px 24px -18px rgba(19,35,63,.45);
+  --shadow-btn:inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(19,35,63,.32);
+  --tint:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='12'%3E%3Cg fill='none' stroke='%2313233F' stroke-width='.8' stroke-opacity='.26'%3E%3Cpath d='M0 3 Q6 0 12 3 T24 3'/%3E%3Cpath d='M0 9 Q6 12 12 9 T24 9'/%3E%3C/g%3E%3Cpath d='M0 12 L12 0 M12 12 L24 0' stroke='%2313233F' stroke-width='.6' stroke-opacity='.11'/%3E%3C/svg%3E");
+  --serif:"Bodoni Moda",Didot,"Bodoni 72",Georgia,serif;
+  --sans:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --pad:16px; --maxw:1344px;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --ground:#0D1729; --card:#14223A; --card-2:#1A2B46; --seal-bg:#182A44;
+  --ink:#E2EEEB; --ink-2:#A6BAB6; --rule:#2C4060; --rule-soft:rgba(156,207,200,.14); --rule-strong:#8FAFAA;
+  --cord:#D97A72; --lh:#08111F; --lh-ink:#E2EEEB; --lh-ink-2:#9CCFC8; --lh-line:rgba(156,207,200,.18);
+  --primary:#9CCFC8; --primary-hover:#B4DDD7; --on-primary:#0D1729; --focus:#9CCFC8; --mark-on:#08111F;
+  --chip:#9CCFC8; --on-chip:#0D1729;
+  --shadow-card:0 1px 2px rgba(0,0,0,.3),0 12px 28px -18px rgba(0,0,0,.7);
+  --shadow-btn:inset 0 1px 0 rgba(255,255,255,.28),0 1px 2px rgba(0,0,0,.45);
+  --tint:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='12'%3E%3Cg fill='none' stroke='%239CCFC8' stroke-width='.8' stroke-opacity='.26'%3E%3Cpath d='M0 3 Q6 0 12 3 T24 3'/%3E%3Cpath d='M0 9 Q6 12 12 9 T24 9'/%3E%3C/g%3E%3Cpath d='M0 12 L12 0 M12 12 L24 0' stroke='%239CCFC8' stroke-width='.6' stroke-opacity='.12'/%3E%3C/svg%3E");
+  color-scheme:dark;
+}}
+@media (min-width:900px){:root{--pad:48px}}
+
+html{background:var(--ground);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 16px/1.55 var(--sans);-webkit-font-smoothing:antialiased;font-variant-numeric:lining-nums tabular-nums;overflow-x:hidden}
+::selection{background:var(--ink);color:var(--card)}
+a{color:inherit;text-underline-offset:3px;text-decoration-thickness:1px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+body{font-variation-settings:"opsz" 9}
+h1,h2,h3{font-family:var(--serif);font-weight:500;margin:0;text-wrap:balance}
+h1,.display{font-variation-settings:"opsz" 48}
+h1{font-size:clamp(36px,4.2vw,60px);line-height:1.04;letter-spacing:-.018em}
+h2{font-size:24px;line-height:1.15;letter-spacing:-.005em}
+h3{font-size:21px;line-height:1.2}
+p{margin:0}
+ul{list-style:none;margin:0;padding:0}
+img{display:block;max-width:100%}
+svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 var(--pad)}
+
+/* Letterhead */
+.lh{background:var(--lh);color:var(--lh-ink)}
+.lh-row{display:flex;align-items:center;gap:28px;min-height:60px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--lh-ink);text-decoration:none;min-height:44px}
+.brand svg{width:34px;height:34px}
+.brand b{font:500 22px/1 var(--serif);letter-spacing:.005em;white-space:nowrap}
+.nav{display:flex;gap:2px}
+.nav a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;color:var(--lh-ink-2);font:600 15px/1 var(--sans);text-decoration:none;border-bottom:2px solid transparent;border-top:2px solid transparent}
+.nav a:hover{color:var(--lh-ink)}
+.nav a[aria-current]{color:var(--lh-ink);border-bottom-color:var(--lh-ink)}
+.nav-desk{display:none}
+.nav-phone{display:flex;justify-content:space-between;border-top:1px solid var(--lh-line);padding:0 calc(var(--pad) - 8px)}
+.nav-phone a{padding:0 8px;font-size:15px}
+.lh-end{margin-left:auto;display:flex;align-items:center;gap:14px}
+.postmark{color:var(--lh-ink-2);width:96px;height:36px;flex:none}
+.days{display:none;font:500 14px/1.3 var(--sans);color:var(--lh-ink-2);white-space:nowrap}
+.days b{display:block;color:var(--lh-ink);font:600 17px/1.1 var(--sans);font-variant-numeric:tabular-nums}
+.acct{width:44px;height:44px;border-radius:50%;border:1px solid var(--lh-ink-2);display:grid;place-items:center;font:600 15px/1 var(--serif);color:var(--lh-ink);text-decoration:none;flex:none}
+@media (min-width:900px){
+  .lh-row{min-height:76px}
+  .brand svg{width:40px;height:40px}
+  .brand b{font-size:26px}
+  .nav-desk{display:flex}
+  .nav-phone{display:none}
+  .postmark{width:150px;height:56px}
+  .days{display:block}
+}
+
+/* Type helpers */
+.lede{color:var(--ink-2);font-size:17px;line-height:1.5;margin-top:10px;max-width:62ch}
+.meta{color:var(--ink-2);font-size:14px;line-height:1.4}
+.serif{font-family:var(--serif)}
+.page-head{padding:28px 0 22px;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:18px 32px}
+@media (min-width:900px){.page-head{padding:48px 0 32px}}
+.crumb{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--ink-2);font:600 14px var(--sans);text-decoration:none}
+.crumb:hover{color:var(--ink)}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:2px;border:1px solid transparent;font:600 15px/1.1 var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap;transition:background-color .16s cubic-bezier(.2,.8,.2,1),box-shadow .16s cubic-bezier(.2,.8,.2,1)}
+.btn-primary{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow-btn)}
+.btn-primary:hover{background:var(--primary-hover)}
+.btn-primary:active{box-shadow:inset 0 1px 3px rgba(0,0,0,.45)}
+.btn-secondary{background:transparent;color:var(--ink);border-color:var(--ink)}
+.btn-secondary:hover{background:var(--card-2)}
+.btn-secondary:active{box-shadow:inset 0 1px 2px rgba(19,35,63,.25)}
+.btn-quiet{background:transparent;color:var(--ink);padding:0 10px;text-decoration:underline;text-decoration-color:var(--rule-strong)}
+.btn-quiet:hover{text-decoration-color:currentColor}
+.btn[disabled],.btn.is-disabled{background:var(--card-2);color:var(--ink-2);border-color:var(--rule);box-shadow:none;cursor:not-allowed}
+.btn-lg{min-height:52px;padding:0 24px;font-size:16px}
+.btn-icon{width:44px;padding:0}
+.btn-block{width:100%}
+@media (max-width:899px){.btn-primary.btn-phone-lg{min-height:48px}}
+
+/* Monogram + chips */
+.mono{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--rule-strong);box-shadow:inset 0 0 0 3px var(--card),inset 0 0 0 4px var(--rule);font:600 16px/1 var(--serif);color:var(--ink);flex:none;letter-spacing:.02em}
+.mono.sm{width:30px;height:30px;font-size:12px;box-shadow:none}
+.mono.lg{width:76px;height:76px;font-size:26px;box-shadow:inset 0 0 0 4px var(--card),inset 0 0 0 5px var(--rule)}
+.kid{display:inline-block;font:600 12px/1.5 var(--sans);padding:0 7px;border:1px solid var(--ink-2);border-radius:2px;color:var(--ink);letter-spacing:.02em}
+.yours{display:inline-flex;align-items:center;font:600 13px/1.5 var(--sans);background:var(--chip);color:var(--on-chip);padding:1px 8px;border-radius:2px;white-space:nowrap}
+
+/* Correspondence card */
+.letter{position:relative;background:var(--card);border:1px solid var(--rule);border-radius:3px;box-shadow:var(--shadow-card);padding:10px;display:flex;flex-direction:column;min-width:0}
+.letter::before{content:"";position:absolute;inset:4px;border:1px solid var(--rule-soft);border-radius:1px;pointer-events:none;z-index:1}
+.ph{aspect-ratio:4/3;overflow:hidden;background:var(--card-2);border-radius:1px}
+.ph img{width:100%;height:100%;object-fit:cover}
+.lb{padding:16px 8px 14px;display:grid;gap:4px;align-content:start}
+.store{font:500 13px/1.4 var(--sans);color:var(--ink-2);display:flex;align-items:center;gap:6px}
+.store svg.i{width:14px;height:14px}
+.wname{font:500 21px/1.22 var(--serif);letter-spacing:-.005em;margin:2px 0}
+.variant{color:var(--ink-2);font-size:15px}
+.wnote{font-size:15px;color:var(--ink-2)}
+.wnote b{color:var(--ink);font-weight:600}
+.price-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;flex-wrap:wrap}
+.tag{position:relative;display:inline-flex;align-items:center;height:34px;padding:0 14px 0 26px;background:var(--ground);clip-path:polygon(12px 0,100% 0,100% 100%,12px 100%,0 50%);font:600 18px/1 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:.01em;color:var(--ink);letter-spacing:.005em}
+.tag::before{content:"";position:absolute;left:11px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--card);box-shadow:inset 0 0 0 1px var(--rule-strong)}
+.top{display:inline-flex;align-items:center;gap:6px;color:var(--cord);font:600 14px/1 var(--sans)}
+.top svg.i{width:18px;height:18px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;padding:6px 8px 8px;margin-top:auto}
+.actions .btn{flex:1 1 auto}
+
+/* The seal: giver-only info printed under security tint */
+.seal{position:relative;margin:auto -6px -6px;padding:12px;background-color:var(--seal-bg);background-image:var(--tint);border-top:1px solid var(--rule);display:grid;gap:10px;z-index:2;border-radius:0 0 2px 2px}
+.seal-label{justify-self:start;display:inline-flex;align-items:center;gap:6px;background:var(--card);padding:3px 8px 3px 6px;border:1px solid var(--rule);font:600 12px/1.3 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-2)}
+.seal-label svg.i{width:15px;height:15px}
+.seal-body{background:var(--card);border:1px solid var(--rule);padding:12px;display:grid;gap:10px}
+.seal-status{display:flex;align-items:center;gap:10px;font:600 15px/1.35 var(--sans);color:var(--ink)}
+.seal-status small{display:block;font-weight:400;font-size:14px;color:var(--ink-2)}
+.seal-status svg.i{color:var(--ink)}
+.seal-actions{display:flex;gap:8px;flex-wrap:wrap}
+.seal-actions .btn{flex:1 1 auto}
+.stack{display:flex}
+.stack .mono.sm{margin-left:-6px;box-shadow:0 0 0 2px var(--card)}
+.stack .mono.sm:first-child{margin-left:0}
+
+/* Grids */
+.cards{display:grid;gap:20px;grid-template-columns:1fr}
+@media (min-width:900px){
+  .cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+  .letter.wide{grid-column:span 2;display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);column-gap:8px}
+  .letter.wide .ph{aspect-ratio:auto;height:100%;min-height:340px;grid-row:span 2}
+  .letter.wide .lb{padding:18px 14px 14px}
+  .letter.wide .wname{font-size:26px}
+  .letter.wide .seal{margin:auto -6px -6px 0;border-radius:0 0 2px 0}
+}
+
+/* Tabs */
+.tabs{display:flex;border-bottom:1px solid var(--rule);margin-bottom:24px}
+.tabs a{display:inline-flex;align-items:baseline;gap:6px;min-height:44px;padding:12px 8px 0;font:600 14px/1 var(--sans);color:var(--ink-2);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tabs a b{font:600 15px/1 var(--sans);font-variant-numeric:tabular-nums;color:inherit}
+.tabs a[aria-current]{color:var(--ink);border-bottom-color:var(--ink)}
+.tabs a:hover{color:var(--ink)}
+@media (min-width:900px){.tabs a{padding:12px 18px 0;font-size:15px}}
+
+/* Panels */
+.panel{position:relative;background:var(--card);border:1px solid var(--rule);border-radius:3px;box-shadow:var(--shadow-card);padding:22px 22px 20px}
+.panel::before{content:"";position:absolute;inset:4px;border:1px solid var(--rule-soft);pointer-events:none}
+.panel h2{font-size:22px}
+.panel > * + *{margin-top:12px}
+
+/* Forms */
+.field{display:grid;gap:6px}
+.field label,.label{font:600 14px/1.3 var(--sans);color:var(--ink)}
+.field .hint{font-size:14px;color:var(--ink-2)}
+.input{width:100%;min-height:48px;padding:10px 2px 8px;border:0;border-bottom:1.5px solid var(--rule-strong);border-radius:2px 2px 0 0;background:transparent;color:var(--ink);font:400 17px/1.3 var(--sans)}
+.input:focus{outline:2px solid var(--focus);outline-offset:2px;border-bottom-color:var(--ink)}
+.input::placeholder{color:var(--ink-2)}
+textarea.input{resize:vertical;min-height:72px}
+.input.is-focus{outline:2px solid var(--focus);outline-offset:2px}
+.input.is-error{border-bottom-color:var(--cord)}
+.err{color:var(--cord);font-size:14px;font-weight:600}
+.switch{position:relative;display:inline-flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
+.switch input{position:absolute;opacity:0;width:1px;height:1px}
+.switch .track{width:50px;height:28px;border-radius:3px;border:1.5px solid var(--rule-strong);background:var(--card);position:relative;transition:background-color .18s}
+.switch .track::after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:2px;background:var(--rule-strong);transition:transform .18s cubic-bezier(.2,.8,.2,1)}
+.switch input:checked + .track{background:var(--cord);border-color:var(--cord)}
+.switch input:checked + .track::after{transform:translateX(22px);background:var(--card)}
+.switch input:focus-visible + .track{outline:2px solid var(--focus);outline-offset:3px}
+
+/* Motion: the seal wipes across when a gift is claimed */
+@keyframes seal-wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.seal.is-new{animation:seal-wipe .24s cubic-bezier(.16,1,.3,1) both}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+footer.foot{padding:40px 0 48px;color:var(--ink-2);font-size:14px}
+
+
+.theme-dark{
+  --ground:#0D1729; --card:#14223A; --card-2:#1A2B46; --seal-bg:#182A44;
+  --ink:#E2EEEB; --ink-2:#A6BAB6; --rule:#2C4060; --rule-soft:rgba(156,207,200,.14); --rule-strong:#8FAFAA;
+  --cord:#D97A72; --lh:#08111F; --lh-ink:#E2EEEB; --lh-ink-2:#9CCFC8;
+  --primary:#9CCFC8; --primary-hover:#B4DDD7; --on-primary:#0D1729; --focus:#9CCFC8; --mark-on:#08111F;
+  --chip:#9CCFC8; --on-chip:#0D1729;
+  --shadow-card:0 1px 2px rgba(0,0,0,.3),0 12px 28px -18px rgba(0,0,0,.7);
+  --shadow-btn:inset 0 1px 0 rgba(255,255,255,.28),0 1px 2px rgba(0,0,0,.45);
+  --tint:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='12'%3E%3Cg fill='none' stroke='%239CCFC8' stroke-width='.8' stroke-opacity='.26'%3E%3Cpath d='M0 3 Q6 0 12 3 T24 3'/%3E%3Cpath d='M0 9 Q6 12 12 9 T24 9'/%3E%3C/g%3E%3Cpath d='M0 12 L12 0 M12 12 L24 0' stroke='%239CCFC8' stroke-width='.6' stroke-opacity='.12'/%3E%3C/svg%3E");
+  background:var(--ground);color:var(--ink);
+}
+main{padding-bottom:72px}
+.sec{padding:40px 0;border-top:1px solid var(--rule);display:grid;gap:28px}
+@media (min-width:900px){.sec{grid-template-columns:280px minmax(0,1fr);gap:48px}}
+.sec > header h2{font-size:28px}
+.sec > header p{color:var(--ink-2);font-size:15px;margin-top:8px;max-width:34ch}
+.row{display:flex;flex-wrap:wrap;gap:20px;align-items:center}
+.box{position:relative;background:var(--card);border:1px solid var(--rule);border-radius:3px;padding:24px}
+.box::before{content:"";position:absolute;inset:4px;border:1px solid var(--rule-soft);pointer-events:none}
+.lockup{display:flex;align-items:center;gap:14px;padding:22px 28px;border-radius:3px}
+.lockup svg{width:56px;height:56px}
+.lockup b{font:500 36px/1 var(--serif)}
+.lk-navy{background:#13233F;color:#F6FAF9;--mark-on:#F6FAF9}
+.lk-nile{background:#D7E8E4;color:#13233F;--mark-on:#D7E8E4}
+.lk-dark{background:#08111F;color:#E2EEEB;--mark-on:#08111F}
+.icons-app{display:flex;gap:24px;align-items:flex-end}
+.icons-app figure{margin:0;display:grid;gap:8px;justify-items:center;font-size:13px;color:var(--ink-2)}
+.spec{display:grid;gap:18px}
+.spec .s{display:grid;grid-template-columns:160px minmax(0,1fr);gap:20px;align-items:baseline;border-bottom:1px solid var(--rule-soft);padding-bottom:14px}
+.spec .s > span{font-size:13px;color:var(--ink-2)}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.sw div{border:1px solid var(--rule);border-radius:3px;overflow:hidden;background:var(--card);font-size:13px}
+.sw i{display:block;height:64px}
+.sw p{padding:8px 10px;line-height:1.35}
+.sw p b{display:block;font-size:14px;color:var(--ink)}
+.sw p span{color:var(--ink-2)}
+.ratios{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+.ratios th,.ratios td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule-soft)}
+.ratios th{font-weight:600;color:var(--ink-2)}
+.ratios td:last-child{font-family:var(--serif);font-size:16px}
+.dark-panel{border-radius:3px;padding:28px}
+.cards-demo{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+.cards-demo .ph{aspect-ratio:1}
+.cards-demo .wname{font-size:18px}
+.ico{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+.ico div{display:grid;justify-items:center;gap:8px;padding:16px 6px;border:1px solid var(--rule-soft);border-radius:2px;font-size:12px;color:var(--ink-2)}
+.ico svg.i{width:24px;height:24px;color:var(--ink)}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.notes h3{font-size:20px;margin-bottom:6px}
+.notes p{color:var(--ink-2);font-size:15px}
+.tintdemo{height:120px;border:1px solid var(--rule);background-color:var(--seal-bg);background-image:var(--tint);display:grid;place-items:center}
+.wipe{animation:seal-wipe 2.4s cubic-bezier(.16,1,.3,1) infinite}
+.pm-box{background:#13233F;color:#A9CFC8;display:grid;place-items:center;height:120px;border-radius:3px}
+.pm-box .postmark{width:240px;height:90px}
+
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="logo" viewBox="0 0 48 48"><rect x="3.75" y="9.75" width="40.5" height="28.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="6.5" y="12.5" width="35" height="23" fill="none" stroke="currentColor" stroke-width=".6" opacity=".55"/><path d="M4 38 L19.5 25.5 M44 38 L28.5 25.5" fill="none" stroke="currentColor" stroke-width="1"/><path d="M3.75 9.75 H44.25 L24 29.5 Z" fill="currentColor"/><text x="24" y="21" text-anchor="middle" font-family="Bodoni Moda, Didot, serif" font-weight="600" font-size="10.5" letter-spacing=".3" style="fill:var(--mark-on)">UW</text></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.25"/><path d="M3 19.5c.6-3.3 3-5.25 6-5.25s5.4 1.95 6 5.25"/><path d="M15.5 4.9a3.25 3.25 0 0 1 0 6.2M17.5 14.6c2 .7 3.2 2.4 3.5 4.9"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.75" cy="6.5" r=".9"/><circle cx="4.75" cy="12" r=".9"/><circle cx="4.75" cy="17.5" r=".9"/></symbol>
+<symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8Z"/><path d="M9 10V6.5a3 3 0 0 1 6 0V10"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></symbol>
+<symbol id="i-env" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="1"/><path d="m3.5 6 8.5 7 8.5-7"/></symbol>
+<symbol id="i-seal" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="1"/><path d="M3.5 6 12 12.5 20.5 6"/><circle cx="12" cy="13" r="2.2"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-gift" viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="11" rx="1"/><path d="M3 9h18M12 9v11"/><path d="M12 9c-1.5-3.5-5-4.2-5.5-2.2C6 8.6 9.5 9 12 9Zm0 0c1.5-3.5 5-4.2 5.5-2.2C18 8.6 14.5 9 12 9Z"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19l-5 1 1-5L15.5 4.5Z"/><path d="M13.5 6.5l4 4"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 4h4M6.5 7l.8 12.2a1 1 0 0 0 1 .8h7.4a1 1 0 0 0 1-.8L17.5 7"/><path d="M10 11v5M14 11v5"/></symbol>
+<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3.5v11M8 7.5l4-4 4 4"/><path d="M6 11H5v9h14v-9h-1"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+<symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+<symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="16" rx="1"/><path d="M9 5V3.5h6V5"/><path d="M9 11h6M9 15h4"/></symbol>
+<symbol id="i-cord" viewBox="0 0 24 24"><path d="M10.5 3.5 20 13l-6.5 6.5L4 10V3.5h6.5Z"/><circle cx="7.75" cy="7.25" r="1.25"/><path d="M7 6.5C4.5 4 2.5 6 3.5 8.5S7 13 4.5 15.5"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.4-7.5-10A4.5 4.5 0 0 1 12 7.2a4.5 4.5 0 0 1 7.5 3.3c0 5.6-7.5 10-7.5 10Z"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4 3 8.5 12 13l9-4.5L12 4Z"/><path d="m3 12.5 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="1"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+<symbol id="g" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.5-4.5 2.4-7.2 2.4-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></symbol>
+</svg>
+
+<header class="lh">
+<div class="wrap lh-row">
+<a class="brand" href="home.html" aria-label="Under Wraps, family home"><svg aria-hidden="true"><use href="#logo"/></svg><b>Under Wraps</b></a>
+<nav class="nav nav-desk" aria-label="Main"><a href="home.html" aria-current="page">Family</a><a href="owner.html">My list</a><a href="#">Shopping list</a><a href="#">Kids</a></nav>
+<div class="lh-end"><svg class="postmark" viewBox="0 0 150 56" role="img" aria-label="Postmark: Christmas 2026, December 25">
+<defs><path id="pm-top" d="M9.2 28 A18.8 18.8 0 0 1 46.8 28"/><path id="pm-bot" d="M3.8 28 A24.2 24.2 0 0 0 52.2 28"/></defs>
+<g fill="none" stroke="currentColor"><circle cx="28" cy="28" r="26.5" stroke-width="1.1"/><circle cx="28" cy="28" r="16.5" stroke-width=".8"/>
+<path stroke-width="1" d="M58 10q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0M58 19q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0M58 28q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0M58 37q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0M58 46q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0"/></g>
+<g fill="currentColor" font-family="Hanken Grotesk, sans-serif" font-weight="700" font-size="6.4" letter-spacing="1.1"><text><textPath href="#pm-top" startOffset="50%" text-anchor="middle">CHRISTMAS 2026</textPath></text><text><textPath href="#pm-bot" startOffset="50%" text-anchor="middle">DEC 25</textPath></text></g>
+<text x="28" y="32" text-anchor="middle" fill="currentColor" font-family="Bodoni Moda, serif" font-weight="600" font-size="11">UW</text></svg><p class="days"><b>28 days</b>to Christmas</p><a class="acct" href="#" aria-label="Account: Maya Castellano">MC</a></div>
+</div>
+<nav class="nav nav-phone" aria-label="Main"><a href="home.html" aria-current="page">Family</a><a href="owner.html">My list</a><a href="#">Shopping</a><a href="#">Kids</a></nav>
+</header>
+<main class="wrap">
+  <div class="page-head">
+    <div>
+      <h1>Stationers</h1>
+      <p class="lede">Under Wraps as a private stationer's correspondence: Nile-blue card stock, navy ink, engraved double rules. What givers share is printed under a security-envelope tint the recipient never sees.</p>
+    </div>
+  </div>
+
+  <section class="sec">
+    <header><h2>Mark</h2><p>An envelope seen from the back, flap closed, with the UW monogram engraved on the flap. The wordmark is Bodoni Moda 500.</p></header>
+    <div style="display:grid;gap:20px">
+      <div class="row">
+        <div class="lockup lk-navy"><svg aria-hidden="true"><use href="#logo"/></svg><b>Under Wraps</b></div>
+        <div class="lockup lk-nile"><svg aria-hidden="true"><use href="#logo"/></svg><b>Under Wraps</b></div>
+        <div class="lockup lk-dark"><svg aria-hidden="true"><use href="#logo"/></svg><b>Under Wraps</b></div>
+      </div>
+      <div class="box icons-app">
+        <figure><svg width="180" height="180" viewBox="0 0 180 180" role="img" aria-label="App icon, light"><rect width="180" height="180" rx="40" fill="#A9CFC8"/><rect x="31" y="52" width="118" height="80" rx="3" fill="none" stroke="#13233F" stroke-width="5"/><rect x="40" y="61" width="100" height="62" fill="none" stroke="#13233F" stroke-width="1.5" opacity=".5"/><path d="M33 130 L76 96 M147 130 L104 96" stroke="#13233F" stroke-width="3"/><path d="M31 52 H149 L90 110 Z" fill="#13233F"/><text x="90" y="85" text-anchor="middle" font-family="Bodoni Moda" font-weight="600" font-size="29" fill="#A9CFC8" letter-spacing="1">UW</text></svg>180</figure>
+        <figure><svg width="64" height="64" viewBox="0 0 180 180" role="img" aria-label="App icon, 64px"><rect width="180" height="180" rx="40" fill="#A9CFC8"/><rect x="31" y="52" width="118" height="80" rx="3" fill="none" stroke="#13233F" stroke-width="7"/><path d="M33 130 L76 96 M147 130 L104 96" stroke="#13233F" stroke-width="4"/><path d="M31 52 H149 L90 110 Z" fill="#13233F"/><text x="90" y="86" text-anchor="middle" font-family="Bodoni Moda" font-weight="700" font-size="31" fill="#A9CFC8">UW</text></svg>64</figure>
+        <figure><svg width="32" height="32" viewBox="0 0 180 180" role="img" aria-label="App icon, 32px"><rect width="180" height="180" rx="40" fill="#A9CFC8"/><rect x="28" y="50" width="124" height="84" rx="3" fill="none" stroke="#13233F" stroke-width="12"/><path d="M28 50 H152 L90 112 Z" fill="#13233F"/></svg>32</figure>
+        <figure><svg width="180" height="180" viewBox="0 0 180 180" role="img" aria-label="App icon, dark"><rect width="180" height="180" rx="40" fill="#13233F"/><rect x="31" y="52" width="118" height="80" rx="3" fill="none" stroke="#A9CFC8" stroke-width="5"/><rect x="40" y="61" width="100" height="62" fill="none" stroke="#A9CFC8" stroke-width="1.5" opacity=".5"/><path d="M33 130 L76 96 M147 130 L104 96" stroke="#A9CFC8" stroke-width="3"/><path d="M31 52 H149 L90 110 Z" fill="#A9CFC8"/><text x="90" y="85" text-anchor="middle" font-family="Bodoni Moda" font-weight="600" font-size="29" fill="#13233F" letter-spacing="1">UW</text></svg>180 dark</figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Type</h2><p>Bodoni Moda (optical sizes, upright only) speaks for people, wishes and prices. Hanken Grotesk runs every control and sentence. Body never drops under 16px on a phone.</p></header>
+    <div class="spec">
+      <div class="s"><span>Display · Bodoni 500 · 60/62</span><p class="display" style="font:500 60px/1.03 var(--serif);letter-spacing:-.018em">The Castellano family</p></div>
+      <div class="s"><span>Section · Bodoni 500 · 24</span><p style="font:500 24px/1.2 var(--serif)">Kids you manage</p></div>
+      <div class="s"><span>Wish · Bodoni 500 · 21</span><p style="font:500 21px/1.2 var(--serif)">Le Creuset Signature Round Dutch Oven, 5.5 qt</p></div>
+      <div class="s"><span>Price tag · Bodoni 500 · 20</span><p><span class="tag">$420.00</span></p></div>
+      <div class="s"><span>Body · Hanken 400 · 16/1.55</span><p style="max-width:62ch">Everyone keeps a list. Everyone else can see who's getting what, so nobody buys the same thing twice. The person it's for never finds out.</p></div>
+      <div class="s"><span>Control · Hanken 600 · 15</span><p style="font:600 15px var(--sans)">I'll get this · Start a group gift · Mark bought</p></div>
+      <div class="s"><span>Meta · Hanken 400 · 14</span><p class="meta">7 wishes · updated Nov 24 · amazon.com</p></div>
+      <div class="s"><span>Seal label · Hanken 600 · 12 caps</span><p><span class="seal-label">Sealed from Ruth</span></p></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Colour</h2><p>A committed shell: the navy letterhead owns the top of every screen. Nile blue is the stock, navy the ink. The crimson cord appears only on a top wish. Dark mode turns the stock to night navy and the ink to pale Nile.</p></header>
+    <div style="display:grid;gap:24px">
+      <div class="sw">
+        <div><i style="background:#D7E8E4"></i><p><b>Nile stock</b><span>#D7E8E4 · ground</span></p></div>
+        <div><i style="background:#F6FAF9"></i><p><b>Card</b><span>#F6FAF9 · surfaces</span></p></div>
+        <div><i style="background:#13233F"></i><p><b>Navy ink</b><span>#13233F · text, shell, primary</span></p></div>
+        <div><i style="background:#3D4F66"></i><p><b>Ink 2</b><span>#3D4F66 · secondary text</span></p></div>
+        <div><i style="background:#AFC9C4"></i><p><b>Rule</b><span>#AFC9C4 · decorative lines</span></p></div>
+        <div><i style="background:#5E7084"></i><p><b>Field rule</b><span>#5E7084 · input lines</span></p></div>
+        <div><i style="background:#A9CFC8"></i><p><b>Nile on navy</b><span>#A9CFC8 · letterhead</span></p></div>
+        <div><i style="background:#9C2A24"></i><p><b>Cord</b><span>#9C2A24 · top wish only</span></p></div>
+        <div><i style="background-color:#E6F0EE;background-image:var(--tint)"></i><p><b>Seal tint</b><span>#E6F0EE + navy 26%</span></p></div>
+      </div>
+      <table class="ratios"><thead><tr><th>Light pair</th><th>Use</th><th>Ratio</th></tr></thead><tbody>
+        <tr><td>Navy #13233F on card #F6FAF9</td><td>Body, names</td><td>14.90</td></tr>
+        <tr><td>Navy on Nile stock #D7E8E4</td><td>Page text, price tag</td><td>12.35</td></tr>
+        <tr><td>Ink 2 #3D4F66 on card</td><td>Meta, notes</td><td>7.96</td></tr>
+        <tr><td>Ink 2 on Nile stock</td><td>Lede</td><td>6.60</td></tr>
+        <tr><td>Card on navy (primary button)</td><td>Button label</td><td>14.90</td></tr>
+        <tr><td>Card on navy hover #1F3459</td><td>Button hover</td><td>11.79</td></tr>
+        <tr><td>Nile #A9CFC8 on navy letterhead</td><td>Nav, postmark</td><td>9.29</td></tr>
+        <tr><td>Cord #9C2A24 on card</td><td>Top wish</td><td>7.21</td></tr>
+        <tr><td>Navy on seal tint #E6F0EE</td><td>(text sits on solid card chips)</td><td>13.48</td></tr>
+        <tr><td>Field rule #5E7084 on card</td><td>Input boundary (3:1 needed)</td><td>4.84</td></tr>
+      </tbody></table>
+      <div class="theme-dark dark-panel">
+        <div class="sw">
+          <div><i style="background:#0D1729"></i><p><b>Night stock</b><span>#0D1729</span></p></div>
+          <div><i style="background:#14223A"></i><p><b>Card</b><span>#14223A</span></p></div>
+          <div><i style="background:#E2EEEB"></i><p><b>Pale ink</b><span>#E2EEEB</span></p></div>
+          <div><i style="background:#A6BAB6"></i><p><b>Ink 2</b><span>#A6BAB6</span></p></div>
+          <div><i style="background:#9CCFC8"></i><p><b>Nile</b><span>#9CCFC8 · primary, active</span></p></div>
+          <div><i style="background:#D97A72"></i><p><b>Cord</b><span>#D97A72</span></p></div>
+        </div>
+        <table class="ratios"><thead><tr><th>Dark pair</th><th>Use</th><th>Ratio</th></tr></thead><tbody>
+          <tr><td>Pale ink on card</td><td>Body</td><td>13.38</td></tr>
+          <tr><td>Pale ink on night stock</td><td>Page text</td><td>15.07</td></tr>
+          <tr><td>Ink 2 on card</td><td>Meta</td><td>7.82</td></tr>
+          <tr><td>Night on Nile (primary)</td><td>Button label</td><td>10.39</td></tr>
+          <tr><td>Nile on letterhead #08111F</td><td>Nav</td><td>10.96</td></tr>
+          <tr><td>Cord #D97A72 on card</td><td>Top wish</td><td>5.29</td></tr>
+          <tr><td>Field rule #8FAFAA on card</td><td>Input boundary</td><td>6.73</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Controls</h2><p>Square-shouldered, 2px corners, pressed into the stock: a faint highlight on top, a soft shadow below, and an inset shadow when pressed. 44px minimum everywhere; 48px for a phone's main action.</p></header>
+    <div style="display:grid;gap:26px">
+      <div class="row">
+        <a class="btn btn-primary" href="#">I'll get this</a>
+        <a class="btn btn-primary" href="#" style="background:var(--primary-hover)">Hover</a>
+        <a class="btn btn-primary" href="#" style="box-shadow:inset 0 1px 3px rgba(0,0,0,.45)">Pressed</a>
+        <a class="btn btn-secondary" href="#">Start a group gift</a>
+        <a class="btn btn-quiet" href="#">Unclaim</a>
+        <button class="btn" disabled>Claimed</button>
+        <a class="btn btn-primary" href="#" style="outline:2px solid var(--focus);outline-offset:3px">Focus</a>
+      </div>
+      <div class="box" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px">
+        <div class="field"><label>Name</label><input class="input" placeholder="What is it?"></div>
+        <div class="field"><label>Price</label><input class="input is-focus" value="$44.95"></div>
+        <div class="field"><label>Product link</label><input class="input is-error" value="hydroflask.com/32-oz"><span class="err">That link didn't open. Check it and paste again.</span></div>
+      </div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" checked><span class="track"></span>Top wish on</label>
+        <label class="switch"><input type="checkbox"><span class="track"></span>Top wish off</label>
+        <span class="kid">Kid, 8</span><span class="yours">You're getting 2</span><span class="mono">RC</span><span class="tag">$98.00</span><span class="top"><svg class="i"><use href="#i-cord"/></svg>Top wish</span>
+      </div>
+      <nav class="tabs" style="margin:0" aria-label="Tabs example"><a href="#" aria-current="page">All <b>7</b></a><a href="#">Available <b>3</b></a><a href="#">Claimed <b>3</b></a><a href="#">Bought <b>1</b></a></nav>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Cards and the seal</h2><p>Each wish is a correspondence card with an engraved double rule. Givers see a sealed band printed in security tint; every word sits on a solid chip. The owner's card is printed plain, with no band and no gap where one would be.</p></header>
+    <div class="cards-demo">
+      <div class="letter"><div class="ph"><img src="../_shared/img/ereader.jpg" alt=""></div><div class="lb"><h3 class="wname">Kindle Paperwhite</h3><div class="price-row"><span class="tag">$189.99</span></div></div><div class="seal"><span class="seal-label"><svg class="i"><use href="#i-seal"/></svg>Sealed from Ruth</span><div class="seal-body"><div class="seal-status"><span class="mono sm">MB</span>Claimed by Marcus</div></div></div></div>
+      <div class="letter"><div class="ph"><img src="../_shared/img/herb-garden.jpg" alt=""></div><div class="lb"><h3 class="wname">AeroGarden Harvest Elite</h3><div class="price-row"><span class="tag">$164.95</span></div></div><div class="seal is-new wipe"><span class="seal-label"><svg class="i"><use href="#i-seal"/></svg>Sealed from Ruth</span><div class="seal-body"><div class="seal-status"><svg class="i"><use href="#i-gift"/></svg>You're getting this</div></div></div></div>
+      <div class="letter"><div class="ph"><img src="../_shared/img/throw.jpg" alt=""></div><div class="lb"><h3 class="wname">CozyChic Throw</h3><div class="price-row"><span class="tag">$147.00</span></div></div><div class="seal"><span class="seal-label"><svg class="i"><use href="#i-seal"/></svg>Sealed from Ruth</span><div class="seal-body"><div class="seal-status"><svg class="i"><use href="#i-check"/></svg>Bought by Priya</div></div></div></div>
+      <div class="letter"><div class="ph"><img src="../_shared/img/mug.jpg" alt=""></div><div class="lb"><h3 class="wname">Ember Mug 2 (owner view)</h3><div class="price-row"><span class="tag">$149.95</span></div></div></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Icons</h2><p>Drawn for this set: 24px grid, 1.5px stroke, round joins, no fills. They sit at 20px beside text.</p></header>
+    <div class="ico">
+      <div><svg class="i"><use href="#i-users"/></svg>Family</div><div><svg class="i"><use href="#i-list"/></svg>List</div><div><svg class="i"><use href="#i-bag"/></svg>Shopping</div><div><svg class="i"><use href="#i-hand"/></svg>Kids</div><div><svg class="i"><use href="#i-plus"/></svg>Add</div><div><svg class="i"><use href="#i-link"/></svg>Link</div><div><svg class="i"><use href="#i-paste"/></svg>Paste</div><div><svg class="i"><use href="#i-env"/></svg>Secret</div><div><svg class="i"><use href="#i-seal"/></svg>Sealed</div><div><svg class="i"><use href="#i-gift"/></svg>Claimed</div><div><svg class="i"><use href="#i-check"/></svg>Bought</div><div><svg class="i"><use href="#i-cord"/></svg>Top wish</div><div><svg class="i"><use href="#i-pen"/></svg>Edit</div><div><svg class="i"><use href="#i-trash"/></svg>Remove</div><div><svg class="i"><use href="#i-share"/></svg>Share</div><div><svg class="i"><use href="#i-copy"/></svg>Copy</div><div><svg class="i"><use href="#i-layers"/></svg>Several</div><div><svg class="i"><use href="#i-ext"/></svg>Shop</div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Secret, season, motion</h2><p>Three moments, each used once.</p></header>
+    <div class="notes">
+      <div><div class="tintdemo"><span class="seal-label"><svg class="i"><use href="#i-seal"/></svg>Sealed from Ruth</span></div><h3 style="margin-top:14px">The security tint</h3><p>Borrowed from the inside of a bank envelope. It marks everything the recipient can't see. The owner's own view is printed without it, and the claim data is removed on the server, not hidden.</p></div>
+      <div><div class="pm-box"><svg class="postmark" viewBox="0 0 150 56" role="img" aria-label="Postmark: Christmas 2026, December 25">
+<defs><path id="pm-top" d="M9.2 28 A18.8 18.8 0 0 1 46.8 28"/><path id="pm-bot" d="M3.8 28 A24.2 24.2 0 0 0 52.2 28"/></defs>
+<g fill="none" stroke="currentColor"><circle cx="28" cy="28" r="26.5" stroke-width="1.1"/><circle cx="28" cy="28" r="16.5" stroke-width=".8"/>
+<path stroke-width="1" d="M58 10q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0M58 19q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0M58 28q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0M58 37q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0M58 46q7.5-4 15 0t15 0t15 0t15 0t15 0t15 0"/></g>
+<g fill="currentColor" font-family="Hanken Grotesk, sans-serif" font-weight="700" font-size="6.4" letter-spacing="1.1"><text><textPath href="#pm-top" startOffset="50%" text-anchor="middle">CHRISTMAS 2026</textPath></text><text><textPath href="#pm-bot" startOffset="50%" text-anchor="middle">DEC 25</textPath></text></g>
+<text x="28" y="32" text-anchor="middle" fill="currentColor" font-family="Bodoni Moda, serif" font-weight="600" font-size="11">UW</text></svg></div><h3 style="margin-top:14px">The postmark</h3><p>The season lives in one cancellation stamp in the letterhead, with the days left beside it. Birthdays swap the date and the words; nothing else in the world changes.</p></div>
+      <div><div class="tintdemo" style="background-image:none;background-color:var(--card)"><div class="seal is-new wipe" style="margin:0;width:80%;border:1px solid var(--rule)"><span class="seal-label">Sealed from Ruth</span></div></div><h3 style="margin-top:14px">The seal wipe</h3><p>When you claim a gift, the tint prints across its band from left to right: a 240ms clip-path wipe on an exponential ease-out. With reduced motion it simply appears.</p></div>
+    </div>
+  </section>
+</main>
+
+</body>
+</html>

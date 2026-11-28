@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claim Check · Under Wraps system</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,100..900;1,62..125,100..900&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light dark;
+  --ground:#F4F3F2;--surface:#FFFFFF;--surface-2:#F8F7F6;--ink:#17161A;--ink-2:#55525A;--ink-3:#6B6870;
+  --line:#E2DFE0;--line-2:#D3CFD1;--field:#8E8A90;
+  --ruby:#A3123A;--ruby-hover:#8A0F31;--ruby-text:#A3123A;--ruby-pale:#FBEFF2;--on-ruby:#FFFFFF;--on-ruby-2:#F3D5DD;--focus:#A3123A;
+  --rail:#1B1A1E;--rail-ink:#F2F0F1;--rail-ink-2:#A9A5AC;--rail-hover:#26242A;--rail-active:#302E35;--rail-line:#2F2D33;--rail-accent:#F0738E;
+  --stub:#2A282E;--on-stub:#FFFFFF;--on-stub-2:#C9C5CC;
+  --pop:0 14px 32px -10px rgba(23,22,26,.28),0 2px 6px rgba(23,22,26,.08);
+}
+@media (prefers-color-scheme:dark){:root{
+  --ground:#121114;--surface:#1C1B1F;--surface-2:#232126;--ink:#F2F0F1;--ink-2:#A9A5AC;--ink-3:#A9A5AC;
+  --line:#2F2D33;--line-2:#3A383F;--field:#77737B;
+  --ruby:#C8234D;--ruby-hover:#B01E44;--ruby-text:#F0738E;--ruby-pale:#3A1621;--on-ruby:#FFFFFF;--on-ruby-2:#FFFFFF;--focus:#F0738E;
+  --rail:#0B0A0C;--rail-hover:#18171A;--rail-active:#26242A;--rail-line:#242227;
+  --stub:#3A383F;--on-stub:#FFFFFF;--on-stub-2:#D6D2D8;
+  --pop:0 14px 32px -10px rgba(0,0,0,.6),0 2px 6px rgba(0,0,0,.4);
+}}
+.theme-dark{
+  color-scheme:dark;
+  --ground:#121114;--surface:#1C1B1F;--surface-2:#232126;--ink:#F2F0F1;--ink-2:#A9A5AC;--ink-3:#A9A5AC;
+  --line:#2F2D33;--line-2:#3A383F;--field:#77737B;
+  --ruby:#C8234D;--ruby-hover:#B01E44;--ruby-text:#F0738E;--ruby-pale:#3A1621;--on-ruby:#FFFFFF;--on-ruby-2:#FFFFFF;--focus:#F0738E;
+  --rail:#0B0A0C;--rail-hover:#18171A;--rail-active:#26242A;--rail-line:#242227;
+  --stub:#3A383F;--on-stub:#FFFFFF;--on-stub-2:#D6D2D8;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;background:var(--ground);scrollbar-color:var(--line-2) var(--ground)}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 16px/1.5 "Archivo",system-ui,sans-serif;font-stretch:100%;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+::selection{background:var(--ruby);color:#fff}
+img{display:block;max-width:100%}
+a{color:inherit;text-underline-offset:3px;text-decoration-thickness:1px}
+h1,h2,h3,p{margin:0}
+ul,ol{margin:0;padding:0;list-style:none}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+svg.i.s{width:16px;height:16px}
+.num{font-variant-numeric:tabular-nums}
+.cond{font-stretch:75%}
+
+/* type */
+.h1{font-size:28px;line-height:1.1;font-weight:680;font-stretch:112%;letter-spacing:-.022em;text-wrap:balance}
+.h2{font-size:20px;line-height:1.25;font-weight:650;font-stretch:108%;letter-spacing:-.012em}
+.h3{font-size:16px;line-height:1.3;font-weight:650}
+.lead{font-size:16px;color:var(--ink-2)}
+.meta{font-size:14px;color:var(--ink-2)}
+.small{font-size:13px;color:var(--ink-2)}
+.label{font-size:12px;font-weight:600;font-stretch:75%;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.wordmark{font-stretch:125%;font-weight:750;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+@media (min-width:1024px){.h1{font-size:40px;letter-spacing:-.026em}.lead{font-size:17px}}
+
+/* shell */
+.app{min-height:100vh}
+@media (min-width:1024px){.app{display:grid;grid-template-columns:248px minmax(0,1fr)}}
+.rail{display:none}
+@media (min-width:1024px){
+  .rail{display:flex;flex-direction:column;gap:28px;min-height:100vh;padding:22px 16px 18px;background:var(--rail);color:var(--rail-ink);border-right:1px solid var(--rail-line)}
+}
+.brand{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;padding:2px 8px;min-height:44px}
+.brand svg{flex:none}
+.brand .wordmark{font-size:14px}
+.rail nav{display:grid;gap:2px}
+.rail nav a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:6px;color:var(--rail-ink-2);text-decoration:none;font-weight:560;font-size:15px;transition:background-color .15s,color .15s}
+.rail nav a:hover{background:var(--rail-hover);color:var(--rail-ink)}
+.rail nav a[aria-current=page]{background:var(--rail-active);color:var(--rail-ink)}
+.rail nav a[aria-current=page] svg{color:var(--rail-accent)}
+.rail nav .c{margin-left:auto;font-size:13px;font-stretch:75%;font-variant-numeric:tabular-nums;color:var(--rail-ink-2)}
+.rail .sep{height:1px;background:var(--rail-line);margin:6px 12px}
+.season{display:grid;gap:10px;padding:0 8px}
+.season .row{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--rail-ink-2)}
+.season .row b{color:var(--rail-ink);font-weight:650;font-size:14px;font-variant-numeric:tabular-nums}
+.ticks{display:flex;align-items:flex-end;justify-content:space-between;height:16px}
+.ticks i{flex:0 0 2px;height:10px;background:var(--rail-ink-2);opacity:.45;border-radius:1px}
+.ticks i.f{opacity:.16}
+.ticks i.t{height:16px;background:var(--rail-accent);opacity:1}
+.ticks i.d{height:16px;opacity:.9;background:var(--rail-ink)}
+.rail .foot{margin-top:auto;display:grid;gap:18px}
+.me{display:flex;align-items:center;gap:10px;padding:8px;border-radius:6px;color:inherit;text-decoration:none;min-height:44px}
+.me:hover{background:var(--rail-hover)}
+.me .av{background:var(--rail-active);border-color:var(--rail-line);color:var(--rail-ink)}
+.me span{display:grid;line-height:1.25;font-size:14px;font-weight:600}
+.me small{font-size:13px;font-weight:400;color:var(--rail-ink-2)}
+
+.topbar{position:sticky;top:0;z-index:5;background:var(--rail);color:var(--rail-ink)}
+.topbar .bar{display:flex;align-items:center;gap:8px;height:56px;padding:0 8px 0 8px}
+.topbar .brand .wordmark{font-size:13px}
+.topbar .grow{flex:1}
+.topbar .av-btn{display:grid;place-items:center;width:44px;height:44px;border-radius:6px;color:inherit;text-decoration:none}
+.topbar .av-btn .av{width:32px;height:32px;font-size:12px;background:var(--rail-active);border-color:var(--rail-line);color:var(--rail-ink)}
+.topbar .strip{display:flex;align-items:center;gap:12px;height:34px;padding:0 16px;border-top:1px solid var(--rail-line);font-size:13px;color:var(--rail-ink-2)}
+.topbar .strip .ticks{flex:1;height:12px}
+.topbar .strip .ticks i{height:7px}
+.topbar .strip .ticks i.t,.topbar .strip .ticks i.d{height:12px}
+.topbar .strip b{color:var(--rail-ink);font-weight:650;font-variant-numeric:tabular-nums}
+@media (min-width:1024px){.topbar{display:none}}
+
+@media (max-width:1023px){body:has(.tabbar){padding-bottom:calc(61px + env(safe-area-inset-bottom))}}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(4,1fr);background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabbar a{display:grid;justify-items:center;align-content:center;gap:3px;min-height:60px;color:var(--ink-2);text-decoration:none;font-size:13px;font-weight:560}
+.tabbar a[aria-current=page]{color:var(--ruby-text)}
+.tabbar a[aria-current=page] span{font-weight:680}
+@media (min-width:1024px){.tabbar{display:none}}
+
+.main{min-width:0;padding:20px 16px 40px}
+@media (min-width:1024px){.main{padding:36px 48px 64px}}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid transparent;background:none;font-weight:600;font-size:15px;line-height:1.1;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s,transform .12s cubic-bezier(.16,1,.3,1)}
+.btn:active{transform:translateY(1px)}
+.btn svg.i{width:18px;height:18px}
+.btn-primary{background:var(--ruby);color:var(--on-ruby)}
+.btn-primary:hover{background:var(--ruby-hover)}
+.btn-secondary{background:var(--surface);color:var(--ink);border-color:var(--line-2)}
+.btn-secondary:hover{border-color:var(--field);background:var(--surface-2)}
+.btn-quiet{color:var(--ink-2);padding:0 10px}
+.btn-quiet:hover{color:var(--ink);background:var(--surface-2)}
+.btn-lg{min-height:48px;padding:0 20px;font-size:16px}
+.btn-block{width:100%}
+.btn[disabled],.btn.is-disabled{background:var(--surface-2);color:var(--ink-3);border-color:var(--line);cursor:not-allowed}
+.icon-btn{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:6px;border:1px solid transparent;background:none;color:var(--ink-2);cursor:pointer;text-decoration:none}
+.icon-btn:hover{background:var(--surface-2);color:var(--ink)}
+.icon-btn[aria-pressed=true]{color:var(--ruby-text)}
+.icon-btn[aria-pressed=true] svg{fill:currentColor}
+
+.field{display:grid;gap:6px}
+.field > label,.field > .flabel{font-size:14px;font-weight:600}
+.field .hint{font-size:13px;color:var(--ink-2)}
+.input{width:100%;height:48px;padding:0 14px;border:1px solid var(--field);border-radius:6px;background:var(--surface);color:var(--ink);font-size:16px}
+textarea.input{height:auto;min-height:88px;padding:12px 14px;resize:vertical;line-height:1.5}
+.input:focus,.input.is-focus{outline:2px solid var(--focus);outline-offset:1px;border-color:var(--focus)}
+.input::placeholder{color:var(--ink-3)}
+.input-affix{position:relative}
+.input-affix .pre{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--ink-2)}
+.input-affix .input{padding-left:28px}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.av{display:inline-grid;place-items:center;flex:none;width:40px;height:40px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line);font-size:13px;font-weight:650;font-stretch:112%;letter-spacing:.03em;color:var(--ink-2)}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 7px;border-radius:4px;border:1px solid var(--line-2);font-size:12px;font-weight:650;font-stretch:75%;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap}
+.top{display:inline-flex;align-items:center;gap:4px;color:var(--ruby-text);font-size:13px;font-weight:650;white-space:nowrap}
+.top svg.i{width:14px;height:14px;fill:currentColor;stroke-width:1.2}
+
+/* the claim ticket */
+.stub{position:relative;display:grid;align-content:center;gap:1px;width:100%;min-height:64px;padding:9px 10px 9px 18px;border-radius:5px;background:var(--sb,var(--stub));color:var(--si,var(--on-stub));
+  --holes:radial-gradient(circle 1.7px at 7px 3.5px,#0000 92%,#000) 0 0/100% 7px repeat-y;
+  -webkit-mask:radial-gradient(circle 6px at 0 0,#0000 96%,#000),radial-gradient(circle 6px at 0 100%,#0000 96%,#000),var(--holes);
+  -webkit-mask-composite:source-in;mask:radial-gradient(circle 6px at 0 0,#0000 96%,#000),radial-gradient(circle 6px at 0 100%,#0000 96%,#000),var(--holes);mask-composite:intersect}
+.stub .no{font-size:12px;line-height:1.3;font-weight:620;font-stretch:75%;letter-spacing:.07em;text-transform:uppercase;font-variant-numeric:tabular-nums;color:var(--si2,var(--on-stub-2))}
+.stub .who{font-size:15px;line-height:1.25;font-weight:650}
+.stub .names{font-size:13px;line-height:1.3;color:var(--si2,var(--on-stub-2))}
+.stub.you{--sb:var(--ruby);--si:var(--on-ruby);--si2:var(--on-ruby-2)}
+.stub.bought{
+  -webkit-mask:radial-gradient(circle 6px at 0 0,#0000 96%,#000),radial-gradient(circle 6px at 0 100%,#0000 96%,#000),var(--holes),radial-gradient(circle 4.5px at calc(100% - 13px) 13px,#0000 94%,#000);
+  mask:radial-gradient(circle 6px at 0 0,#0000 96%,#000),radial-gradient(circle 6px at 0 100%,#0000 96%,#000),var(--holes),radial-gradient(circle 4.5px at calc(100% - 13px) 13px,#0000 94%,#000);mask-composite:intersect}
+.stack{position:relative;padding-right:7px}
+.stack::before,.stack::after{content:"";position:absolute;top:6px;bottom:6px;width:3px;border-radius:0 3px 3px 0;background:var(--ruby)}
+.stack::before{right:3.5px;opacity:.55}
+.stack::after{right:0;opacity:.28}
+.stub.tear{animation:tear .2s cubic-bezier(.16,1,.3,1) both}
+@keyframes tear{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.mstub{display:grid;place-items:center;flex:none;width:52px;height:40px;padding-left:6px;border-radius:4px;background:var(--sb,var(--stub));color:var(--si,var(--on-stub));font-size:14px;font-weight:680;font-stretch:75%;font-variant-numeric:tabular-nums;
+  -webkit-mask:radial-gradient(circle 4px at 0 0,#0000 96%,#000),radial-gradient(circle 4px at 0 100%,#0000 96%,#000),radial-gradient(circle 1.3px at 5px 3px,#0000 92%,#000) 0 0/100% 6px repeat-y;-webkit-mask-composite:source-in;
+  mask:radial-gradient(circle 4px at 0 0,#0000 96%,#000),radial-gradient(circle 4px at 0 100%,#0000 96%,#000),radial-gradient(circle 1.3px at 5px 3px,#0000 92%,#000) 0 0/100% 6px repeat-y;mask-composite:intersect}
+.mstub.you{--sb:var(--ruby);--si:var(--on-ruby)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* wish rows */
+.ph{width:64px;height:64px;border-radius:6px;object-fit:cover;background:var(--surface-2);border:1px solid var(--line)}
+.wish{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:14px;row-gap:10px;align-items:start;padding:14px 0;border-bottom:1px solid var(--line)}
+.wish .slot,.wish .acts{grid-column:2}
+.wish .stub{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;min-height:48px;padding:8px 12px 8px 18px;align-content:center}
+.wish .stub .names{flex-basis:100%}
+.wish .body{display:grid;gap:2px;min-width:0}
+.wish .name{min-height:24px;font-size:16px;line-height:1.3;font-weight:620;color:var(--ink);text-decoration:none;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.wish .var{font-size:14px;color:var(--ink-2);line-height:1.35}
+.wish .price{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}
+.wish .pl{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:2px}
+.wish .acts{display:flex;gap:8px}
+.wish .slot .btn{padding:0 18px}
+.wish .price.d{display:none}
+.wish .store{font-size:13px;color:var(--ink-3)}
+
+
+
+@media (min-width:1024px){
+  .wishes .wish{grid-template-columns:56px minmax(0,1fr) 104px 176px;column-gap:20px;align-items:center;padding:12px 14px;border-radius:0}
+  .wishes .wish .slot{grid-column:auto}
+  .wishes .wish .slot .btn{width:100%}
+  .wishes .wish .stub{display:grid;min-height:64px;padding:9px 10px 9px 18px}
+  .wishes .ph{width:56px;height:56px}
+  .wish .price.m{display:none}
+  .wish .price.d{display:block;text-align:right}
+  .wish .acts{grid-column:2 / 3}
+  .whead{display:grid!important}
+}
+.whead{display:none;grid-template-columns:56px minmax(0,1fr) 104px 176px;column-gap:20px;padding:0 14px 10px;border-bottom:1px solid var(--line)}
+.whead span:nth-child(3){text-align:right}
+.wish.sel{background:var(--ruby-pale);border-radius:8px;border-bottom-color:transparent}
+.wish:hover:not(.sel){background:var(--surface-2)}
+
+.sheet{max-width:1280px;margin:0 auto;padding:28px 40px 80px}
+.sh{display:flex;justify-content:space-between;align-items:center;gap:24px;padding-bottom:24px;border-bottom:1px solid var(--line)}
+.sh .meta{max-width:60ch}
+.sec{display:grid;grid-template-columns:240px minmax(0,1fr);gap:40px;padding:36px 0;border-bottom:1px solid var(--line)}
+.sec > header p{font-size:14px;color:var(--ink-2);margin-top:8px;line-height:1.5}
+@media (max-width:900px){.sheet{padding:20px 16px 60px}.sec{grid-template-columns:1fr;gap:16px}}
+.marks{display:grid;grid-template-columns:1.2fr 1.2fr 1fr;gap:16px}
+.tile{display:grid;place-items:center;min-height:200px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:24px}
+.tile.dk{background:#1B1A1E;color:#F2F0F1;border-color:#2F2D33}
+.big{display:flex;align-items:center;gap:18px}
+.big .wordmark{font-size:28px}
+.icons-row{display:flex;align-items:flex-end;gap:18px}
+.icons-row.on-dark{background:#121114;border-radius:8px;padding:16px}
+.cap{font-size:13px;color:var(--ink-2);margin-top:10px;text-align:center}
+.spec{display:grid;gap:18px}
+.spec .s{display:grid;grid-template-columns:150px 1fr;gap:20px;align-items:baseline;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.spec .s:last-child{border-bottom:0}
+.spec .k{font-size:13px;color:var(--ink-2);line-height:1.4}
+.widths{display:flex;flex-wrap:wrap;gap:8px 28px;font-size:30px;font-weight:700;letter-spacing:-.01em}
+.widths span small{display:block;font-size:12px;font-weight:500;color:var(--ink-2);letter-spacing:0;font-stretch:100%}
+.pal{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.pal .panel{padding:6px 16px}
+.pal h3{padding:12px 0 6px}
+.sw{display:grid;grid-template-columns:40px 96px 1fr;gap:14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.sw i{width:40px;height:32px;border-radius:5px;border:1px solid var(--line-2)}
+.sw b{font-weight:620;font-size:14px}
+.sw code{display:block;font:500 13px/1.3 "Archivo";font-stretch:75%;letter-spacing:.04em;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.sw span{font-size:13px;color:var(--ink-2);line-height:1.4}
+.sw span em{font-style:normal;color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.comp{display:grid;gap:22px}
+.comp .two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.demo{padding:20px;border-radius:8px;background:var(--ground);border:1px solid var(--line)}
+.demo.theme-dark{background:var(--ground)}
+.btn.is-hover.btn-primary{background:var(--ruby-hover)}
+.btn.is-focus{outline:2px solid var(--focus);outline-offset:2px}
+.err .input{border-color:var(--ruby);outline:1px solid var(--ruby)}
+.err .msg{display:flex;gap:6px;font-size:14px;color:var(--ruby-text);font-weight:600}
+.tickets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;align-items:center}
+.tickets figure{margin:0;display:grid;gap:8px}
+.tickets figcaption{font-size:13px;color:var(--ink-2)}
+.listpanel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 6px}
+.listpanel .wish:last-child{border-bottom:0}
+.iconset{display:grid;grid-template-columns:repeat(12,1fr);gap:8px}
+.iconset div{display:grid;justify-items:center;gap:6px;padding:12px 4px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:12px;color:var(--ink-2)}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.notes .panel{padding:18px;display:grid;gap:10px;align-content:start}
+.notes p{font-size:14px;color:var(--ink-2);line-height:1.5}
+.railbit{background:var(--rail);color:var(--rail-ink);border-radius:8px;padding:16px}
+.motion-demo{display:grid;grid-template-columns:200px 1fr;gap:16px;align-items:center}
+.slotdemo{height:64px}
+
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="2.2"/></symbol><symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol><symbol id="i-kid" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8Z"/></symbol><symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></symbol><symbol id="i-ticket" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5Z"/><path d="M15 5v2M15 11v2M15 17v2"/></symbol><symbol id="i-hidden" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5Z"/><path d="M8 12h8"/></symbol><symbol id="i-paste" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r=".9"/><circle cx="12" cy="12" r=".9"/><circle cx="12" cy="19" r=".9"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol><symbol id="i-group" viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20a6 6 0 0 1 12 0M10 20a6 6 0 0 1 12 0"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></symbol></svg>
+<div class="sheet">
+  <header class="sh">
+    <div class="big" style="gap:14px"><svg width="48" height="28.8" viewBox="0 0 60 36" aria-hidden="true" style="overflow:visible"><path d="M5 1.5H55a3.5 3.5 0 0 1 3.5 3.5V12a6 6 0 0 0 0 12v7a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 31V24a6 6 0 0 0 0-12V5A3.5 3.5 0 0 1 5 1.5Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M44 6v24" stroke="currentColor" stroke-width="1.7600000000000002" stroke-dasharray="1.6 3.2" stroke-linecap="round"/><text x="23" y="23.6" text-anchor="middle" fill="currentColor" style="font-family:Archivo;font-stretch:125%;font-weight:800;font-size:14.5px;letter-spacing:.02em">UW</text></svg><span class="wordmark" style="font-size:20px">Under Wraps</span></div>
+    <p class="meta"><b style="color:var(--ink)">Claim Check.</b> Calm, precise, built like the best productivity tools. Every claim is a numbered coat-check ticket, and the person a list belongs to never gets one.</p>
+  </header>
+
+  <section class="sec" aria-labelledby="s-mark">
+    <header><h2 class="h2" id="s-mark">Logo and app icon</h2><p>A claim ticket: notched ends, a perforation, and UW set in Archivo at its widest. The icon is the ticket alone on ruby.</p></header>
+    <div class="marks">
+      <div class="tile"><div class="big"><svg width="76" height="45.6" viewBox="0 0 60 36" aria-hidden="true" style="overflow:visible"><path d="M5 1.5H55a3.5 3.5 0 0 1 3.5 3.5V12a6 6 0 0 0 0 12v7a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 31V24a6 6 0 0 0 0-12V5A3.5 3.5 0 0 1 5 1.5Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M44 6v24" stroke="currentColor" stroke-width="1.92" stroke-dasharray="1.6 3.2" stroke-linecap="round"/><text x="23" y="23.6" text-anchor="middle" fill="currentColor" style="font-family:Archivo;font-stretch:125%;font-weight:800;font-size:14.5px;letter-spacing:.02em">UW</text></svg><span class="wordmark">Under Wraps</span></div></div>
+      <div class="tile dk"><div class="big"><svg width="76" height="45.6" viewBox="0 0 60 36" aria-hidden="true" style="overflow:visible"><path d="M5 1.5H55a3.5 3.5 0 0 1 3.5 3.5V12a6 6 0 0 0 0 12v7a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 31V24a6 6 0 0 0 0-12V5A3.5 3.5 0 0 1 5 1.5Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M44 6v24" stroke="currentColor" stroke-width="1.92" stroke-dasharray="1.6 3.2" stroke-linecap="round"/><text x="23" y="23.6" text-anchor="middle" fill="currentColor" style="font-family:Archivo;font-stretch:125%;font-weight:800;font-size:14.5px;letter-spacing:.02em">UW</text></svg><span class="wordmark">Under Wraps</span></div></div>
+      <div class="tile">
+        <div>
+          <div class="icons-row"><svg width="180" height="180" viewBox="0 0 100 100" role="img" aria-label="Under Wraps app icon 180px"><rect width="100" height="100" rx="22.5" fill="#A3123A"/><g transform="translate(17 29) scale(1.1)" color="#FFFFFF"><path d="M5 1.5H55a3.5 3.5 0 0 1 3.5 3.5V12a6 6 0 0 0 0 12v7a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 31V24a6 6 0 0 0 0-12V5A3.5 3.5 0 0 1 5 1.5Z" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M44 6v24" stroke="currentColor" stroke-width="2.6" stroke-dasharray="1.6 3.6" stroke-linecap="round"/><text x="23" y="24" text-anchor="middle" fill="currentColor" style="font-family:Archivo;font-stretch:125%;font-weight:800;font-size:15.5px">UW</text></g></svg></div>
+          <div class="icons-row" style="margin-top:14px"><svg width="64" height="64" viewBox="0 0 100 100" role="img" aria-label="Under Wraps app icon 64px"><rect width="100" height="100" rx="22.5" fill="#A3123A"/><g transform="translate(17 29) scale(1.1)" color="#FFFFFF"><path d="M5 1.5H55a3.5 3.5 0 0 1 3.5 3.5V12a6 6 0 0 0 0 12v7a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 31V24a6 6 0 0 0 0-12V5A3.5 3.5 0 0 1 5 1.5Z" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M44 6v24" stroke="currentColor" stroke-width="2.6" stroke-dasharray="1.6 3.6" stroke-linecap="round"/><text x="23" y="24" text-anchor="middle" fill="currentColor" style="font-family:Archivo;font-stretch:125%;font-weight:800;font-size:15.5px">UW</text></g></svg><svg width="32" height="32" viewBox="0 0 100 100" role="img" aria-label="Under Wraps app icon 32px"><rect width="100" height="100" rx="22.5" fill="#A3123A"/><g transform="translate(17 29) scale(1.1)" color="#FFFFFF"><path d="M5 1.5H55a3.5 3.5 0 0 1 3.5 3.5V12a6 6 0 0 0 0 12v7a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 31V24a6 6 0 0 0 0-12V5A3.5 3.5 0 0 1 5 1.5Z" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M44 6v24" stroke="currentColor" stroke-width="2.6" stroke-dasharray="1.6 3.6" stroke-linecap="round"/><text x="23" y="24" text-anchor="middle" fill="currentColor" style="font-family:Archivo;font-stretch:125%;font-weight:800;font-size:15.5px">UW</text></g></svg><span class="icons-row on-dark"><svg width="64" height="64" viewBox="0 0 100 100" role="img" aria-label="Under Wraps app icon 64px"><rect width="100" height="100" rx="22.5" fill="#C8234D"/><g transform="translate(17 29) scale(1.1)" color="#FFFFFF"><path d="M5 1.5H55a3.5 3.5 0 0 1 3.5 3.5V12a6 6 0 0 0 0 12v7a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 31V24a6 6 0 0 0 0-12V5A3.5 3.5 0 0 1 5 1.5Z" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M44 6v24" stroke="currentColor" stroke-width="2.6" stroke-dasharray="1.6 3.6" stroke-linecap="round"/><text x="23" y="24" text-anchor="middle" fill="currentColor" style="font-family:Archivo;font-stretch:125%;font-weight:800;font-size:15.5px">UW</text></g></svg><svg width="32" height="32" viewBox="0 0 100 100" role="img" aria-label="Under Wraps app icon 32px"><rect width="100" height="100" rx="22.5" fill="#C8234D"/><g transform="translate(17 29) scale(1.1)" color="#FFFFFF"><path d="M5 1.5H55a3.5 3.5 0 0 1 3.5 3.5V12a6 6 0 0 0 0 12v7a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 31V24a6 6 0 0 0 0-12V5A3.5 3.5 0 0 1 5 1.5Z" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M44 6v24" stroke="currentColor" stroke-width="2.6" stroke-dasharray="1.6 3.6" stroke-linecap="round"/><text x="23" y="24" text-anchor="middle" fill="currentColor" style="font-family:Archivo;font-stretch:125%;font-weight:800;font-size:15.5px">UW</text></g></svg></span></div>
+          <p class="cap">180 · 64 · 32 px, light and dark</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="s-type">
+    <header><h2 class="h2" id="s-type">Type</h2><p>Archivo only. Its width axis does the work a second family would: wide for the wordmark, normal for reading, condensed for ticket numbers.</p></header>
+    <div class="spec">
+      <div class="s"><span class="k">Width axis<br>62 – 125</span><div class="widths"><span style="font-stretch:62%">Wraps<small>62 ·</small></span><span style="font-stretch:75%">Wraps<small>75 · tickets</small></span><span>Wraps<small>100 · UI</small></span><span style="font-stretch:112%">Wraps<small>112 · headings</small></span><span style="font-stretch:125%">Wraps<small>125 · wordmark</small></span></div></div>
+      <div class="s"><span class="k">Display<br>40 / 680 / wdth 112</span><span class="h1">The Castellano family</span></div>
+      <div class="s"><span class="k">Section<br>20 / 650 / wdth 108</span><span class="h2">My shopping list</span></div>
+      <div class="s"><span class="k">Body<br>16 / 400 · 620 names</span><span><b style="font-weight:620">Le Creuset Signature Round Dutch Oven, 5.5 qt</b><br><span class="meta">Sea Salt · lecreuset.com · The body never drops below 16px on a phone.</span></span></div>
+      <div class="s"><span class="k">Ticket<br>12 / 620 / wdth 75, tabular</span><span class="label" style="font-size:14px">No. 017 · Group · No. 021 · Claimed · $1,240.95</span></div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="s-color">
+    <header><h2 class="h2" id="s-color">Colour</h2><p>Graphite neutrals and one ruby. The shell is committed colour (the graphite rail); ruby only marks what you can press and what is yours. Every ratio is measured; body text clears 4.5:1, input borders 3:1.</p></header>
+    <div class="pal">
+      <div class="panel"><h3 class="h3">Light</h3><div class="sw"><i style="background:#F4F3F2"></i><div><b>ground</b><code>#F4F3F2</code></div><span>Page ground<br><em>ink 16.3 · ink-2 6.9 · ink-3 4.9</em></span></div><div class="sw"><i style="background:#FFFFFF"></i><div><b>surface</b><code>#FFFFFF</code></div><span>Panels, rows, inputs<br><em>ink 18.0 · ink-2 7.7 · ink-3 5.5</em></span></div><div class="sw"><i style="background:#17161A"></i><div><b>ink</b><code>#17161A</code></div><span>Text, selected segment<br><em>—</em></span></div><div class="sw"><i style="background:#55525A"></i><div><b>ink-2</b><code>#55525A</code></div><span>Secondary text<br><em>7.7 on surface</em></span></div><div class="sw"><i style="background:#E2DFE0"></i><div><b>line</b><code>#E2DFE0</code></div><span>Hairlines (decorative)<br><em>—</em></span></div><div class="sw"><i style="background:#8E8A90"></i><div><b>field</b><code>#8E8A90</code></div><span>Input borders<br><em>3.4 on surface (non-text ≥ 3)</em></span></div><div class="sw"><i style="background:#A3123A"></i><div><b>ruby</b><code>#A3123A</code></div><span>Primary, your claims, focus<br><em>white on it 7.8 · on surface 7.8</em></span></div><div class="sw"><i style="background:#FBEFF2"></i><div><b>ruby-pale</b><code>#FBEFF2</code></div><span>Selected row, your-claims chip<br><em>ruby on it 6.9</em></span></div><div class="sw"><i style="background:#1B1A1E"></i><div><b>rail</b><code>#1B1A1E</code></div><span>Shell rail and top bar<br><em>rail-ink 15.3 · rail-ink-2 7.1 · accent 6.2</em></span></div><div class="sw"><i style="background:#2A282E"></i><div><b>stub</b><code>#2A282E</code></div><span>Others’ claim tickets<br><em>white 14.6 · stub-ink-2 8.6</em></span></div></div>
+      <div class="panel theme-dark" style="background:var(--surface);color:var(--ink);border-color:var(--line)"><h3 class="h3">Dark</h3><div class="sw"><i style="background:#121114"></i><div><b>ground</b><code>#121114</code></div><span>Page ground<br><em>ink 16.6 · ink-2 7.8</em></span></div><div class="sw"><i style="background:#1C1B1F"></i><div><b>surface</b><code>#1C1B1F</code></div><span>Panels, rows, inputs<br><em>ink 15.1 · ink-2 7.1</em></span></div><div class="sw"><i style="background:#F2F0F1"></i><div><b>ink</b><code>#F2F0F1</code></div><span>Text<br><em>—</em></span></div><div class="sw"><i style="background:#A9A5AC"></i><div><b>ink-2</b><code>#A9A5AC</code></div><span>Secondary text<br><em>7.1 on surface</em></span></div><div class="sw"><i style="background:#2F2D33"></i><div><b>line</b><code>#2F2D33</code></div><span>Hairlines (decorative)<br><em>—</em></span></div><div class="sw"><i style="background:#77737B"></i><div><b>field</b><code>#77737B</code></div><span>Input borders<br><em>3.7 on surface (non-text ≥ 3)</em></span></div><div class="sw"><i style="background:#C8234D"></i><div><b>ruby</b><code>#C8234D</code></div><span>Primary fill<br><em>white on it 5.5</em></span></div><div class="sw"><i style="background:#F0738E"></i><div><b>ruby-text</b><code>#F0738E</code></div><span>Ruby text, focus ring<br><em>6.2 on surface · 7.1 on rail</em></span></div><div class="sw"><i style="background:#0B0A0C"></i><div><b>rail</b><code>#0B0A0C</code></div><span>Shell rail and top bar<br><em>rail-ink 17.4 · rail-ink-2 8.2</em></span></div><div class="sw"><i style="background:#3A383F"></i><div><b>stub</b><code>#3A383F</code></div><span>Others’ claim tickets<br><em>white 10.2 · stub-ink-2 7.7</em></span></div></div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="s-ctl">
+    <header><h2 class="h2" id="s-ctl">Buttons and inputs</h2><p>6px corners, never pills. 44px minimum, 48px for a phone’s main action. Focus is a 2px ruby ring with an offset, on everything.</p></header>
+    <div class="comp">
+      <div class="two">
+        <div class="demo " style="color:var(--ink)"><div class="row">
+          <button class="btn btn-primary"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add a wish</button>
+          <button class="btn btn-primary is-hover">Hover</button>
+          <button class="btn btn-secondary">I’ll get this</button>
+          <button class="btn btn-secondary is-focus">Focused</button>
+          <button class="btn btn-quiet">Unclaim</button>
+          <button class="btn" disabled>Disabled</button>
+          <button class="icon-btn" aria-label="Edit"><svg class="i" aria-hidden="true"><use href="#i-pencil"/></svg></button>
+          <button class="icon-btn" aria-pressed="true" aria-label="Top wish"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg></button>
+        </div></div><div class="demo theme-dark" style="color:var(--ink)"><div class="row">
+          <button class="btn btn-primary"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add a wish</button>
+          <button class="btn btn-primary is-hover">Hover</button>
+          <button class="btn btn-secondary">I’ll get this</button>
+          <button class="btn btn-secondary is-focus">Focused</button>
+          <button class="btn btn-quiet">Unclaim</button>
+          <button class="btn" disabled>Disabled</button>
+          <button class="icon-btn" aria-label="Edit"><svg class="i" aria-hidden="true"><use href="#i-pencil"/></svg></button>
+          <button class="icon-btn" aria-pressed="true" aria-label="Top wish"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg></button>
+        </div></div>
+      </div>
+      <div class="two">
+        <div class="demo " style="color:var(--ink);display:grid;gap:14px">
+          <div class="field"><label>Product link</label><input class="input" placeholder="Paste a link from any shop"></div>
+          <div class="field"><label>Name</label><input class="input is-focus" value="Hydro Flask 32 oz Wide Mouth"></div>
+          <div class="field err"><label>Product link</label><input class="input" value="https://example-shop.com/item/88"><span class="msg"><svg class="i s" aria-hidden="true"><use href="#i-alert"/></svg>That page didn’t share its details. Fill in the name and price yourself.</span></div>
+        </div><div class="demo theme-dark" style="color:var(--ink);display:grid;gap:14px">
+          <div class="field"><label>Product link</label><input class="input" placeholder="Paste a link from any shop"></div>
+          <div class="field"><label>Name</label><input class="input is-focus" value="Hydro Flask 32 oz Wide Mouth"></div>
+          <div class="field err"><label>Product link</label><input class="input" value="https://example-shop.com/item/88"><span class="msg"><svg class="i s" aria-hidden="true"><use href="#i-alert"/></svg>That page didn’t share its details. Fill in the name and price yourself.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="s-tix">
+    <header><h2 class="h2" id="s-tix">The claim ticket</h2><p>The signature. A stub on the row’s edge, perforated where it tore off. Yours are ruby. Bought ones are punched. A group gift shows its stacked tear-offs, with names, never amounts. The owner’s rows have no ticket column at all.</p></header>
+    <div class="comp">
+      <div class="demo " style="color:var(--ink)"><div class="tickets">
+        <figure><div class="stub you"><span class="no">No. 021 · Claimed</span><span class="who">You</span></div><figcaption>Claimed by you</figcaption></figure>
+        <figure><div class="stub"><span class="no">No. 014 · Claimed</span><span class="who">Marcus</span></div><figcaption>Claimed by someone else</figcaption></figure>
+        <figure><div class="stub bought"><span class="no">No. 009 · Bought</span><span class="who">Priya</span></div><figcaption>Bought (punched)</figcaption></figure>
+        <figure><div class="stack"><div class="stub you"><span class="no">No. 017 · Group</span><span class="who">3 chipping in</span><span class="names">You, Daniel, Elena</span></div></div><figcaption>Group gift</figcaption></figure>
+        <figure><button class="btn btn-secondary btn-block">I’ll get this</button><figcaption>Available</figcaption></figure>
+      </div></div><div class="demo theme-dark" style="color:var(--ink)"><div class="tickets">
+        <figure><div class="stub you"><span class="no">No. 021 · Claimed</span><span class="who">You</span></div><figcaption>Claimed by you</figcaption></figure>
+        <figure><div class="stub"><span class="no">No. 014 · Claimed</span><span class="who">Marcus</span></div><figcaption>Claimed by someone else</figcaption></figure>
+        <figure><div class="stub bought"><span class="no">No. 009 · Bought</span><span class="who">Priya</span></div><figcaption>Bought (punched)</figcaption></figure>
+        <figure><div class="stack"><div class="stub you"><span class="no">No. 017 · Group</span><span class="who">3 chipping in</span><span class="names">You, Daniel, Elena</span></div></div><figcaption>Group gift</figcaption></figure>
+        <figure><button class="btn btn-secondary btn-block">I’ll get this</button><figcaption>Available</figcaption></figure>
+      </div></div>
+      <div class="motion-demo">
+        <div class="slotdemo" id="slot"><button class="btn btn-secondary btn-block" id="claim" style="height:64px">I’ll get this</button></div>
+        <p class="meta"><b style="color:var(--ink)">Motion: the tear.</b> Claiming swaps the button for a stub that reveals from its perforation outward, 200ms, exponential ease-out (cubic-bezier .16, 1, .3, 1). Unclaiming reverses it. With reduced motion it appears at once. Press the button to try it.</p>
+      </div>
+      <div class="listpanel"><ul class="wishes"><li class="wish">
+  <img class="ph" src="../_shared/img/ereader.jpg" alt="" width="64" height="64">
+  <div class="body">
+    <a class="name" href="#">Kindle Paperwhite Signature Edition, 32 GB</a>
+    
+    <span class="pl"><span class="price m">$189.99</span><span class="store">amazon.com</span></span>
+  </div>
+  <span class="price d">$189.99</span>
+  <div class="slot"><div class="stub"><span class="no">No. 014 · Claimed</span><span class="who">Marcus</span></div></div>
+  
+</li><li class="wish">
+  <img class="ph" src="../_shared/img/herb-garden.jpg" alt="" width="64" height="64">
+  <div class="body">
+    <a class="name" href="#">AeroGarden Harvest Elite</a>
+    
+    <span class="pl"><span class="price m">$164.95</span><span class="store">target.com</span></span>
+  </div>
+  <span class="price d">$164.95</span>
+  <div class="slot"><div class="stub you"><span class="no">No. 021 · Claimed</span><span class="who">You</span></div></div>
+  <div class="acts"><button class="btn btn-secondary" type="button"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Mark bought</button><button class="btn btn-quiet" type="button">Unclaim</button></div>
+</li></ul></div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="s-ic">
+    <header><h2 class="h2" id="s-ic">Icons</h2><p>Drawn inline, one 1.5px stroke, round joins, 20px. The ticket is the house icon.</p></header>
+    <div class="iconset"><div><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>users</span></div><div><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span>list</span></div><div><svg class="i" aria-hidden="true"><use href="#i-bag"/></svg><span>bag</span></div><div><svg class="i" aria-hidden="true"><use href="#i-kid"/></svg><span>kid</span></div><div><svg class="i" aria-hidden="true"><use href="#i-ticket"/></svg><span>ticket</span></div><div><svg class="i" aria-hidden="true"><use href="#i-hidden"/></svg><span>hidden</span></div><div><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>plus</span></div><div><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>check</span></div><div><svg class="i" aria-hidden="true"><use href="#i-star"/></svg><span>star</span></div><div><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><span>link</span></div><div><svg class="i" aria-hidden="true"><use href="#i-paste"/></svg><span>paste</span></div><div><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>layers</span></div><div><svg class="i" aria-hidden="true"><use href="#i-pencil"/></svg><span>pencil</span></div><div><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><span>trash</span></div><div><svg class="i" aria-hidden="true"><use href="#i-share"/></svg><span>share</span></div><div><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></div><div><svg class="i" aria-hidden="true"><use href="#i-image"/></svg><span>image</span></div><div><svg class="i" aria-hidden="true"><use href="#i-ext"/></svg><span>ext</span></div><div><svg class="i" aria-hidden="true"><use href="#i-group"/></svg><span>group</span></div><div><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>alert</span></div><div><svg class="i" aria-hidden="true"><use href="#i-right"/></svg><span>right</span></div><div><svg class="i" aria-hidden="true"><use href="#i-left"/></svg><span>left</span></div><div><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg><span>sliders</span></div><div><svg class="i" aria-hidden="true"><use href="#i-user"/></svg><span>user</span></div></div>
+  </section>
+
+  <section class="sec" aria-labelledby="s-sec" style="border-bottom:0">
+    <header><h2 class="h2" id="s-sec">Secret and season</h2><p>The secret is an absence, stated once in plain words. The season is a ruled day-count in the shell, the same strip for Christmas or a birthday.</p></header>
+    <div class="notes">
+      <div class="panel"><h3 class="h3">Owner view</h3><p style="display:flex;gap:10px;color:var(--ink-2)"><svg class="i" aria-hidden="true"><use href="#i-hidden"/></svg><span>Your family can see who’s getting what. You can’t, so it stays a surprise.</span></p><p>No ticket column, no counts, no greyed rows, no reordering. Claims are stripped on the server before the page is built.</p></div>
+      <div class="panel"><h3 class="h3">Season strip</h3><div class="railbit"><div class="season" style="padding:0"><div class="row"><span>Christmas 2026</span><b>28 days</b></div><span class="ticks" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="t"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="d"></i></span></div></div><p>One rule per day since the season opened. Today in ruby, the day itself in white. A birthday swaps the label and the range.</p></div>
+      <div class="panel"><h3 class="h3">Festive, grown-up</h3><p>The celebration is the countdown, the ruby and the ritual of taking a ticket. No snowflakes, no confetti, no emoji. Copy can smile (“3 chipping in”); controls stay plain.</p></div>
+    </div>
+  </section>
+</div>
+<script>
+document.getElementById("claim").addEventListener("click",function(){
+  var s=document.getElementById("slot");
+  s.innerHTML='<div class="stub you tear" style="height:64px"><span class="no">No. 024 · Claimed</span><span class="who">You</span></div>';
+});
+</script>
+</body>
+</html>
