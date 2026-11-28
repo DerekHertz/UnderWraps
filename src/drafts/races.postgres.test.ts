@@ -158,6 +158,8 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
       .values(
         ["mug", "kite"].map((path) => ({
           listId: maya.listId,
+          ownerMemberId: maya.id,
+          familyId,
           url: `${SHOP}/${path}`,
           title: path,
           lookup: "filled" as const,

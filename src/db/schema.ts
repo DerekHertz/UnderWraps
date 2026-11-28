@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -8,6 +9,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  type PgTableExtraConfigValue,
   primaryKey,
   text,
   timestamp,
@@ -85,16 +87,6 @@ export const sessions = pgTable("sessions", {
 // Domain
 // ---------------------------------------------------------------------------
 
-export const families = pgTable(
-  "families",
-  {
-    id: uuid("id").$type<FamilyId>().primaryKey().defaultRandom(),
-    name: text("name").notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [check("families_name_length", sql`char_length(btrim(${t.name})) between 1 and 80`)],
-);
-
 /**
  * adult: signs in with Google (has a userId). kid: no login, managed by one
  * or more adults through `kidManagers`. The kind decides which columns and
@@ -103,6 +95,35 @@ export const families = pgTable(
 export const memberKind = pgEnum("member_kind", ["adult", "kid"]);
 export type MemberKind = (typeof memberKind.enumValues)[number];
 
+/**
+ * `createdByMemberId` is the family's creator (#50), the one adult who may remove members. It is a
+ * member, not a user: the composite FK makes it an adult in this very family, and, with no
+ * ON DELETE action, deleting that member's row fails unless creatorship moved first, so a leave
+ * can't forget the handoff. It is null only between the family's insert and its first member's
+ * (createFamilyWithOwner fills it in the same transaction) or for a family with no adult left.
+ */
+export const families = pgTable(
+  "families",
+  {
+    id: uuid("id").$type<FamilyId>().primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+    createdByMemberId: uuid("created_by_member_id").$type<MemberId>(),
+    creatorKind: memberKind("creator_kind")
+      .$type<"adult">()
+      .notNull()
+      .generatedAlwaysAs(sql`'adult'::member_kind`),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    check("families_name_length", sql`char_length(btrim(${t.name})) between 1 and 80`),
+    foreignKey({
+      name: "families_creator_fk",
+      columns: [t.createdByMemberId, t.id, t.creatorKind],
+      foreignColumns: [members.id, members.familyId, members.kind],
+    }),
+  ],
+);
+
 export const members = pgTable(
   "members",
   {
@@ -110,7 +131,7 @@ export const members = pgTable(
     familyId: uuid("family_id")
       .$type<FamilyId>()
       .notNull()
-      .references(() => families.id, { onDelete: "cascade" }),
+      .references((): AnyPgColumn => families.id, { onDelete: "cascade" }),
     kind: memberKind("kind").notNull(),
     userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
     displayName: text("display_name").notNull(),
@@ -417,6 +438,10 @@ export type DraftLookup = (typeof DRAFT_LOOKUPS)[number];
  * table), until one of the list's editors approves each into `items` or discards it. A row goes
  * when it is approved or discarded, or with its list. One draft per link per list.
  *
+ * `ownerMemberId` and `familyId` are copies of the list's, pinned by the composite FK as on
+ * `items`, so the row carries its family like every family table: drafts are ordinary writes
+ * under the family lock (src/family/lock.ts), and its test guard checks each write against it.
+ *
  * `lookup` is 'pending' from the import until a lookup takes the draft: taking it sets 'nothing'
  * first, so a link is fetched at most once, then 'filled' with what the page said.
  */
@@ -424,10 +449,9 @@ export const wishDrafts = pgTable(
   "wish_drafts",
   {
     id: uuid("id").$type<DraftId>().primaryKey().defaultRandom(),
-    listId: uuid("list_id")
-      .$type<ListId>()
-      .notNull()
-      .references(() => lists.id, { onDelete: "cascade" }),
+    listId: uuid("list_id").$type<ListId>().notNull(),
+    ownerMemberId: uuid("owner_member_id").$type<MemberId>().notNull(),
+    familyId: uuid("family_id").$type<FamilyId>().notNull(),
     url: text("url").notNull(),
     title: text("title"),
     priceCents: integer("price_cents"),
@@ -438,6 +462,11 @@ export const wishDrafts = pgTable(
     seq: bigint("seq", { mode: "number" }).generatedByDefaultAsIdentity().notNull(),
   },
   (t) => [
+    foreignKey({
+      name: "wish_drafts_list_fk",
+      columns: [t.listId, t.ownerMemberId, t.familyId],
+      foreignColumns: [lists.id, lists.memberId, lists.familyId],
+    }).onDelete("cascade"),
     unique("wish_drafts_list_url_unique").on(t.listId, t.url),
     check("wish_drafts_url_http", sql`${t.url} ~* '^https?://' and char_length(${t.url}) <= 2048`),
     check("wish_drafts_title_length", sql`char_length(${t.title}) <= 120`),

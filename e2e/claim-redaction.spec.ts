@@ -481,8 +481,10 @@ test("a stale shopping list's Bought is a 404 once its claim is gone, and marks 
     "aria-pressed",
     "false",
   );
-  await ben.goto("/test/leave-family");
+  await ben.goto("/account");
   await ben.getByRole("button", { name: "Leave family" }).click();
+  await ben.getByRole("dialog").getByRole("button", { name: "Leave family" }).click();
+  await expect(ben.getByRole("heading", { level: 1, name: "Start your family" })).toBeVisible();
   await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
   expect(await pressBought(stale, socksRow(stale))).toBe(404);
   await ben.context().close();

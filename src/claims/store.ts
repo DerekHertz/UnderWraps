@@ -1,8 +1,10 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
+import { isForeignKeyViolation } from "@/db/errors";
 import type { ClaimId, ItemId } from "@/db/ids";
-import { claimContributors, claims, families, items, members } from "@/db/schema";
+import { claimContributors, claims, items } from "@/db/schema";
+import { asFamilyAdult } from "@/family/lock";
 
 // Claiming, buying and chipping in, on any database handle (the app's, or a test's). The actor
 // comes from the session; a client-sent item id only names the item. Results say what happened and
@@ -23,9 +25,10 @@ import { claimContributors, claims, families, items, members } from "@/db/schema
 // unclaim. That includes the adult who manages a kid: the kid owns their list, and parents buying
 // for their own kids is the point, so a manager may claim, organize or chip in on their kid's wish.
 //
-// Locks. Every write here is one transaction that takes the family row FOR SHARE first
-// (withFamilyWrite), rechecks under it that the actor is still an adult in the family, and only
-// then reads the item and locks exactly one claim row, then that claim's contributor rows:
+// Locks. Every write here is one transaction that takes the family row in ordinary "write" mode
+// first (asFamilyAdult, src/family/lock.ts: FOR SHARE), rechecks under it that the actor is still
+// an adult in the family, and only then reads the item and locks exactly one claim row, then that
+// claim's contributor rows:
 // - chip in and leave take the claim row FOR SHARE, so any number of them run side by side;
 // - unclaim takes it FOR UPDATE, and marking bought or opening/closing chip-in update it, so each
 //   waits for the chip-ins and leaves in flight and they wait for it. A chip-in that waited re-reads
@@ -60,50 +63,15 @@ export type LeaveChipInResult = { ok: true } | { ok: false; reason: "own_item" |
 /** The claim a page showed the actor: its id, and the item it was on. */
 export type SeenClaim = { itemId: ItemId; claimId: ClaimId };
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-
 type Target =
   | { ok: true; item: { ownerMemberId: AdultMember["id"] } }
   | { ok: false; reason: "own_item" | "not_found" };
 
 /**
- * Runs `fn` in one transaction holding the actor's family row FOR SHARE, once the actor is
- * rechecked under that lock: still an adult member of the family. Null when they aren't (or the
- * family is gone). The single entry point for claim writes; #50's family-write helper can take its
- * place without changing the callers.
- */
-function withFamilyWrite<R>(
-  db: Db,
-  actor: AdultMember,
-  fn: (tx: Tx) => Promise<R>,
-): Promise<R | null> {
-  return db.transaction(async (tx) => {
-    const [family] = await tx
-      .select({ id: families.id })
-      .from(families)
-      .where(eq(families.id, actor.familyId))
-      .for("share");
-    if (!family) return null;
-    const [me] = await tx
-      .select({ id: members.id })
-      .from(members)
-      .where(
-        and(
-          eq(members.id, actor.id),
-          eq(members.familyId, actor.familyId),
-          eq(members.kind, "adult"),
-        ),
-      );
-    if (!me) return null;
-    return fn(tx);
-  });
-}
-
-/**
  * The item, if it is in the actor's family and isn't theirs. An item on another family's list is
  * "not_found", the same as one that doesn't exist.
  */
-async function claimable(tx: Tx, actor: AdultMember, itemId: ItemId): Promise<Target> {
+async function claimable(tx: Db, actor: AdultMember, itemId: ItemId): Promise<Target> {
   const [item] = await tx
     .select({ ownerMemberId: items.ownerMemberId })
     .from(items)
@@ -116,18 +84,18 @@ async function claimable(tx: Tx, actor: AdultMember, itemId: ItemId): Promise<Ta
 type Refusal = Exclude<Target, { ok: true }>;
 
 /**
- * A claim write: under withFamilyWrite, checks the item is one the actor may act on, then runs
- * `write`. A write that loses a race with a deletion (of the item, or of the actor's membership)
- * is "not_found".
+ * A claim write: under asFamilyAdult in "write" mode, checks the item is one the actor may act on,
+ * then runs `write`. A write that loses a race with a deletion (of the item, or of the actor's
+ * membership) is "not_found".
  */
 async function claimWrite<R>(
   db: Db,
   actor: AdultMember,
   itemId: ItemId,
-  write: (tx: Tx, item: { ownerMemberId: AdultMember["id"] }) => Promise<R>,
+  write: (tx: Db, item: { ownerMemberId: AdultMember["id"] }) => Promise<R>,
 ): Promise<R | Refusal> {
   try {
-    const result = await withFamilyWrite(db, actor, async (tx): Promise<R | Refusal> => {
+    const result = await asFamilyAdult(db, actor, "write", async (tx): Promise<R | Refusal> => {
       const target = await claimable(tx, actor, itemId);
       if (!target.ok) return target;
       return write(tx, target.item);
@@ -165,7 +133,7 @@ export function claimItem(db: Db, actor: AdultMember, itemId: ItemId): Promise<C
  * The seen claim, if it is still the claim on its item in the actor's family, locked `mode`: FOR
  * UPDATE for an unclaim, FOR SHARE for a chip-in or a leave (see the lock order above).
  */
-async function lockSeen(tx: Tx, actor: AdultMember, seen: SeenClaim, mode: "update" | "share") {
+async function lockSeen(tx: Db, actor: AdultMember, seen: SeenClaim, mode: "update" | "share") {
   const [claim] = await tx
     .select({
       id: claims.id,
@@ -296,10 +264,4 @@ export function leaveChipIn(
       .returning({ memberId: claimContributors.memberId });
     return deleted.length === 1 ? { ok: true } : { ok: false, reason: "not_found" };
   });
-}
-
-/** Postgres 23503, as any of our drivers report it (drizzle wraps the driver's error in `cause`). */
-function isForeignKeyViolation(error: unknown): boolean {
-  const pg = error instanceof Error && error.cause ? error.cause : error;
-  return (pg as { code?: unknown } | null)?.code === "23503";
 }

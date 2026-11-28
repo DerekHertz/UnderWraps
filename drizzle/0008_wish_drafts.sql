@@ -8,6 +8,8 @@ CREATE TABLE "link_import_counters" (
 CREATE TABLE "wish_drafts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"list_id" uuid NOT NULL,
+	"owner_member_id" uuid NOT NULL,
+	"family_id" uuid NOT NULL,
 	"url" text NOT NULL,
 	"title" text,
 	"price_cents" integer,
@@ -24,4 +26,4 @@ CREATE TABLE "wish_drafts" (
 );
 --> statement-breakpoint
 ALTER TABLE "link_import_counters" ADD CONSTRAINT "link_import_counters_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "wish_drafts" ADD CONSTRAINT "wish_drafts_list_id_lists_id_fk" FOREIGN KEY ("list_id") REFERENCES "public"."lists"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "wish_drafts" ADD CONSTRAINT "wish_drafts_list_fk" FOREIGN KEY ("list_id","owner_member_id","family_id") REFERENCES "public"."lists"("id","member_id","family_id") ON DELETE cascade ON UPDATE no action;

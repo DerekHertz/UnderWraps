@@ -198,7 +198,12 @@ describe("the account page's data", () => {
     const { id } = (await getMyFamily())!;
     expect(await getAccount()).toEqual({
       email: ben.email,
-      family: { id, name: "Whitfield", me: { id: ben.memberId, displayName: "Benny" } },
+      family: {
+        id,
+        name: "Whitfield",
+        me: { id: ben.memberId, displayName: "Benny" },
+        leave: { lastAdult: false, blockedBy: [] },
+      },
     });
   });
 

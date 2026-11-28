@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { getDb } from "@/db";
 import type { ItemId, MemberId } from "@/db/ids";
 import { memberIdInput } from "@/kids/input";
+import { withEditableList, type ListTarget } from "./can-edit-list";
 import { requireEditor, requireListOfItem, requireListOfMember } from "./editor";
 import {
   itemFieldErrors,
@@ -18,8 +19,10 @@ import { addItem, deleteItem, updateItem } from "./store";
 
 // Wish server actions. Each is a public POST endpoint: the actor comes from the session, the list
 // comes from the database (the item's own list; for an add, the actor's own or that of the kid the
-// form names), and canEditList decides before any write. A client-sent item or kid id only names
-// the target; it never grants access.
+// form names), and canEditList decides. A client-sent item or kid id only names the target; it
+// never grants access. The write runs inside withEditableList, which checks again under the family
+// lock it holds to commit, so a leave or removal that lands between the check and the write wins
+// with a 404 instead of the write going through anyway (#50).
 
 export type ItemFormState =
   | { status: "idle" }
@@ -36,20 +39,23 @@ export async function saveItem(
 ): Promise<ItemFormState> {
   const editor = await requireEditor();
   const itemId = await editTarget(formData);
-  const list = itemId
-    ? await requireListOfItem(editor, itemId)
-    : await requireListOfMember(editor, (await addTarget(formData)) ?? editor.id);
+  const target: ListTarget = itemId
+    ? { itemId }
+    : { memberId: (await addTarget(formData)) ?? editor.id };
+  // Someone who may not edit the list gets a 404 before any word about their input.
+  if ("itemId" in target) await requireListOfItem(editor, target.itemId);
+  else await requireListOfMember(editor, target.memberId);
 
   const values = itemFormValues(formData);
   const input = itemInput.safeParse(values);
   if (!input.success) return { status: "invalid", errors: itemFieldErrors(input.error), values };
 
-  const db = await getDb();
-  if (itemId) {
-    if (!(await updateItem(db, list, itemId, input.data))) notFound();
-  } else {
-    await addItem(db, list, input.data);
-  }
+  const saved = await withEditableList(await getDb(), editor, target, (tx, list) =>
+    itemId
+      ? updateItem(tx, list, itemId, input.data)
+      : addItem(tx, list, input.data).then(() => true),
+  );
+  if (!saved) notFound();
   refresh();
   return { status: "saved" };
 }
@@ -77,7 +83,10 @@ export async function removeItem(formData: FormData): Promise<void> {
   const editor = await requireEditor();
   const itemId = itemIdInput.safeParse(formData.get("itemId"));
   if (!itemId.success) notFound();
-  const list = await requireListOfItem(editor, itemId.data);
-  if (!(await deleteItem(await getDb(), list, itemId.data))) notFound();
+  const id = itemId.data;
+  const removed = await withEditableList(await getDb(), editor, { itemId: id }, (tx, list) =>
+    deleteItem(tx, list, id),
+  );
+  if (!removed) notFound();
   refresh();
 }

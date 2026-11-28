@@ -13,6 +13,7 @@ import { Skeleton } from "@/ui/Skeleton";
 import { mainNav } from "../nav";
 import { SignedInHeader } from "../SignedInHeader";
 import { DisplayNameForm } from "./DisplayNameForm";
+import { LeaveFamily } from "./LeaveFamily";
 
 export const metadata: Metadata = { title: `Account · ${APP_NAME}` };
 
@@ -84,6 +85,11 @@ function FamilyCard({ family }: { family: NonNullable<Account["family"]> }) {
         <Icon name="bag" />
         <span>My shopping list</span>
       </Link>
+      <LeaveFamily
+        family={{ id: family.id, name: family.name }}
+        memberId={family.me.id}
+        preview={family.leave}
+      />
     </Card>
   );
 }

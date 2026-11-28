@@ -2,8 +2,8 @@ import { and, asc, count, eq, inArray } from "drizzle-orm";
 import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { DraftId } from "@/db/ids";
-import { families, items, lists, wishDrafts, type DraftLookup } from "@/db/schema";
-import { canEditList, type EditableList } from "@/items/can-edit-list";
+import { items, lists, wishDrafts, type DraftLookup } from "@/db/schema";
+import { withEditableList, type EditableList } from "@/items/can-edit-list";
 import type { ItemInput } from "@/items/input";
 import { addItem } from "@/items/store";
 import type { ExtractedLinks } from "@/links/extract";
@@ -58,16 +58,14 @@ export async function countDrafts(db: Db, list: EditableList): Promise<number> {
  * through here: an import, an approval, a discard, and both halves of a lookup (taking the drafts,
  * then storing what was found; the page fetches between them hold no lock).
  *
- * Locks, in this order:
- * 1. The family row, FOR SHARE: membership changes (removing a kid, src/kids/store.ts) take it FOR
- *    NO KEY UPDATE first, so they wait for the write, or the write waits for them and then sees
- *    what they changed. It is the one point a family's writes serialize on (#50); this switches to
- *    #58's shared helper when that lands.
- * 2. canEditList, again, on `tx` under that lock: a check made before the transaction can't
- *    outlive a removal that committed in between.
- * 3. The list row, FOR NO KEY UPDATE: imports and approvals to one list run one at a time (the
- *    DRAFTS_MAX check, duplicate links), and a list deleted while the write waited is found gone.
- *    Item inserts only KEY SHARE it.
+ * An ordinary write under the family lock (src/family/lock.ts), through withEditableList, the same
+ * path as every wish add, edit and delete:
+ * 1. The family row FOR SHARE, then the editor is still an adult in it, then canEditList again on
+ *    `tx`: a leave, a removal, the kid's removal or the family's deletion either waits for this
+ *    write (they lock the family row in membership mode) or committed first and is seen here.
+ * 2. The list row FOR NO KEY UPDATE, the one row lock an ordinary write may add after the family
+ *    row: imports and approvals to one list run one at a time (the DRAFTS_MAX check, duplicate
+ *    links). Wish inserts only KEY SHARE it, so wish writes don't wait on it.
  */
 export function withDraftWrite<T>(
   db: Db,
@@ -75,19 +73,9 @@ export function withDraftWrite<T>(
   list: EditableList,
   write: (tx: Db) => Promise<T>,
 ): Promise<T | null> {
-  return db.transaction(async (tx) => {
-    const [family] = await tx
-      .select({ id: families.id })
-      .from(families)
-      .where(eq(families.id, list.familyId))
-      .for("share");
-    if (!family || !(await canEditList(tx, editor, list))) return null;
-    const [held] = await tx
-      .select({ id: lists.id })
-      .from(lists)
-      .where(and(eq(lists.id, list.id), eq(lists.memberId, list.memberId)))
-      .for("no key update");
-    if (!held) return null;
+  return withEditableList(db, editor, { memberId: list.memberId }, async (tx, current) => {
+    if (current.id !== list.id) return null;
+    await tx.select({ id: lists.id }).from(lists).where(eq(lists.id, list.id)).for("no key update");
     return write(tx);
   });
 }
@@ -115,7 +103,14 @@ export async function linksOnList(
 /** New link-only drafts, waiting to be looked up, in the order given. */
 export async function addDrafts(db: Db, list: EditableList, urls: string[]): Promise<void> {
   if (urls.length === 0) return;
-  await db.insert(wishDrafts).values(urls.map((url) => ({ listId: list.id, url })));
+  await db.insert(wishDrafts).values(
+    urls.map((url) => ({
+      listId: list.id,
+      ownerMemberId: list.memberId,
+      familyId: list.familyId,
+      url,
+    })),
+  );
 }
 
 /**

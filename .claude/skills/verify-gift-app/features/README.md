@@ -11,7 +11,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 ## Driving conventions
 
 - Prefer ARIA roles and accessible names over CSS selectors or DOM position. The one CSS handle is `button.gift` for a wish tile.
-- Two people, two browser contexts (own cookies), same viewport. Ann owns the family; Ben joins by invite.
+- Three people, three browser contexts (own cookies), same viewport. Ann owns (created) the family; Ben joins by invite; Cleo joins, leaves, rejoins and is removed.
 - Every step asserts the resulting state, then takes one screenshot per viewport into `verification-artifacts/<timestamp>/<viewport>/NN-<id>.png`.
 - The dev server compiles each route on first visit, so expectations wait up to 20 seconds.
 
@@ -32,5 +32,6 @@ This directory is the maintained source for verifying the user-facing behavior o
 - [Claims](./claims.md) (`claim`, `unclaim`, `owner-view-no-claims`, `manager-sees-kid-claims`): claim and unclaim, the owner never sees claims, a kid's manager does.
 - [Bought, group gifts and My shopping list](./group-gifts.md) (`mark-bought`, `chip-in`, `shopping-list`, `shopping-list-contributor`): mark a claim bought, open it to chip-in, a second member joins, and both shopping lists.
 - [Account](./account.md) (`account`, `sign-out`): the account page from the header, renaming yourself, signing out.
+- [Leave and remove](./leave-remove.md) (`leave-blocked`, `leave-family`, `remove-member`): leaving a family from Account, the sole-manager block, the creator removing a member.
 
-Not covered by this journey: Google sign-in (production only), revoking or resetting an invite link, renaming or removing a kid, editing or deleting a wish beyond the price edit in `owner-view-no-claims`, the `/dev/ui` design gallery. `pnpm test:e2e` covers most of those.
+Not covered by this journey: Google sign-in (production only), the last adult deleting the family (`e2e/leave-remove.spec.ts` covers it), revoking or resetting an invite link, renaming or removing a kid, editing or deleting a wish beyond the price edit in `owner-view-no-claims`, the `/dev/ui` design gallery. `pnpm test:e2e` covers most of those.
