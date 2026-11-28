@@ -1,10 +1,12 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
-import { getCurrentMember, getCurrentUser, type AdultMember } from "@/auth/current";
+import { getCurrentMember, getCurrentUser, memberOfUser, type AdultMember } from "@/auth/current";
 import { signInRedirectPath } from "@/auth/paths";
 import { getDb } from "@/db";
 import type { ItemId, MemberId } from "@/db/ids";
 import { getMyFamily } from "@/family/queries";
+import { familyOfUser } from "@/family/store";
+import { memberIdInput } from "@/kids/input";
 import { kidListPath } from "@/kids/paths";
 import { getListView, type OwnerListView } from "@/lists/listView";
 import { managedKidById, type Kid } from "@/kids/store";
@@ -90,4 +92,29 @@ export async function requireKidList(
   const kid = await managedKidById(await getDb(), editor, kidId);
   if (!kid) notFound();
   return { editor, kid, list };
+}
+
+export type KidListPage = { to: "sign-in" } | { to: "not-found" } | { to: "own" } | { to: "kid" };
+
+/**
+ * Decides a kid's editor and import screen (`/members/[memberId]/edit` and `/import`) for the
+ * session, as memberPage() does for the member page: src/proxy.ts asks this before rendering
+ * starts, since with Cache Components the page's shell (and a 200) goes out before any check
+ * inside it, so a stale bookmark would otherwise get a 200. Only the adult who manages the kid may
+ * open them; your own id goes to your own screen. The pages check again for themselves.
+ */
+export async function kidListPage(rawMemberId: string): Promise<KidListPage> {
+  const kidId = memberIdInput.safeParse(rawMemberId);
+  if (!kidId.success) return { to: "not-found" };
+  const user = await getCurrentUser();
+  if (!user) return { to: "sign-in" };
+  const db = await getDb();
+  const family = await familyOfUser(db, user.id);
+  const me = family && (await memberOfUser(family.id, user.id));
+  if (me?.kind !== "adult") return { to: "not-found" };
+  if (kidId.data === me.id) return { to: "own" };
+  const list = await listOfMember(db, kidId.data);
+  const editor: AdultMember = { id: me.id, familyId: me.familyId, kind: "adult" };
+  if (!list || !(await canEditList(db, editor, list))) return { to: "not-found" };
+  return { to: "kid" };
 }

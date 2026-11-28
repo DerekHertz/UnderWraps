@@ -17,9 +17,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CurrentUser } from "@/auth/current";
 import type { Db } from "@/db/client";
 import type { DraftId, ListId, MemberId } from "@/db/ids";
-import { items, kidManagers, members, users, wishDrafts } from "@/db/schema";
+import { families, items, kidManagers, members, users, wishDrafts } from "@/db/schema";
 import { addAdult, addKid, createFamily, type TestMember } from "@/db/test-fixtures";
 import { createTestDatabase, pauseAfter, waitFor, type TestDatabase } from "@/db/test-postgres";
+import { leaveFamily, removeMember } from "@/family/store";
 import { removeKid } from "@/kids/store";
 import { approveAllDrafts, approveDraft, importLinks, lookUpDrafts } from "./actions";
 
@@ -386,6 +387,50 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
         { lookup: "nothing", title: null },
       ]);
     });
+
+    // #56, from #61's review: the editor themselves goes from the family mid-lookup. Maya's list
+    // survives (Ben still manages her), so the 404 alone wouldn't show that nothing landed on it.
+    type TakeOut = (f: Awaited<ReturnType<typeof pending>>, on: Db) => Promise<{ status: string }>;
+    const takeOuts: [string, TakeOut][] = [
+      ["the creator removes them", (f, on) => removeMember(on, f.ben.actor, f.ann.id)],
+      ["they leave", (f, on) => leaveFamily(on, f.ann.user.id, f.ann.id, null)],
+    ];
+    it.each(takeOuts)(
+      "an editor out of the family while the pages load (%s) gets a 404, and the kid's drafts stay as they were",
+      async (_how, takeAnnOut) => {
+        const f = await pending();
+        const { ann, maya, drafts } = f;
+        // Ben is the creator, so he may remove Ann.
+        await db
+          .update(families)
+          .set({ createdByMemberId: f.ben.id })
+          .where(eq(families.id, maya.familyId));
+        const a = await session();
+        const b = await session();
+        const asked = pages.asked;
+        const looking = as_(ann, a, () => lookUpDrafts({ kidId: maya.id, ids: drafts }));
+        await waitFor(async () => looking.done() || pages.asked === asked + 2);
+
+        expect(await settle(takeAnnOut(f, b.db))).toEqual({
+          value: { status: expect.stringMatching(/^(removed|left)$/) },
+        });
+        pages.respond();
+
+        expect(await looking).toEqual({ status: 404 });
+        expect(await db.select().from(members).where(eq(members.id, ann.id))).toEqual([]);
+        // Maya and her list are still there, with Ben, and the fetched titles never reached them.
+        expect(
+          await db
+            .select({ manager: kidManagers.managerMemberId })
+            .from(kidManagers)
+            .where(eq(kidManagers.kidMemberId, maya.id)),
+        ).toEqual([{ manager: f.ben.id }]);
+        expect(await lookupsOn(maya.listId)).toEqual([
+          { lookup: "nothing", title: null },
+          { lookup: "nothing", title: null },
+        ]);
+      },
+    );
   });
 
   it("a burst of approvals and imports against a removal never errors", async () => {

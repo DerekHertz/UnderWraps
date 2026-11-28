@@ -21,7 +21,7 @@ Preconditions:
 
 - **Open the app.** `ann.goto("/")`. The test form named `Test sign-in` appears.
 - **Sign in.** Fill `Test email` with `ann-<run>@example.test` and `Test name` with `Ann Whitfield`, choose `Sign in as test user`. Step `sign-in` passes when the level-1 heading `Start your family` is visible.
-- **Proof.** Screenshot `NN-sign-in.png` shows the Create family screen at both viewports.
+- **Proof.** Screenshot `01-sign-in` shows the Create family screen at both viewports.
 
 ## Gotchas
 

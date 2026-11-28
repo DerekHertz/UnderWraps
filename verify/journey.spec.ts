@@ -10,7 +10,7 @@ import { KITE, LAMP, MUG, startFixtureShop } from "../e2e/fixture-shop";
 import { recordResponses } from "../e2e/responses";
 import { recorder } from "./steps";
 
-// Every M1 flow, driven like a real user: Ann creates the Whitfield family, copies the invite, Ben
+// Every M1 and M2 flow, driven like a real user: Ann creates the Whitfield family, copies the invite, Ben
 // joins, Ann adds a kid and wishes (one flagged as a top wish, #53), Ben browses (the top wish
 // first, tagged), unwraps, claims and unclaims, Ann (the list's owner) must never receive a claim,
 // Ann (Maya's manager) sees Ben's claim on Maya's list, and Ben renames himself on his account page
@@ -152,7 +152,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
       await ann.getByLabel("Family name").fill("Whitfield");
       await ann.getByRole("button", { name: "Create family" }).click();
       await expect(
-        ann.getByRole("heading", { level: 1, name: "The Whitfield family" }),
+        ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
       ).toBeVisible();
       await expect(members(ann)).toHaveText([/Ann Whitfield/]);
     });
@@ -178,7 +178,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
       ).toBeVisible();
       await ben.getByRole("button", { name: "Join the family" }).click();
       await expect(
-        ben.getByRole("heading", { level: 1, name: "The Whitfield family" }),
+        ben.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
       ).toBeVisible();
       await expect(members(ben)).toHaveText([/Ben Okafor/, /Ann Whitfield/]);
     });
@@ -522,7 +522,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         ).toBeVisible();
         await sheet.getByRole("button", { name: "Remove", exact: true }).click();
         await expect(
-          ann.getByRole("heading", { level: 1, name: "The Whitfield family" }),
+          ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
         ).toBeVisible();
         await expect(members(ann).filter({ hasText: "Cleo Park" })).toHaveCount(0);
         await cleo.goto("/");

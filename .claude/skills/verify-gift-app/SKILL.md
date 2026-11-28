@@ -1,6 +1,6 @@
 ---
 name: verify-gift-app
-description: Prove the gift app (Next.js 16 web UI for family wishlists and hidden claims) works the way a user sees it. Drives every M1 flow in a real Chromium at 390x844 and 1440x900 against a local next dev with fake data, and writes screenshots plus a pass/fail summary. Reach for it before you say a change to auth, family, kids, lists, claims or UI is done.
+description: Prove the gift app (Next.js 16 web UI for family wishlists and hidden claims) works the way a user sees it. Drives every M1 and M2 flow in a real Chromium at 390x844 and 1440x900 against a local next dev with fake data, and writes screenshots plus a pass/fail summary. Reach for it before you say a change to auth, family, kids, lists, claims or UI is done.
 ---
 
 # Verify the gift app
@@ -89,7 +89,7 @@ After you touch redaction, break it on purpose once and confirm `pnpm verify` ex
 
 1. Copy `src/db/claims.ts` and `src/claims/redaction.ts` to a temp folder outside the repo (`cp` or `Copy-Item`). Do not edit either file again until step 4.
 2. In `src/db/claims.ts` drop `, ne(claims.ownerMemberId, viewer)` from the `where` of `claimsVisibleTo`. In `src/claims/redaction.ts` change the call to `if (list.owner.id === viewer.id) return ownerView(list, viewer);` and the function to `function ownerView(list: UnredactedList, viewer: Viewer): OwnerListView { return { viewerIs: "owner", owner: list.owner, items: viewerView(list, viewer).items }; }`.
-3. `pnpm verify` must exit non-zero with only `FAIL 15 owner-view-no-claims` (`GET html .../my-list names the claimer`, `48/50`).
+3. `pnpm verify` must exit non-zero with only `FAIL 15 owner-view-no-claims` (`GET html .../my-list names the claimer`, `54/56`).
 4. Copy the two saved files back over the originals. That reverses exactly your two temporary edits and keeps every other change in the tree, including any unfinished redaction work in those same files; `git checkout` or `git restore` on `src` would throw it away.
 
 ## Cleanup

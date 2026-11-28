@@ -358,6 +358,20 @@ describe("leaving a family", () => {
     expect(await getMyFamily()).toBeNull();
   });
 
+  it("as the last adult, when someone joined before the name was typed, leaves and says the family stays", async () => {
+    const { familyId, adults } = await family("Ann");
+    const [ann] = adults;
+    expect(await getAccount()).toMatchObject({ family: { leave: { lastAdult: true } } });
+    // Ann's sheet asks for the family's name; Ben joins before she sends it.
+    const ben = await newUser("Ben");
+    await rejoin(ben, familyId);
+
+    expect(await leaveAs(ann, "Whitfield")).toEqual({ value: { status: "left_family_kept" } });
+    expect(await memberRow(ann.memberId)).toBeNull();
+    expect(await rowsIn(familyId)).toMatchObject({ families: 1, members: 1 });
+    expect(await creatorOf(familyId)).toBe(await memberIdOf(ben.userId));
+  });
+
   it("hands creatorship to the longest-standing adult when the creator leaves", async () => {
     const { familyId, adults } = await family("Ann", "Ben", "Cleo");
     const [ann, ben, cleo] = adults;

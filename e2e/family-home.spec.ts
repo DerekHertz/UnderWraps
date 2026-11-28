@@ -6,6 +6,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { expectNotFoundPage } from "./not-found";
 import { PORT, TEST_AUTH_URL } from "./servers";
 
 // The family home and a member's list, as fake users of one family (test sign-in, next dev). Lists
@@ -251,6 +252,62 @@ test("no horizontal scroll at 390px", async ({ page, browser }, testInfo) => {
   await ben.context().close();
 });
 
+/**
+ * Text that runs past the right edge of the viewport. The body clips sideways overflow, so the page
+ * never scrolls and the document's scrollWidth can't see it: each text run is measured instead.
+ */
+async function textOffScreen(page: Page) {
+  return page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const off: string[] = [];
+    const range = document.createRange();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      // Screen-reader-only text (`sr-only`) sits in a 1px box on purpose.
+      if ((node.parentElement?.getBoundingClientRect().width ?? 0) <= 1) continue;
+      range.selectNodeContents(node);
+      const right = Math.max(0, ...[...range.getClientRects()].map((r) => r.right));
+      if (right > width + 0.5) off.push(`${node.textContent.trim().slice(0, 40)}… (${right}px)`);
+    }
+    return off;
+  });
+}
+
+test("a long unbroken family name wraps instead of running off a phone", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.slow();
+  // 80 characters, the most a family name may have, with nowhere to break.
+  const name = `Featherstonehaugh${"x".repeat(80 - "Featherstonehaugh".length)}`;
+  const run = runId(testInfo);
+  await page.goto("/");
+  await signInHere(page, `ann-${run}@example.test`, "Ann Whitfield");
+  await page.getByLabel("Family name").fill(name);
+  await page.getByRole("button", { name: "Create family" }).click();
+  const heading = page.getByRole("heading", { level: 1, name: `The ${name} family`, exact: true });
+  await expect(heading).toBeVisible();
+  expect(await heading.evaluate((h) => h.scrollWidth - h.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await textOffScreen(page)).toEqual([]);
+  await shoot(page, testInfo, "long-family-name");
+
+  await page.goto("/settings");
+  await expect(page.getByLabel("Invite link")).toBeVisible();
+  expect(await textOffScreen(page)).toEqual([]);
+  const link = await page.getByLabel("Invite link").inputValue();
+
+  // The invite page names the family in its heading too.
+  const ben = await newPerson(browser, testInfo);
+  await ben.goto(link);
+  await signInHere(ben, `ben-${run}@example.test`, "Ben Okafor");
+  await expect(
+    ben.getByRole("heading", { level: 1, name: `You're invited to the ${name} family` }),
+  ).toBeVisible();
+  expect(await textOffScreen(ben)).toEqual([]);
+  await ben.context().close();
+});
+
 /** The URL of Ben's list, as Ann opens it from the family home. */
 async function bensListUrl(ann: Page) {
   await ann.goto("/");
@@ -287,7 +344,7 @@ test("a member of another family, an unknown id and malformed ids are a real 404
   ]) {
     const response = await cal.goto(url);
     expect(response!.status(), url).toBe(404);
-    await expect(cal.getByText("This page could not be found.")).toBeVisible();
+    await expectNotFoundPage(cal);
     await expect(cal.locator("body")).not.toContainText("Ben Okafor");
     await expect(cal.locator("body")).not.toContainText(BEN_WISHES[0].title);
   }
@@ -296,7 +353,8 @@ test("a member of another family, an unknown id and malformed ids are a real 404
   const prod = await request.get(`http://localhost:${PORT}/test/seed-list`, {
     headers: { cookie: "authjs.session-token=not-a-session" },
   });
-  expect(await prod.text()).toContain("This page could not be found.");
+  expect(prod.status()).toBe(404);
+  expect(await prod.text()).toContain("Nothing to unwrap here");
   expect(await prod.text()).not.toContain("Seed JSON");
 
   // The production build answers a member 404 with a 404 status too (no test sign-in there, so
@@ -305,7 +363,7 @@ test("a member of another family, an unknown id and malformed ids are a real 404
     headers: { cookie: "authjs.session-token=not-a-session" },
   });
   expect(prodMember.status()).toBe(404);
-  expect(await prodMember.text()).toContain("This page could not be found.");
+  expect(await prodMember.text()).toContain("Nothing to unwrap here");
   await cal.context().close();
   await ben.context().close();
 });

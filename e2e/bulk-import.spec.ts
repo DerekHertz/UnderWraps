@@ -6,6 +6,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { KITE, LAMP, MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
+import { expectNotFoundPage } from "./not-found";
 import { TEST_AUTH_URL } from "./servers";
 
 // Bulk import and sharing (#59): paste many links, review each as a draft wish, add or discard it;
@@ -303,7 +304,7 @@ test("a kid's import screen is a real 404 once the kid is removed", async ({ pag
   // The bookmark: a 404 status, decided before the page starts streaming.
   const stale = await page.goto(kidImport);
   expect(stale!.status()).toBe(404);
-  await expect(page.getByText("This page could not be found.")).toBeVisible();
+  await expectNotFoundPage(page);
 });
 
 test("a draft whose lookup failed fits a phone, however long its link", async ({

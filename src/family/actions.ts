@@ -69,12 +69,18 @@ export type LeaveState =
   /** The last adult: type the family's name. `mismatch` when `typed` didn't match it. */
   | { status: "confirm"; familyName: string; typed: string; mismatch: boolean }
   /** A request still on the previous release got in the way: nothing happened; the page re-renders. */
-  | { status: "retry" };
+  | { status: "retry" }
+  /**
+   * You confirmed deleting the family as its last adult, but someone joined first: you left, and
+   * the family stays for them. A notice says so (LeftFamilyKept), over the refreshed page.
+   */
+  | { status: "left_family_kept" };
 
 /**
  * Leave your family (the confirm sheet on /account). The sheet sends the membership it was
  * rendered for, and anything but the signed-in user's current one is a 404 with nothing deleted.
- * On success, the no-family home. Otherwise what the sheet should show instead: the kids blocking
+ * On success, the no-family home (or, when the family outlived a confirmed delete, a sheet that
+ * says so). Otherwise what the sheet should show instead: the kids blocking
  * you, the family-name confirmation, or (the family changed meanwhile) the page as it is now.
  */
 export async function leaveFamilyAction(
@@ -89,6 +95,13 @@ export async function leaveFamilyAction(
   const result = await leaveFamily(await getDb(), user.id, memberId.data, typed);
   switch (result.status) {
     case "left":
+      // A typed name means the sheet asked to delete the family: tell them it's still there, and
+      // bring the page under the notice up to date (you're not in a family any more).
+      if (typed !== null) {
+        refresh();
+        return { status: "left_family_kept" };
+      }
+      redirect("/");
     case "family_deleted":
       redirect("/");
     case "not_member":

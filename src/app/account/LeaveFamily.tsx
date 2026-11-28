@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useActionState, useId, useRef, useState } from "react";
-import { useFormStatus } from "react-dom";
 import { leaveFamilyAction, type LeaveState } from "@/family/actions";
 import type { MemberId } from "@/db/ids";
 import type { BlockingKid, FamilySummary } from "@/family/store";
@@ -12,6 +11,7 @@ import { cx } from "@/ui/cx";
 import { FamilyChanged } from "@/ui/FamilyChanged";
 import { Icon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
+import { useShowLeftFamilyKept } from "./LeftFamilyKept";
 
 const IDLE: LeaveState = { status: "idle" };
 const FIELD =
@@ -32,6 +32,8 @@ export function LeaveFamily({
   preview: Preview;
 }) {
   const [open, setOpen] = useState(false);
+  // Bumped on each showing, so the sheet (and its answer from the server) starts fresh each time.
+  const [showing, setShowing] = useState(0);
   const opener = useRef<HTMLButtonElement>(null);
   const titleId = useId();
 
@@ -55,103 +57,134 @@ export function LeaveFamily({
         ref={opener}
         type="button"
         className={cx(buttonClasses("secondary", "sm"), "justify-self-start")}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setShowing((n) => n + 1);
+          setOpen(true);
+        }}
       >
         <Icon name="signOut" />
         <span>Leave family</span>
       </button>
-      <Sheet open={open} onClose={close} labelledBy={titleId}>
-        <LeaveSheet
-          family={family}
-          memberId={memberId}
-          preview={preview}
-          titleId={titleId}
-          onCancel={close}
-        />
-      </Sheet>
+      <LeaveSheet
+        key={showing}
+        open={open}
+        family={family}
+        memberId={memberId}
+        preview={preview}
+        titleId={titleId}
+        onClose={close}
+      />
     </section>
   );
 }
 
-/** Mounted fresh each time the sheet opens, so a past answer never shows on a new showing. */
+/**
+ * The sheet and the leave it sends. It can't be dismissed while the leave is in flight, so it is
+ * still here to show the answer. A leave that kept the family refreshes the page, which takes this
+ * card away, so that answer goes to LeftFamilyKept above it.
+ */
 function LeaveSheet({
+  open,
   family,
   memberId,
   preview,
   titleId,
-  onCancel,
+  onClose,
 }: {
+  open: boolean;
   family: FamilySummary;
   memberId: MemberId;
   preview: Preview;
   titleId: string;
-  onCancel: () => void;
+  onClose: () => void;
 }) {
-  const [state, action] = useActionState(leaveFamilyAction, IDLE);
+  const showKept = useShowLeftFamilyKept();
+  const [state, action, pending] = useActionState(
+    async (previous: LeaveState, formData: FormData) => {
+      const next = await leaveFamilyAction(previous, formData);
+      if (next.status === "left_family_kept") {
+        onClose();
+        showKept(family.name);
+      }
+      return next;
+    },
+    IDLE,
+  );
   // The page's preview, until the server answers with what it found under its locks. "retry"
   // re-rendered the page, so by then the preview is fresh again.
   const fromPreview = state.status === "idle" || state.status === "retry";
   const blockedBy = state.status === "blocked" ? state.kids : fromPreview ? preview.blockedBy : [];
   const lastAdult = state.status === "confirm" || (fromPreview && preview.lastAdult);
 
-  if (blockedBy.length > 0) {
-    return (
-      <div className="grid gap-4 px-6 pt-6 pb-7">
-        <h2 id={titleId} className={TITLE}>
-          You can&apos;t leave yet
-        </h2>
-        <p className="text-ink-2">
-          You&apos;re the only one managing {blockedBy.length === 1 ? "this kid" : "these kids"}.
-          Remove {blockedBy.length === 1 ? "them" : "each one"} first, and then you can leave.
-        </p>
-        <ul aria-label="Kids only you manage" className="grid gap-1">
-          {blockedBy.map((kid) => (
-            <li key={kid.id} className="font-bold break-words">
-              {kid.displayName}
-            </li>
-          ))}
-        </ul>
-        <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-          <Button variant="ghost" onClick={onCancel} data-autofocus>
-            Close
-          </Button>
-          <Link href={KIDS_PATH} className={buttonClasses("primary")}>
-            Go to Kids I manage
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <form action={action} className="grid gap-4 px-6 pt-6 pb-7">
-      <input type="hidden" name="memberId" value={memberId} />
-      {state.status === "retry" && <FamilyChanged />}
-      {lastAdult ? (
-        <ConfirmDelete
-          familyName={state.status === "confirm" ? state.familyName : family.name}
-          typed={state.status === "confirm" ? state.typed : ""}
-          mismatch={state.status === "confirm" && state.mismatch}
-          titleId={titleId}
-        />
-      ) : (
-        <>
+    <Sheet open={open} busy={pending} onClose={onClose} labelledBy={titleId}>
+      {blockedBy.length > 0 ? (
+        <div className="grid gap-4 px-6 pt-6 pb-7">
           <h2 id={titleId} className={TITLE}>
-            Leave the {family.name} family?
+            You can&apos;t leave yet
           </h2>
           <p className="text-ink-2">
-            Your list and its wishes will be deleted for everyone. Gifts you said you&apos;d get go
-            back to open, so someone else can get them. You can come back later with an invite link.
+            You&apos;re the only one managing {blockedBy.length === 1 ? "this kid" : "these kids"}.
+            Remove {blockedBy.length === 1 ? "them" : "each one"} first, and then you can leave.
           </p>
-        </>
+          <ul aria-label="Kids only you manage" className="grid gap-1">
+            {blockedBy.map((kid) => (
+              <li key={kid.id} className="font-bold break-words">
+                {kid.displayName}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+            <Button variant="ghost" onClick={onClose} data-autofocus>
+              Close
+            </Button>
+            <Link href={KIDS_PATH} className={buttonClasses("primary")}>
+              Go to Kids I manage
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <form action={action} className="grid gap-4 px-6 pt-6 pb-7">
+          <input type="hidden" name="memberId" value={memberId} />
+          {state.status === "retry" && <FamilyChanged />}
+          {lastAdult ? (
+            <ConfirmDelete
+              familyName={state.status === "confirm" ? state.familyName : family.name}
+              typed={state.status === "confirm" ? state.typed : ""}
+              mismatch={state.status === "confirm" && state.mismatch}
+              titleId={titleId}
+            />
+          ) : (
+            <>
+              <h2 id={titleId} className={TITLE}>
+                Leave the {family.name} family?
+              </h2>
+              <p className="text-ink-2">
+                Your list and its wishes will be deleted for everyone. Gifts you said you&apos;d get
+                go back to open, so someone else can get them. You can come back later with an
+                invite link.
+              </p>
+            </>
+          )}
+          <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+            <Button
+              variant="ghost"
+              onClick={onClose}
+              disabled={pending}
+              data-autofocus={lastAdult ? undefined : true}
+            >
+              Stay
+            </Button>
+            <button type="submit" disabled={pending} className={buttonClasses("primary")}>
+              <Icon name="signOut" />
+              <span>
+                {pending ? "Leaving…" : lastAdult ? "Leave and delete family" : "Leave family"}
+              </span>
+            </button>
+          </div>
+        </form>
       )}
-      <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-        <Button variant="ghost" onClick={onCancel} data-autofocus={lastAdult ? undefined : true}>
-          Stay
-        </Button>
-        <Submit>{lastAdult ? "Leave and delete family" : "Leave family"}</Submit>
-      </div>
-    </form>
+    </Sheet>
   );
 }
 
@@ -201,15 +234,5 @@ function ConfirmDelete({
         )}
       </div>
     </>
-  );
-}
-
-function Submit({ children }: { children: string }) {
-  const { pending } = useFormStatus();
-  return (
-    <button type="submit" disabled={pending} className={buttonClasses("primary")}>
-      <Icon name="signOut" />
-      <span>{children}</span>
-    </button>
   );
 }

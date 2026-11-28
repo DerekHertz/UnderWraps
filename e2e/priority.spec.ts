@@ -80,7 +80,9 @@ test("a top wish persists and shows first, tagged, to another member", async ({
   await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
   await ann.getByLabel("Family name").fill("Whitfield");
   await ann.getByRole("button", { name: "Create family" }).click();
-  await expect(ann.getByRole("heading", { level: 1, name: "The Whitfield family" })).toBeVisible();
+  await expect(
+    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+  ).toBeVisible();
 
   await ann.goto("/my-list");
   for (const wish of WISHES) {
@@ -181,7 +183,9 @@ test("every top wish comes first in reading order on the pile, whatever its size
   await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
   await ann.getByLabel("Family name").fill("Whitfield");
   await ann.getByRole("button", { name: "Create family" }).click();
-  await expect(ann.getByRole("heading", { level: 1, name: "The Whitfield family" })).toBeVisible();
+  await expect(
+    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+  ).toBeVisible();
   // Seeded out of order: two ordinary wishes are older than most of the top ones.
   const seeded = [MIXED[0], MIXED[1], MIXED[6], MIXED[2], MIXED[3], MIXED[7], MIXED[4], MIXED[5]];
   await ann.goto("/test/seed-list");

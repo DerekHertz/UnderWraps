@@ -6,6 +6,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { expectNotFoundPage } from "./not-found";
 import { recordResponses } from "./responses";
 import { TEST_AUTH_URL } from "./servers";
 
@@ -63,7 +64,9 @@ async function whitfields(ann: Page, browser: Browser, testInfo: TestInfo) {
   await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
   await ann.getByLabel("Family name").fill("Whitfield");
   await ann.getByRole("button", { name: "Create family" }).click();
-  await expect(ann.getByRole("heading", { level: 1, name: "The Whitfield family" })).toBeVisible();
+  await expect(
+    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+  ).toBeVisible();
   await ann.goto("/test/seed-list");
   await ann
     .getByLabel("Seed JSON")
@@ -78,8 +81,9 @@ async function whitfields(ann: Page, browser: Browser, testInfo: TestInfo) {
     await page.goto(link);
     await signInHere(page, `${name.split(" ")[0].toLowerCase()}-${run}@example.test`, name);
     await page.getByRole("button", { name: "Join the family" }).click();
+    // Exact: the invite page's "You're invited to the Whitfield family" also contains it.
     await expect(
-      page.getByRole("heading", { level: 1, name: "The Whitfield family" }),
+      page.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
     ).toBeVisible();
     return page;
   };
@@ -269,9 +273,7 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   );
   await stale.getByRole("button", { name: "Unclaim" }).click();
   expect((await posted).status()).toBe(404);
-  await expect(
-    staleTab.getByRole("heading", { name: "This page could not be found." }),
-  ).toBeVisible();
+  await expectNotFoundPage(staleTab);
   await shoot(staleTab, testInfo, "stale-unclaim-detail");
   await staleTab.reload();
   await expect(tile(staleTab, v60).locator(".claim-tag")).toHaveCount(0);

@@ -14,6 +14,7 @@ import { mainNav } from "../nav";
 import { SignedInHeader } from "../SignedInHeader";
 import { DisplayNameForm } from "./DisplayNameForm";
 import { LeaveFamily } from "./LeaveFamily";
+import { LeftFamilyKept } from "./LeftFamilyKept";
 
 export const metadata: Metadata = { title: `Account · ${APP_NAME}` };
 
@@ -32,9 +33,11 @@ export default function AccountPage() {
           <span>Family</span>
         </Link>
         <h1>Your account</h1>
-        <Suspense fallback={<Skeleton className="h-64 w-full rounded-lg" />}>
-          <AccountDetails />
-        </Suspense>
+        <LeftFamilyKept>
+          <Suspense fallback={<Skeleton className="h-64 w-full rounded-lg" />}>
+            <AccountDetails />
+          </Suspense>
+        </LeftFamilyKept>
       </main>
     </>
   );

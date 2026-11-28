@@ -21,7 +21,7 @@ const NAV = [
 
 /**
  * The import screen (#59) for your own list (`kidId` null) or a kid's you manage. Who may open a
- * kid's is decided before rendering starts, in src/proxy.ts (kidImportPage), so a stale bookmark
+ * kid's is decided before rendering starts, in src/proxy.ts (kidListPage), so a stale bookmark
  * gets a real 404; the page checks again for itself.
  */
 export function ImportScreen({ kidId }: { kidId: Promise<MemberId | null> }) {
