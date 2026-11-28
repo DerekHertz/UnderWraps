@@ -22,9 +22,9 @@ Why two URLs:
 
 ## 2. Create the Google OAuth client
 
-1. Open [console.cloud.google.com](https://console.cloud.google.com) and create a project, for example `gift-app`.
+1. Open [console.cloud.google.com](https://console.cloud.google.com) and create a project, for example `under-wraps`.
 2. Open **Google Auth Platform**. Older consoles call it **APIs & Services > OAuth consent screen**.
-3. Under **Branding**, set the app name and your support email.
+3. Under **Branding**, set the app name (**Under Wraps**) and your support email. The logo to upload is `src/app/apple-icon.png` (180 px; Google asks for 120 px square, and scales it).
 4. Under **Audience**, choose **External**. Click **Publish app** so that any family member's Google account can sign in. The app asks only for name, email, and profile photo, so Google does not require a review.
 5. Under **Clients**, click **Create client**. Choose **Web application**.
 6. Leave **Authorized JavaScript origins** and **Authorized redirect URIs** empty for now. You add the production domain in step 7, once Vercel has assigned it. The deploy needs this client's ID and secret, so the client comes first.

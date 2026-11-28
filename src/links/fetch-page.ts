@@ -25,7 +25,7 @@ const URL_MAX = 2048;
 
 /** The only headers ever sent. Never cookies, Authorization or anything from the user's request. */
 const REQUEST_HEADERS = {
-  "user-agent": "Mozilla/5.0 (compatible; gift-app-link-preview/1.0)",
+  "user-agent": "Mozilla/5.0 (compatible; under-wraps-link-preview/1.0)",
   accept: "text/html,application/xhtml+xml;q=0.9",
   "accept-encoding": "gzip, deflate, br",
   "accept-language": "en-US,en;q=0.8",

@@ -205,7 +205,7 @@ test("empty member list shows empty state", async ({ page, browser }, testInfo) 
   await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
   await expect(page.getByRole("heading", { level: 1, name: "Ben Okafor's list" })).toBeVisible();
   await expect(
-    page.getByRole("heading", { level: 2, name: "Ben Okafor hasn't added anything yet" }),
+    page.getByRole("heading", { level: 2, name: "Ben Okafor hasn't made a wish yet" }),
   ).toBeVisible();
   await expect(page.getByRole("list", { name: "Ben Okafor's wishes" })).toHaveCount(0);
   await shoot(page, testInfo, "list-empty");
@@ -246,7 +246,7 @@ test("no horizontal scroll at 390px", async ({ page, browser }, testInfo) => {
   await page.goBack();
   await memberCards(page).filter({ hasText: "Maximiliana" }).getByRole("link").click();
   await expect(
-    page.getByRole("heading", { level: 2, name: /hasn't added anything yet/ }),
+    page.getByRole("heading", { level: 2, name: /hasn't made a wish yet/ }),
   ).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   await ben.context().close();

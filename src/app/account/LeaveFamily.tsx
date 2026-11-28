@@ -16,7 +16,7 @@ import { useShowLeftFamilyKept } from "./LeftFamilyKept";
 const IDLE: LeaveState = { status: "idle" };
 const FIELD =
   "min-h-12 w-full min-w-0 rounded-md border-2 border-line-2 bg-card px-3 text-ink outline-none focus:border-cobalt aria-invalid:border-new-ink";
-const TITLE = "font-display text-[28px] leading-[1.1] break-words";
+const TITLE = "font-display text-sheet-title break-words";
 
 type Preview = { lastAdult: boolean; blockedBy: BlockingKid[] };
 

@@ -286,7 +286,7 @@ function RemoveConfirm({
       className="grid gap-4 px-6 pt-6 pb-7"
     >
       <input type="hidden" name="itemId" value={item.id} />
-      <h2 id={titleId} className="font-display text-[28px] leading-[1.1]">
+      <h2 id={titleId} className="font-display text-sheet-title">
         Remove this wish?
       </h2>
       <p className="text-ink-2">

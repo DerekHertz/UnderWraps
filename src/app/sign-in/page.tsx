@@ -4,13 +4,14 @@ import { signInAsTestUser, signInWithGoogle } from "@/auth/actions";
 import { getCurrentUser } from "@/auth/current";
 import { safeCallbackPath } from "@/auth/paths";
 import { isTestAuthEnabled, processAuthEnv } from "@/auth/test-mode";
-import { APP_NAME } from "@/config/app";
+import { BrandMark } from "@/brand/BrandMark";
+import { APP_DESCRIPTION, APP_NAME } from "@/config/app";
 import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
 import { GoogleMark } from "@/ui/GoogleMark";
 import { FIELD, WelcomeLayout } from "@/ui/WelcomeLayout";
 
-export const metadata: Metadata = { title: `Sign in · ${APP_NAME}` };
+export const metadata: Metadata = { title: "Sign in" };
 
 // The page waits for the request (return path, session) before sending anything, so its only
 // sign-in form already carries the right callbackUrl, with or without JavaScript. A static shell
@@ -23,8 +24,12 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   if (await getCurrentUser()) redirect(callbackPath);
   return (
     <WelcomeLayout>
-      <h1 className="text-cobalt">{APP_NAME}</h1>
-      <p className="text-lead text-ink-2">Wishlists for the whole family, no duplicate gifts.</p>
+      {/* The logo: the mark is decoration, so the heading reads just the name. */}
+      <h1 className="flex items-center gap-3 text-cobalt">
+        <BrandMark className="size-14 laptop:size-16" />
+        {APP_NAME}
+      </h1>
+      <p className="text-lead text-ink-2">{APP_DESCRIPTION}</p>
       <SignInForms
         callbackPath={callbackPath}
         failed={params.error !== undefined}

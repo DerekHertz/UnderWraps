@@ -197,7 +197,7 @@ export default function DevUiPage() {
         <Section id="empty" title="Empty and error states">
           <div className="grid gap-4 laptop:grid-cols-3">
             <EmptyState
-              title="Nothing on your list yet"
+              title="Time to make a wish"
               headingLevel={3}
               cloth="lattice"
               action={
@@ -209,7 +209,7 @@ export default function DevUiPage() {
             >
               Add your first wish and the family will see it wrapped up.
             </EmptyState>
-            <EmptyState title="Maya hasn't added anything yet" headingLevel={3} cloth="kasuri">
+            <EmptyState title="Maya hasn't made a wish yet" headingLevel={3} cloth="kasuri">
               We&apos;ll show her wishes here as soon as she does.
             </EmptyState>
             <EmptyState

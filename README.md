@@ -1,8 +1,10 @@
-# gift-app
+<p><img src="src/brand/logo.svg" height="56" alt="Under Wraps" /></p>
+
+# Under Wraps
 
 A gift-giving app for large families. Everyone keeps a wishlist, family members claim what they will buy, and the person who owns the list never sees who claimed what. Each wish takes one claim at most, so two people never sign up for the same gift, and the surprise survives.
 
-The app name is a placeholder (`APP_NAME` in `src/config/app.ts`).
+The name lives in one constant (`APP_NAME` in `src/config/app.ts`). The logo, the mark and every app icon are drawn from `src/brand/mark.ts`; `pnpm brand:assets` rewrites the SVGs and PNGs after a change. The design system is in [DESIGN.md](DESIGN.md) and the product brief in [PRODUCT.md](PRODUCT.md). The repo, package and Vercel project keep their original names.
 
 **Live demo:** [gift-app-tan.vercel.app](https://gift-app-tan.vercel.app) (sign in with Google; it starts empty, so create a family or join one with an invite link). To deploy your own copy, follow [docs/deploy.md](docs/deploy.md).
 

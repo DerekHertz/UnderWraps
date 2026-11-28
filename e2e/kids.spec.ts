@@ -70,7 +70,7 @@ test("parent adds kid, adds an item to kid's list, kid appears on family home wi
     .getByRole("link", { name: "Edit Robin's list" })
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "Robin's list" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Nothing on Robin's list yet" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Time to make a wish for Robin" })).toBeVisible();
   await page.getByRole("button", { name: "Add a first wish" }).click();
   const sheet = page.getByRole("dialog");
   await sheet.getByLabel("Product link").fill("https://www.lego.com/en-us/product/10329");
@@ -85,7 +85,7 @@ test("parent adds kid, adds an item to kid's list, kid appears on family home wi
 
   // It's Robin's, not Dana's.
   await page.goto("/my-list");
-  await expect(page.getByRole("heading", { name: "Nothing on your list yet" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Time to make a wish" })).toBeVisible();
 
   await page.goto("/kids");
   await expect(kidRows(page).filter({ hasText: "Robin" })).toContainText("1 wish");

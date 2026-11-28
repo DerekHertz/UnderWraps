@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
-import { APP_NAME } from "@/config/app";
 import { ADD_PATH } from "@/drafts/paths";
 import { sharedLink } from "@/links/extract";
 import { MyListScreen } from "../my-list/MyListScreen";
 
-export const metadata: Metadata = { title: `Add a wish · ${APP_NAME}` };
+export const metadata: Metadata = { title: "Add a wish" };
 
 /** The first value of a query parameter, as a string or nothing. */
 function first(value: string | string[] | undefined): string | undefined {

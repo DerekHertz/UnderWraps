@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-27T21:40:00-08:00",
+  "title": "Design System: Under Wraps",
+  "extensions": {
+    "colorMeta": {
+      "cobalt": {
+        "role": "primary",
+        "displayName": "Present Cobalt",
+        "canonical": "#2d4cb3",
+        "tonalRamp": [
+          "#121f4a",
+          "#1a2c69",
+          "#213a8c",
+          "#2d4cb3",
+          "#5470c8",
+          "#8a9fdc",
+          "#c3cfef",
+          "#e3e8f8"
+        ]
+      },
+      "butter": {
+        "role": "secondary",
+        "displayName": "Butter",
+        "canonical": "#f4cb4f",
+        "tonalRamp": [
+          "#4d3a06",
+          "#7a5c0c",
+          "#b08715",
+          "#e0b33a",
+          "#f4cb4f",
+          "#f7da82",
+          "#fae8b3",
+          "#fdf5dd"
+        ]
+      },
+      "tomato": {
+        "role": "secondary",
+        "displayName": "Tomato",
+        "canonical": "#e2583e",
+        "tonalRamp": [
+          "#4a140a",
+          "#751f10",
+          "#a52e18",
+          "#e2583e",
+          "#ea7d68",
+          "#f1a596",
+          "#f7cbc2",
+          "#fbe7e3"
+        ]
+      },
+      "oat": {
+        "role": "neutral",
+        "displayName": "Oat",
+        "canonical": "#f6f2ea",
+        "tonalRamp": [
+          "#2e2a22",
+          "#4d473c",
+          "#7a7262",
+          "#a69d8a",
+          "#d3c9b8",
+          "#e6ded0",
+          "#f6f2ea",
+          "#fffdf8"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Indigo Ink",
+        "canonical": "#1f2440",
+        "tonalRamp": [
+          "#0d1020",
+          "#1f2440",
+          "#353b5a",
+          "#4c5170",
+          "#6d7290",
+          "#9599b0",
+          "#c2c5d4",
+          "#e6e7ee"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Page h1 only." },
+      "headline": {
+        "displayName": "Sheet title",
+        "purpose": "Sheet and dialog headings (text-sheet-title)."
+      },
+      "title": { "displayName": "Section", "purpose": "Section headings and empty-state titles." },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "\"Under Wraps\" beside the mark in the header."
+      },
+      "price": { "displayName": "Tile price", "purpose": "Prices on gift tags, in cobalt." },
+      "body": { "displayName": "Body", "purpose": "Every sentence; never under 16px." },
+      "label": { "displayName": "Label", "purpose": "Buttons, nav, form labels, tile titles." },
+      "meta": { "displayName": "Meta", "purpose": "Chips and counts only." }
+    },
+    "shadows": [
+      {
+        "name": "card",
+        "value": "0 1px 0 #e6ded0, 0 10px 22px -18px rgb(31 36 64 / 0.5)",
+        "purpose": "Cards and the welcome card."
+      },
+      {
+        "name": "pop",
+        "value": "0 30px 60px -20px rgb(31 36 64 / 0.55)",
+        "purpose": "Sheet, dialog, editor."
+      },
+      {
+        "name": "button-primary",
+        "value": "0 3px 0 #213a8c",
+        "purpose": "The solid shelf under primary buttons."
+      },
+      {
+        "name": "float",
+        "value": "0 2px 6px rgb(31 36 64 / 0.18)",
+        "purpose": "Round buttons floating on cloth."
+      },
+      {
+        "name": "tag",
+        "value": "drop-shadow(0 2px 0 rgb(31 36 64 / 0.14))",
+        "purpose": "Hanging gift tags."
+      },
+      {
+        "name": "knot",
+        "value": "drop-shadow(0 3px 2px rgb(40 28 16 / 0.28))",
+        "purpose": "Knots on bundles."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.3, 0.7, 0.2, 1)",
+        "purpose": "Default: hover lift, sheet in, knot and tag."
+      },
+      {
+        "name": "ease-fold",
+        "value": "cubic-bezier(0.5, 0.05, 0.25, 1)",
+        "purpose": "Cloth corners falling open."
+      },
+      {
+        "name": "ease-pop",
+        "value": "cubic-bezier(0.3, 1.5, 0.5, 1)",
+        "purpose": "Small overshoots (toggles)."
+      },
+      {
+        "name": "duration-unwrap",
+        "value": "600ms",
+        "purpose": "The full untie, then the sheet opens."
+      },
+      {
+        "name": "duration-sheet",
+        "value": "280ms",
+        "purpose": "Sheet slides up / dialog fades and rises 16px."
+      },
+      { "name": "duration-hover", "value": "250ms", "purpose": "Tile lifts 4px on hover." },
+      { "name": "duration-reduced", "value": "120ms", "purpose": "Reduced-motion crossfade." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "laptop", "value": "900px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one cobalt action on a screen, standing on a solid shelf.",
+      "html": "<button class=\"ds-btn-primary\">I'll get this</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 22px; border: 2px solid transparent; border-radius: 999px; background: var(--color-cobalt, #2d4cb3); color: #fff; font: 700 16px/1 var(--font-body, 'Atkinson Hyperlegible', system-ui, sans-serif); box-shadow: 0 3px 0 #213a8c; cursor: pointer; transition: background-color 150ms; } .ds-btn-primary:hover { background: var(--color-cobalt-deep, #213a8c); } .ds-btn-primary:focus-visible { outline: 3px solid #2d4cb3; outline-offset: 3px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "A paper pill with an ink border for every other action.",
+      "html": "<button class=\"ds-btn-secondary\">Get invite link</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 22px; border: 2px solid #1f2440; border-radius: 999px; background: #fffdf8; color: #1f2440; font: 700 16px/1 var(--font-body, 'Atkinson Hyperlegible', system-ui, sans-serif); cursor: pointer; transition: background-color 150ms; } .ds-btn-secondary:hover { background: #f6f2ea; } .ds-btn-secondary:focus-visible { outline: 3px solid #2d4cb3; outline-offset: 3px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Paper field with a strong rule border.",
+      "html": "<input class=\"ds-input\" placeholder=\"Paste a link\">",
+      "css": ".ds-input { min-height: 48px; width: 100%; padding: 0 12px; border: 2px solid #d3c9b8; border-radius: 12px; background: #fffdf8; color: #1f2440; font: 400 16px/1.55 var(--font-body, 'Atkinson Hyperlegible', system-ui, sans-serif); } .ds-input:focus-visible { outline: 3px solid #2d4cb3; outline-offset: 3px; }"
+    },
+    {
+      "name": "Claim Chips",
+      "kind": "chip",
+      "refersTo": "chip-claimed-mine",
+      "description": "Words, an icon and a filled pill: yours in green, someone else's in lilac.",
+      "html": "<span class=\"ds-chip ds-chip-me\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12l5 5L20 7\"/></svg>Claimed by you</span> <span class=\"ds-chip ds-chip-other\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"8\" width=\"18\" height=\"13\" rx=\"2\"/><path d=\"M12 8v13M3 12h18M12 8c-2-4-6-4-6-1s6 1 6 1 6 2 6-1-4-3-6 1\"/></svg>Ruth is getting it</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 3px 6px; border-radius: 999px; font: 700 13px/1.2 var(--font-body, 'Atkinson Hyperlegible', system-ui, sans-serif); } .ds-chip-me { background: #ddefd9; color: #24562a; } .ds-chip-other { background: #ece6f6; color: #4e3d7a; }"
+    },
+    {
+      "name": "Paper Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Paper on oat with a thin rule and a soft fall-off; owner wishes add a cloth strip.",
+      "html": "<div class=\"ds-card\"><span class=\"ds-card-strip\"></span><div class=\"ds-card-body\"><strong>Hario V60 pour-over kit</strong><div class=\"ds-card-price\">$32</div></div></div>",
+      "css": ".ds-card { display: grid; grid-template-columns: 10px minmax(0, 1fr); overflow: hidden; border-radius: 16px; background: #fffdf8; color: #1f2440; box-shadow: 0 1px 0 #e6ded0, 0 10px 22px -18px rgb(31 36 64 / 0.5); font: 400 16px/1.55 var(--font-body, 'Atkinson Hyperlegible', system-ui, sans-serif); } .ds-card-strip { background: repeating-linear-gradient(90deg, #e2583e 0 3px, transparent 3px 14px), #f4cb4f; } .ds-card-body { padding: 18px; } .ds-card-price { color: #2d4cb3; font: 400 19px/1.15 var(--font-display, 'Young Serif', Georgia, serif); }"
+    },
+    {
+      "name": "Header Nav",
+      "kind": "nav",
+      "refersTo": "nav-item-current",
+      "description": "Pill links; the current page is a paper pill on a rule.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\" aria-current=\"page\" href=\"#\">Family</a><a class=\"ds-nav-item\" href=\"#\">My list</a></nav>",
+      "css": ".ds-nav { display: flex; gap: 4px; background: #f6f2ea; padding: 8px; } .ds-nav-item { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 999px; color: #4c5170; font: 700 16px/1 var(--font-body, 'Atkinson Hyperlegible', system-ui, sans-serif); text-decoration: none; } .ds-nav-item[aria-current='page'] { background: #fffdf8; color: #1f2440; box-shadow: 0 1px 0 #e6ded0; } .ds-nav-item:focus-visible { outline: 3px solid #2d4cb3; outline-offset: 3px; }"
+    },
+    {
+      "name": "Event Banner",
+      "kind": "custom",
+      "refersTo": "event-banner",
+      "description": "A cobalt gift tag naming the next occasion.",
+      "html": "<div class=\"ds-banner\"><strong>Christmas 2026</strong><span>Friday, Dec 25 · 28 days</span></div>",
+      "css": ".ds-banner { display: inline-grid; padding: 10px 18px 10px 30px; background: #2d4cb3; color: #fff; clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 50%); border-radius: 12px; } .ds-banner strong { font: 400 20px/1.2 var(--font-display, 'Young Serif', Georgia, serif); } .ds-banner span { color: #dfe5fb; font: 400 14px/1.45 var(--font-body, 'Atkinson Hyperlegible', system-ui, sans-serif); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Present Pile",
+    "overview": "Under Wraps looks like a family's gifts heaped on a kitchen table the week before the holiday: oat paper, cobalt ink, and presents wrapped Japanese-style in patterned cloth (furoshiki), each with a paper tag hanging from its knot. The cloth is the joy; the paper is where the words live. A wish on someone else's list is a bundle you untie to open, and what you can see on it is exactly what the secret allows.\n\nThe base world is occasion-neutral (birthdays, Hanukkah, weddings, Diwali all fit), warm and a little playful, and dense enough that a family of twenty reads at a glance. Christmas is an opt-in layer of string lights, fir sprigs and a white glow that one attribute turns off, never part of the base. Everything is built for the whole table, from teenagers to Grandma Ruth: Atkinson Hyperlegible for every sentence, 44px targets, AA contrast on every text pair, and motion that steps aside under reduced motion.",
+    "keyCharacteristics": [
+      "Oat page, paper cards and tags, cobalt as the one voice for action and brand.",
+      "Six cloth patterns in butter, tomato, pink, mint and cobalt carry the colour; text never sits on cloth.",
+      "Young Serif for display (headings, prices, the wordmark, initials); Atkinson Hyperlegible for everything read.",
+      "Solid \"shelf\" shadows on buttons and tags, soft pools under bundles; no glassmorphism, no gradients as decoration.",
+      "The untie: a 600ms unwrap that opens a gift into its detail sheet.",
+      "A switchable Christmas layer (html[data-season=\"xmas\"]) that the base never depends on."
+    ],
+    "rules": [
+      {
+        "name": "The Cloth Carries Colour Rule",
+        "body": "Butter, tomato, pink and mint appear only as cloth, the mark and decoration. Copy always sits on paper, oat or cobalt; src/ui/tokens.test.ts checks every text pair at AA.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Voice Rule",
+        "body": "Cobalt is the only accent for action. A screen has one primary (cobalt) button; everything else is a secondary paper pill with an ink border or a ghost.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sixteen Floor Rule",
+        "body": "Sentences are 16px or larger. 13px exists only for chips and meta counts, and is always bold.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Every heading, button and label is sentence case. Microcopy is plain first and playful second (\"I'll get this\", \"Ruth is getting it\", \"Nothing to unwrap here\").",
+        "section": "typography"
+      },
+      {
+        "name": "The Shelf Rule",
+        "body": "Things you press stand on a solid, unblurred shelf. Blur is for cloth and paper resting, never for controls.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do take every colour, radius, shadow and easing from src/ui/theme.css. Add a token there before using a new value.",
+      "Do keep copy on paper, oat or cobalt, and check new text pairs in src/ui/tokens.test.ts (4.5:1 or better).",
+      "Do give every control a 44px target and the 3px cobalt focus ring.",
+      "Do say claims in words plus an icon plus a filled chip (\"Ruth is getting it\"), never colour alone.",
+      "Do put seasonal decoration behind .xmas and copy behind data-season-only, so the base works for any occasion.",
+      "Do honour prefers-reduced-motion: replace movement with a 120ms fade.",
+      "Do draw any new brand use from src/brand/mark.ts and rerun pnpm brand:assets."
+    ],
+    "donts": [
+      "Don't show the list owner anything about claims: no chip, count, desaturation, animation or hint. The secret is sacred.",
+      "Don't put text on cloth, or use butter, tomato, pink or mint as a text colour.",
+      "Don't use ad-hoc hex in components, or Tailwind's default palette (it is cleared).",
+      "Don't add a second accent colour for actions; cobalt is the one voice.",
+      "Don't set sentences below 16px, or use 13px for anything but chips and meta.",
+      "Don't blur the shadow under a button; controls stand on a solid shelf.",
+      "Don't put Christmas motifs in the base, or let motion block a tap."
+    ]
+  }
+}

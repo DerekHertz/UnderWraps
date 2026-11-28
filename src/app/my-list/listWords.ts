@@ -18,7 +18,7 @@ export function listWords(kid?: Kid): ListWords {
       lead: "Whatever your family picks stays a surprise, even from you.",
       whose: "my",
       listLabel: "My wishes",
-      emptyTitle: "Nothing on your list yet",
+      emptyTitle: "Time to make a wish",
       emptyBody: "Paste a link to something you'd love. Your family will see it wrapped up.",
     };
   }
@@ -28,7 +28,7 @@ export function listWords(kid?: Kid): ListWords {
     lead: `You keep this list for ${kid.displayName}. The family sees each wish wrapped up.`,
     whose,
     listLabel: `${whose} wishes`,
-    emptyTitle: `Nothing on ${whose} list yet`,
+    emptyTitle: `Time to make a wish for ${kid.displayName}`,
     emptyBody: `Paste a link to something ${kid.displayName} would love.`,
   };
 }

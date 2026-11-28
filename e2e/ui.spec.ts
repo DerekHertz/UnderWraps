@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { APP_NAME } from "../src/config/app";
 import { UNWRAP_MS } from "../src/ui/motion";
 
 const LIST = "/dev/ui/list";
@@ -167,7 +168,7 @@ test("festive toggle hides every .xmas element and the page still lays out with 
   expect(overflow).toBe(0);
   // The base still renders: the pile, the banner and the header are all there.
   await expect(page.getByRole("list", { name: "Tile states, viewer" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "gift-app" })).toBeVisible();
+  await expect(page.getByRole("link", { name: APP_NAME })).toBeVisible();
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -270,7 +271,7 @@ test("'My list' lands on the owner example", async ({ page }) => {
 
 test("the wordmark is a 44px touch target", async ({ page }) => {
   await page.goto(LIST);
-  const box = (await page.getByRole("link", { name: "gift-app" }).boundingBox())!;
+  const box = (await page.getByRole("link", { name: APP_NAME }).boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
   expect(box.width).toBeGreaterThanOrEqual(44);
 });
