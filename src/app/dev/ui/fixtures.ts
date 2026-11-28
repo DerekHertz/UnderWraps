@@ -3,16 +3,10 @@
  * You're signed in as Jordan, looking at Aunt Dee's list.
  */
 import { claimedBy, CLAIMED_BY_ME, OPEN, type MemberViewer } from "@/ui/claim";
-import type { SeasonalOccasions } from "@/ui/season/season";
 import type { GiftDisplay } from "@/ui/WrappedTile";
 
-export const VIEWER = { name: "Jordan", initial: "J" };
+export const VIEWER = { name: "Jordan", clothKey: "jordan" };
 export const OWNER_NAME = "Aunt Dee";
-
-export const OCCASIONS: SeasonalOccasions = {
-  xmas: { name: "Christmas 2026", when: "Friday, Dec 25 · 31 days" },
-  off: { name: "Maya turns 9", when: "Wednesday, Feb 3 · 71 days" },
-};
 
 export type DemoWish = { item: GiftDisplay; viewer: MemberViewer };
 
@@ -148,3 +142,11 @@ export const MY_WISHES: GiftDisplay[] = [
     url: url("fieldnotesbrand.com"),
   },
 ];
+
+/** The brand bar's destinations, pointed at the gallery's own examples. */
+export const DEV_HREFS = {
+  family: "/dev/ui",
+  "my-list": "/dev/ui#owner",
+  shopping: "/dev/ui#tiles",
+  account: "/dev/ui#primitives",
+};

@@ -43,7 +43,7 @@ export function ClaimSlot({
   /** Unclaim was pressed on a bought or group gift: ask before it goes. */
   confirm?: UnclaimConfirm | null;
 } & ClaimHandlers) {
-  const fine = "text-center text-label text-ink-2";
+  const fine = "text-center text-label text-ink-soft";
   const status = notice ? (
     <p role="status" className={fine}>
       {notice}
@@ -71,7 +71,7 @@ export function ClaimSlot({
           ) : (
             <>
               <Button
-                variant={claim.bought ? "ghost" : "secondary"}
+                variant={claim.bought ? "plain" : "quiet"}
                 onClick={bind(on.onBought, !claim.bought)}
                 disabled={pending}
               >
@@ -79,14 +79,14 @@ export function ClaimSlot({
                 <span>{claim.bought ? "Not bought yet" : "Mark bought"}</span>
               </Button>
               <Button
-                variant="ghost"
+                variant="plain"
                 onClick={bind(on.onChipInOpen, !claim.group?.open)}
                 disabled={pending}
               >
                 <Icon name="people" />
                 <span>{claim.group?.open ? "Close chip-in" : "Open to chip-in"}</span>
               </Button>
-              <Button variant="ghost" onClick={bind(on.onUnclaim, false)} disabled={pending}>
+              <Button variant="plain" onClick={bind(on.onUnclaim, false)} disabled={pending}>
                 Unclaim
               </Button>
             </>
@@ -104,7 +104,7 @@ export function ClaimSlot({
           {group?.imIn ? (
             <>
               {group.names && <InIt names={group.names} />}
-              <Button variant="ghost" onClick={on.onLeave} disabled={pending}>
+              <Button variant="plain" onClick={on.onLeave} disabled={pending}>
                 Leave group gift
               </Button>
               {status}
@@ -148,7 +148,7 @@ function Tags({ claim, words }: { claim: Exclude<Claim, { status: "open" }>; wor
 /** "In on it: Ann, Ben and Cal", for the people in a group gift. */
 function InIt({ names }: { names: string[] }) {
   return (
-    <p className="text-label text-ink-2">
+    <p className="text-label text-ink-soft">
       In on it: <b className="text-ink">{joinNames(names.map(shortName))}</b>
     </p>
   );
@@ -170,15 +170,15 @@ function ConfirmUnclaim({
     <div
       role="alertdialog"
       aria-label="Unclaim this gift?"
-      className="grid gap-2 rounded-md bg-bg p-3"
+      className="grid gap-2 rounded-control bg-ground p-3"
     >
       <p className="font-bold">Unclaim this gift?</p>
-      <p className="text-label text-ink-2">{lost.join(" ")}</p>
+      <p className="text-label text-ink-soft">{lost.join(" ")}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={bind(onUnclaim, true)} disabled={pending}>
           Yes, unclaim
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancelUnclaim} disabled={pending}>
+        <Button size="sm" variant="plain" onClick={onCancelUnclaim} disabled={pending}>
           Keep it
         </Button>
       </div>
@@ -198,7 +198,7 @@ function ShoppingLink() {
   return (
     <Link
       href={SHOPPING_PATH}
-      className="inline-flex min-h-11 items-center justify-center gap-1 font-bold text-ink-2 no-underline"
+      className="inline-flex min-h-11 items-center justify-center gap-1 font-bold text-ink-soft no-underline"
     >
       <Icon name="bag" />
       <span>My shopping list</span>

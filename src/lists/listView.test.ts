@@ -11,7 +11,14 @@ import { getDb } from "@/db";
 import type { ItemId, MemberId } from "@/db/ids";
 import type { PgliteDb } from "@/db/pglite";
 import { members, sessions } from "@/db/schema";
-import { addAdult, addItem, addKid, createFamily, type TestMember } from "@/db/test-fixtures";
+import {
+  addAdult,
+  addItem,
+  addKid,
+  claim,
+  createFamily,
+  type TestMember,
+} from "@/db/test-fixtures";
 import { itemsOnList } from "@/items/store";
 import { getFamilyHomeView, getListView } from "./listView";
 import { getHome, getMemberList } from "./queries";
@@ -223,6 +230,45 @@ describe("getFamilyHomeView", () => {
         itemCount: 2,
         managers: [{ id: ann.id, displayName: "Ann" }],
       }),
+    ]);
+  });
+});
+
+describe("getFamilyHomeView: still open", () => {
+  it("counts what nobody is getting yet on other lists, and nothing about the viewer's own", async () => {
+    const { ann, ben, maya } = await whitfields();
+    const annSocks = await addItem(db, ann, { title: "Socks" });
+    await addItem(db, ann, { title: "Scarf" });
+    const benMug = await addItem(db, ben, { title: "Mug" });
+    await addItem(db, ben, { title: "Kite" });
+    await addItem(db, ben, { title: "Book" });
+    const mayaLego = await addItem(db, maya, { title: "LEGO" });
+    // Ben is getting Ann's socks and Maya's LEGO; Ann is getting Ben's mug.
+    await claim(db, annSocks, ann, ben.id);
+    await claim(db, mayaLego, maya, ben.id);
+    await claim(db, benMug, ben, ann.id);
+
+    const forAnn = await getFamilyHomeView(db, ann);
+    // Ann's own card: her wish count and nothing derived from claims, not even a zero.
+    expect(forAnn?.me).toEqual({
+      id: ann.id,
+      displayName: "Ann",
+      kind: "adult",
+      managers: [],
+      itemCount: 2,
+    });
+    expect(forAnn?.others).toEqual([
+      expect.objectContaining({ id: ben.id, itemCount: 3, stillOpen: 2 }),
+      // Ann manages Maya: like anyone but Maya, she sees that the LEGO is taken.
+      expect.objectContaining({ id: maya.id, itemCount: 1, stillOpen: 0 }),
+    ]);
+
+    const forBen = await getFamilyHomeView(db, ben);
+    expect(forBen?.me).not.toHaveProperty("stillOpen");
+    expect(forBen?.me.itemCount).toBe(3);
+    expect(forBen?.others).toEqual([
+      expect.objectContaining({ id: ann.id, itemCount: 2, stillOpen: 1 }),
+      expect.objectContaining({ id: maya.id, itemCount: 1, stillOpen: 0 }),
     ]);
   });
 });

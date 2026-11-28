@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { createFamily, type CreateFamilyState } from "@/family/actions";
 import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
-import { FIELD } from "@/ui/WelcomeLayout";
+import { FIELD, LABEL } from "@/ui/Field";
 
 /**
  * Name the family. The hint shows the name as everyone will see it; the server validates it, and its
@@ -15,8 +15,12 @@ export function CreateFamilyForm() {
   const [typed, setTyped] = useState(state.name ?? "");
   const name = typed.trim();
   return (
-    <form action={action} aria-label="Create family" className="grid gap-3">
-      <label className="grid gap-1 text-label font-bold">
+    <form
+      action={action}
+      aria-label="Create family"
+      className="mt-6 grid max-w-[400px] gap-3 rounded-panel bg-surface p-4 text-ink shadow-panel laptop:p-5"
+    >
+      <label className={cx("grid gap-1.5", LABEL)}>
         Family name
         <input
           name="name"
@@ -31,9 +35,9 @@ export function CreateFamilyForm() {
           className={cx(FIELD, "font-normal")}
         />
       </label>
-      <p id="family-name-hint" className="text-label wrap-anywhere text-ink-2">
+      <p id="family-name-hint" className="text-label wrap-anywhere text-ink-soft">
         {state.error ? (
-          <span role="alert" className="font-bold text-new-ink">
+          <span role="alert" className="font-semibold text-berry">
             {state.error}
           </span>
         ) : name ? (

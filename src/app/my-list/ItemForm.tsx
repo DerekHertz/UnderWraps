@@ -35,7 +35,7 @@ import { ProductImage } from "@/ui/ProductImage";
 import type { ListWords } from "./listWords";
 
 const BOX =
-  "flex min-h-12 w-full min-w-0 items-center gap-2 rounded-md border-2 border-line-2 bg-card px-3 focus-within:border-cobalt has-[[aria-invalid]]:border-new-ink";
+  "flex min-h-12 w-full min-w-0 items-center gap-2 rounded-control border-2 border-line bg-surface px-3 focus-within:border-ink has-[[aria-invalid]]:border-berry";
 const INPUT = "min-w-0 flex-1 bg-transparent py-2.5 text-ink outline-none";
 
 const IDLE: ItemFormState = { status: "idle" };
@@ -221,13 +221,13 @@ export function ItemForm({
           <h2 id={titleId} className="font-display text-[28px] leading-[1.1]">
             {item ? "Edit wish" : "Add a wish"}
           </h2>
-          <Button variant="ghost" size="sm" aria-label="Close" className="-mr-2" onClick={onDone}>
+          <Button variant="plain" size="sm" aria-label="Close" className="-mr-2" onClick={onDone}>
             <Icon name="close" />
           </Button>
         </div>
       )}
       {notice && (
-        <p role="alert" className="mb-3 rounded-md bg-new-bg px-3 py-2 text-new-ink">
+        <p role="alert" className="mb-3 rounded-control bg-berry-wash px-3 py-2 text-berry">
           {notice}
         </p>
       )}
@@ -271,7 +271,7 @@ export function ItemForm({
             role="status"
             data-testid="link-lookup"
             data-state={lookup}
-            className={cx("text-label text-ink-2", lookup === "idle" && "sr-only")}
+            className={cx("text-label text-ink-soft", lookup === "idle" && "sr-only")}
           >
             {lookup !== "idle" && LOOKUP_MESSAGES[lookup]}
           </p>
@@ -315,7 +315,7 @@ export function ItemForm({
         <Field
           label={
             <>
-              Picture link <span className="font-normal text-ink-2">optional</span>
+              Picture link <span className="font-normal text-ink-soft">optional</span>
             </>
           }
           htmlFor={`${id}-image`}
@@ -325,7 +325,7 @@ export function ItemForm({
           <div className={BOX}>
             <ProductImage
               src={normalizeProductUrl(image)}
-              className="size-8 flex-none rounded-sm"
+              className="size-8 flex-none rounded-chip"
               fallback={<Icon name="image" />}
             />
             <input
@@ -340,12 +340,12 @@ export function ItemForm({
               className={INPUT}
             />
           </div>
-          <p className="text-label text-ink-2">The picture loads from the store&apos;s site.</p>
+          <p className="text-label text-ink-soft">The picture loads from the store&apos;s site.</p>
         </Field>
         <Field
           label={
             <>
-              Note for your family <span className="font-normal text-ink-2">optional</span>
+              Note for your family <span className="font-normal text-ink-soft">optional</span>
             </>
           }
           htmlFor={`${id}-note`}
@@ -362,29 +362,29 @@ export function ItemForm({
           </div>
         </Field>
         <div className="grid gap-1.5">
-          <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-md border-2 border-line-2 bg-card px-3 has-checked:border-cobalt">
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control border-2 border-line bg-surface px-3 has-checked:border-ink">
             <input
               type="checkbox"
               name="priority"
               defaultChecked={initial.priority}
               aria-describedby={`${id}-priority-hint`}
-              className="size-5 flex-none accent-cobalt"
+              className="size-5 flex-none accent-berry"
             />
-            <Icon name="star" className="text-new-ink" />
+            <Icon name="star" className="text-berry" />
             <span className="font-bold">Top wish</span>
           </label>
-          <p id={`${id}-priority-hint`} className="text-label text-ink-2">
+          <p id={`${id}-priority-hint`} className="text-label text-ink-soft">
             Shows first on {words.whose} list, with a tag the family can see.
           </p>
         </div>
         <div className="mt-1 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
           {draft ? (
-            <Button variant="ghost" onClick={onDiscard} disabled={pending}>
+            <Button variant="plain" onClick={onDiscard} disabled={pending}>
               <Icon name="trash" />
               <span>Discard</span>
             </Button>
           ) : (
-            <Button variant="ghost" onClick={onDone}>
+            <Button variant="plain" onClick={onDone}>
               Cancel
             </Button>
           )}
@@ -424,7 +424,7 @@ function Field({
       </label>
       {children}
       {error && (
-        <p id={errorId} className="text-label font-bold text-new-ink">
+        <p id={errorId} className="text-label font-bold text-berry">
           {error}
         </p>
       )}

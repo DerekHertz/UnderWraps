@@ -25,7 +25,7 @@ export function EmptyState({
   return (
     <div
       className={cx(
-        "flex flex-col items-center gap-3 rounded-lg border-2 border-dashed border-line-2 px-6 py-8 text-center",
+        "flex flex-col items-center gap-3 rounded-panel border-2 border-dashed border-line px-6 py-8 text-center",
         className,
       )}
     >
@@ -33,11 +33,11 @@ export function EmptyState({
         aria-hidden="true"
         className={cx(
           clothClass(cloth),
-          "mb-1 block size-16 rotate-45 rounded-md opacity-90 shadow-card [background:var(--cloth)]",
+          "mb-1 block size-16 rotate-45 rounded-control opacity-90 shadow-panel [background:var(--cloth)]",
         )}
       />
       <Heading className="font-display text-section">{title}</Heading>
-      {children && <p className="max-w-[40ch] text-ink-2">{children}</p>}
+      {children && <p className="max-w-[40ch] text-ink-soft">{children}</p>}
       {action && <div className="mt-1">{action}</div>}
     </div>
   );

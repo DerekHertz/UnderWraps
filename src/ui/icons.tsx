@@ -33,6 +33,34 @@ const PATHS = {
       <path d="M15.5 4.9a3.2 3.2 0 0 1 0 6.2M17.5 14.6c1.8.7 3 2.3 3.5 4.9" />
     </>
   ),
+  family: (
+    <>
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3 19c.5-3.5 2.8-5.2 6-5.2s5.5 1.7 6 5.2" />
+      <circle cx="17" cy="9.5" r="2.4" />
+      <path d="M17.5 14.2c2 .3 3.3 1.7 3.7 4.3" />
+    </>
+  ),
+  list: (
+    <>
+      <path d="M9 6.5h11M9 12h11M9 17.5h11" />
+      <circle cx="4.7" cy="6.5" r=".9" />
+      <circle cx="4.7" cy="12" r=".9" />
+      <circle cx="4.7" cy="17.5" r=".9" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8.5" r="3.6" />
+      <path d="M4.8 20c.8-4 3.5-6 7.2-6s6.4 2 7.2 6" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+    </>
+  ),
   bag: (
     <>
       <path d="M5 8h14l-1 12.5H6z" />
@@ -59,9 +87,13 @@ export type IconName = keyof typeof PATHS;
 export function Icon({
   name,
   size = 20,
+  strokeWidth = 2,
   className,
   ...rest
-}: { name: IconName; size?: number } & Omit<SVGProps<SVGSVGElement>, "children">) {
+}: { name: IconName; size?: number; strokeWidth?: number } & Omit<
+  SVGProps<SVGSVGElement>,
+  "children"
+>) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -69,7 +101,7 @@ export function Icon({
       height={size}
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

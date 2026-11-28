@@ -8,11 +8,11 @@ import { claimedBy, claimedByMe, OPEN, type MemberViewer } from "@/ui/claim";
 import { EmptyState } from "@/ui/EmptyState";
 import { GiftPile } from "@/ui/GiftPile";
 import { Icon } from "@/ui/icons";
-import { MiniBundle } from "@/ui/MiniBundle";
+import { PersonBundle } from "@/ui/cloth/PersonBundle";
 import { Skeleton, SkeletonTile } from "@/ui/Skeleton";
 import { WrappedTile, type GiftDisplay } from "@/ui/WrappedTile";
-import { mainNav } from "../../nav";
 import { SignedInHeader } from "../../SignedInHeader";
+import { SlimBand } from "@/ui/shell/Band";
 import { ClaimControl } from "./ClaimControl";
 import { RemoveMember } from "./RemoveMember";
 
@@ -22,16 +22,17 @@ export const metadata: Metadata = { title: "Family list" };
 export default function MemberListPage({ params }: PageProps<"/members/[memberId]">) {
   return (
     <>
-      <Suspense fallback={<div className="h-[60px] laptop:h-[72px]" />}>
-        <SignedInHeader nav={mainNav("family")} />
+      <Suspense>
+        <SignedInHeader current="family" />
       </Suspense>
+      <SlimBand />
       {/* overflow-x-clip: an untied gift in the outer column lays its cloth past the screen edge.
           Unclipped, a phone widens the page to fit it and the detail sheet, with its claim
           button, slides partly off screen. */}
       <main className="mx-auto w-full max-w-[1240px] overflow-x-clip px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
         <Link
           href="/"
-          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-2 no-underline"
+          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-soft no-underline"
         >
           <Icon name="back" />
           <span>Family</span>
@@ -51,12 +52,12 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
   return (
     <>
       <section className="mt-1 mb-[30px] flex items-center gap-4 laptop:mt-2 laptop:mb-11 laptop:gap-[22px]">
-        <MiniBundle personId={owner.id} name={owner.displayName} size="lg" />
+        <PersonBundle memberId={owner.id} size={104} />
         <div className="min-w-0">
           <h1 className="break-words">{owner.displayName}&apos;s list</h1>
-          <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-lead text-ink-2">
+          <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-lead text-ink-soft">
             {kid && (
-              <span className="rounded-pill bg-new-bg px-[7px] text-meta font-bold text-new-ink">
+              <span className="rounded-control bg-berry-wash px-[7px] text-meta font-bold text-berry">
                 Kid
               </span>
             )}

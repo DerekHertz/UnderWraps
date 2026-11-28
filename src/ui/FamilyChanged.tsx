@@ -4,7 +4,10 @@
  */
 export function FamilyChanged() {
   return (
-    <p role="status" className="rounded-md border-2 border-line px-3 py-2 text-label font-bold">
+    <p
+      role="status"
+      className="rounded-control border-2 border-line px-3 py-2 text-label font-bold"
+    >
       The family changed while you were deciding, so nothing happened. Here&apos;s how things stand
       now.
     </p>

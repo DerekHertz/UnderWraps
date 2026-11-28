@@ -9,30 +9,27 @@ import { Icon } from "@/ui/icons";
 import { Skeleton } from "@/ui/Skeleton";
 import { MyListEditor } from "../../../my-list/MyListEditor";
 import { SignedInHeader } from "../../../SignedInHeader";
+import { SlimBand } from "@/ui/shell/Band";
 
 export const metadata: Metadata = { title: "Edit a kid's list" };
-
-const NAV = [
-  { href: "/", label: "Family" },
-  { href: "/my-list", label: "My list" },
-];
 
 /** "Edit {kid}'s list": the My list editor, on a kid's list, for the adult who manages them. */
 export default function KidListPage({ params }: PageProps<"/members/[memberId]/edit">) {
   return (
     <>
-      <Suspense fallback={<div className="h-[60px] laptop:h-[72px]" />}>
-        <SignedInHeader nav={NAV} />
+      <Suspense>
+        <SignedInHeader />
       </Suspense>
+      <SlimBand />
       <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
         <Link
           href={KIDS_PATH}
-          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-2 no-underline"
+          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-soft no-underline"
         >
           <Icon name="back" />
           <span>Kids</span>
         </Link>
-        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-lg" />}>
+        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-panel" />}>
           <KidList params={params} />
         </Suspense>
       </main>

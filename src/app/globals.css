@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "../ui/theme.css";
+@import "../ui/shell.css" layer(components);
 @import "../ui/furoshiki.css" layer(components);
 @import "../ui/sheet.css" layer(components);
 @import "../ui/season.css" layer(components);
@@ -7,19 +8,42 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
-    background: var(--color-bg);
+    background: var(--color-ground);
   }
   body {
     color: var(--color-ink);
-    font: 400 var(--text-body) / 1.55 var(--font-body);
+    background: var(--color-ground);
+    font: 400 var(--text-body) / var(--text-body--line-height) var(--font-body);
     overflow-x: hidden;
   }
+  /* Display: one per page, a name. */
   h1 {
-    font: 400 var(--text-h1) / var(--text-h1--line-height) var(--font-display);
+    font: 700 var(--text-h1) / var(--text-h1--line-height) var(--font-display);
     letter-spacing: var(--text-h1--letter-spacing);
   }
+  ::selection {
+    background: var(--color-berry);
+    color: var(--color-white);
+  }
+  input,
+  textarea {
+    caret-color: var(--color-berry);
+  }
   :focus-visible {
-    outline: 3px solid var(--color-cobalt);
+    outline: 3px solid var(--color-berry);
     outline-offset: 3px;
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+    }
   }
 }

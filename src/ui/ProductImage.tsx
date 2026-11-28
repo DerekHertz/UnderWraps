@@ -31,7 +31,7 @@ export function ProductImage({
 
   if (!src || broken === src) return fallback;
   return (
-    <span className={cx("block overflow-hidden bg-card", className)} data-product-image="">
+    <span className={cx("block overflow-hidden bg-surface", className)} data-product-image="">
       {/* eslint-disable-next-line @next/next/no-img-element -- see above: never proxy shop images */}
       <img
         ref={img}

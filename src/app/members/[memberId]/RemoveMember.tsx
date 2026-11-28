@@ -34,7 +34,7 @@ export function RemoveMember({ member, blockedBy }: { member: Target; blockedBy:
       <button
         ref={opener}
         type="button"
-        className={cx(buttonClasses("ghost", "sm"), "-ml-3")}
+        className={cx(buttonClasses("plain", "sm"), "-ml-3")}
         onClick={() => {
           setShowing((n) => n + 1);
           setOpen(true);
@@ -81,7 +81,7 @@ function RemoveSheet({
           <h2 id={titleId} className={TITLE}>
             You can&apos;t remove {name} yet
           </h2>
-          <p className="text-ink-2">
+          <p className="text-ink-soft">
             {name} is the only one managing {blockedBy.length === 1 ? "this kid" : "these kids"}.
             Ask {name} to remove {blockedBy.length === 1 ? "them" : "them all"} from Kids I manage
             first.
@@ -106,18 +106,18 @@ function RemoveSheet({
           <h2 id={titleId} className={TITLE}>
             Remove {name} from the family?
           </h2>
-          <p className="text-ink-2">
+          <p className="text-ink-soft">
             <b className="text-ink">{name}&apos;s list</b>
             {member.itemCount > 0 && ` and its ${wishCount(member.itemCount).toLowerCase()}`} will
             be deleted for everyone, and gifts {name} said they&apos;d get go back to open. This
             can&apos;t be undone.
           </p>
-          <p className="text-label text-ink-2">
+          <p className="text-label text-ink-soft">
             {name} can rejoin with the family&apos;s invite link. To stop that, reset the link in
             Settings.
           </p>
           <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-            <Button variant="ghost" onClick={onClose} disabled={pending} data-autofocus>
+            <Button variant="plain" onClick={onClose} disabled={pending} data-autofocus>
               Keep {name}
             </Button>
             <button type="submit" disabled={pending} className={buttonClasses("primary")}>

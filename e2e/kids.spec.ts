@@ -91,14 +91,16 @@ test("parent adds kid, adds an item to kid's list, kid appears on family home wi
   await expect(kidRows(page).filter({ hasText: "Robin" })).toContainText("1 wish");
   await shoot(page, testInfo, "kids");
 
-  // Robin is on the family home with the kid badge and their manager.
+  // Robin is on the family home among the kids, and the section says who manages them.
   await page.goto("/");
   const robin = page
-    .getByRole("list", { name: "Family members" })
+    .getByRole("list", { name: "Family members: kids" })
     .getByRole("listitem")
     .filter({ hasText: "Robin" });
-  await expect(robin).toContainText("Kid");
-  await expect(robin).toContainText("Managed by you");
+  await expect(robin).toContainText("1 wish · 1 still open");
+  await expect(page.getByRole("heading", { level: 2, name: /^Kids/ })).toContainText(
+    "you manage Robin and Theo's lists",
+  );
   await shoot(page, testInfo, "home-with-kid");
   // Once they manage a kid, the way back to the Kids screen says so.
   await page.getByRole("link", { name: "Kids I manage" }).click();

@@ -25,9 +25,9 @@ export function ClaimTag({
   return (
     <span
       className={cx(
-        "claim-tag inline-flex items-center gap-1 rounded-pill font-bold",
+        "claim-tag inline-flex items-center gap-1 rounded-control font-bold",
         size === "sm" ? "py-[3px] pr-[9px] pl-1.5 text-meta" : "py-1.5 pr-3 pl-[9px] text-label",
-        mine ? "bg-me-bg text-me-ink" : "bg-other-bg text-other-ink",
+        mine ? "bg-primary text-on-primary" : "bg-sunk text-ink",
         className,
       )}
       data-claim={claim.status}
@@ -58,7 +58,7 @@ export function GroupTag({
   return (
     <span
       className={cx(
-        "group-tag inline-flex items-center gap-1 rounded-pill bg-cobalt-pale font-bold text-cobalt",
+        "group-tag inline-flex items-center gap-1 rounded-control bg-sunk font-bold text-ink",
         size === "sm" ? "py-[3px] pr-[9px] pl-1.5 text-meta" : "py-1.5 pr-3 pl-[9px] text-label",
         className,
       )}
@@ -83,7 +83,7 @@ export function PriorityTag({
   return (
     <span
       className={cx(
-        "priority-tag inline-flex items-center gap-1 rounded-pill bg-new-bg font-bold text-new-ink",
+        "priority-tag inline-flex items-center gap-1 rounded-control bg-berry-wash font-bold text-berry",
         size === "sm" ? "py-[3px] pr-[9px] pl-1.5 text-meta" : "py-1.5 pr-3 pl-[9px] text-label",
         className,
       )}
@@ -97,7 +97,7 @@ export function PriorityTag({
 /** "2 new": wishes added since your last visit. */
 export function NewBadge({ count }: { count: number }) {
   return (
-    <span className="rounded-pill bg-new-bg px-[7px] text-meta font-bold text-new-ink">
+    <span className="rounded-control bg-berry-wash px-[7px] text-meta font-bold text-berry">
       {count} new
     </span>
   );

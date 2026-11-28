@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonClasses } from "@/ui/Button";
-import { WelcomeLayout } from "@/ui/WelcomeLayout";
+import { cx } from "@/ui/cx";
+import { BrandLockup, WELCOME_LEAD, WELCOME_TITLE, WelcomeLayout } from "@/ui/WelcomeLayout";
 
 export const metadata: Metadata = { title: "Page not found" };
 
@@ -13,12 +14,13 @@ export const metadata: Metadata = { title: "Page not found" };
 export default function NotFound() {
   return (
     <WelcomeLayout>
-      <h1 className="text-cobalt">Nothing to unwrap here</h1>
-      <p className="text-lead text-ink-2">
+      <BrandLockup />
+      <h1 className={WELCOME_TITLE}>Nothing to unwrap here</h1>
+      <p className={WELCOME_LEAD}>
         This page isn&apos;t here, or it isn&apos;t yours to open. The link may be old, or the
         family may have changed since.
       </p>
-      <Link href="/" className={buttonClasses("primary")}>
+      <Link href="/" className={cx(buttonClasses("on-cloth"), "mt-[22px]")}>
         Back to your family
       </Link>
     </WelcomeLayout>

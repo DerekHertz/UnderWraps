@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { getCurrentMember, getCurrentUser, memberOfUser } from "@/auth/current";
 import { SIGN_IN_PATH } from "@/auth/paths";
+import { getShoppingList } from "@/claims/shopping";
+import type { ShoppingList } from "@/claims/totals";
 import { getDb } from "@/db";
 import type { MemberId } from "@/db/ids";
 import {
@@ -29,20 +31,24 @@ import { MY_LIST_PATH } from "./paths";
 /** A uuid in any letter case, as the lowercase spelling the database returns for member ids. */
 const memberIdInput = z.uuid().transform((id) => id.toLowerCase() as MemberId);
 
-/** Members only: the family home for `familyId`. */
+/**
+ * Members only: the family home for `familyId`, with the viewer's own shopping list for its
+ * summary (only what the viewer is getting, never anything about their own wishes).
+ */
 export async function getHome(
   familyId: FamilySummary["id"],
-): Promise<{ family: FamilySummary; home: FamilyHomeView }> {
+): Promise<{ family: FamilySummary; home: FamilyHomeView; shopping: ShoppingList }> {
   const viewer = await getCurrentMember(familyId);
   if (!viewer) notFound();
   const db = await getDb();
-  const [family, home] = await Promise.all([
+  const [family, home, shopping] = await Promise.all([
     familyById(db, familyId),
     getFamilyHomeView(db, viewer),
+    getShoppingList(db, viewer),
   ]);
   // Removed, or the family deleted, since getCurrentMember: a stale membership, like any other.
   if (!family || !home) notFound();
-  return { family, home };
+  return { family, home, shopping };
 }
 
 /** Where `/members/[memberId]` takes the signed-in user. */

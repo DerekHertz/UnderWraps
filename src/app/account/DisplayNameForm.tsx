@@ -6,10 +6,9 @@ import { DISPLAY_NAME_MAX } from "@/account/input";
 import type { MemberId } from "@/db/ids";
 import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
+import { FIELD } from "@/ui/Field";
 
 const IDLE: DisplayNameState = { status: "idle" };
-const FIELD =
-  "min-h-12 w-full min-w-0 rounded-md border-2 border-line-2 bg-card px-3 text-ink outline-none focus:border-cobalt aria-invalid:border-new-ink";
 
 /** Your name in the family, the one on your card on the family home. */
 export function DisplayNameForm({
@@ -23,10 +22,10 @@ export function DisplayNameForm({
   const id = useId();
   const error = state.status === "invalid" ? state.error : undefined;
   return (
-    <form action={action} noValidate className="grid gap-3 border-t-2 border-line pt-4">
+    <form action={action} noValidate className="grid gap-3 border-t border-line pt-4">
       <input type="hidden" name="memberId" value={memberId} />
       <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="text-label font-bold">
+        <label htmlFor={`${id}-name`} className="text-label font-semibold">
           Your name in the family
         </label>
         <input
@@ -41,7 +40,7 @@ export function DisplayNameForm({
         />
         <p
           id={`${id}-hint`}
-          className={cx("text-label", error ? "font-bold text-new-ink" : "text-ink-2")}
+          className={cx("text-label", error ? "font-semibold text-berry" : "text-ink-soft")}
         >
           {error ?? "Everyone in the family sees this on your list."}
         </p>
@@ -50,7 +49,7 @@ export function DisplayNameForm({
         <button type="submit" disabled={pending} className={buttonClasses("primary", "sm")}>
           Save name
         </button>
-        <p role="status" className="text-label font-bold text-ink-2">
+        <p role="status" className="text-label font-semibold text-pine">
           {state.status === "saved" && !pending ? "Saved." : ""}
         </p>
       </div>

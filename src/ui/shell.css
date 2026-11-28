@@ -1,0 +1,329 @@
+/*
+ * The shell (DESIGN.md "Layout"), ported from mockups/under-wraps-r2/_tools/css.mjs: a cloth header
+ * band holding the brand bar and the page title, then a snow sheet that overlaps the band by 28px
+ * with 26px top corners. Phone (< 900px) gets a fixed four-tab bar; desktop gets links in the
+ * brand bar and content capped at 1200px. src/ui/shell/ renders it.
+ */
+
+/* ---------- the brand bar ---------- */
+.appbar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 10;
+  color: var(--color-white);
+}
+.appbar :focus-visible {
+  outline-color: var(--color-white);
+}
+.appbar-in {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 1200px;
+  height: 60px;
+  margin: 0 auto;
+  padding: 0 18px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  flex: none;
+  font: 700 var(--text-wordmark) / 1 var(--font-display);
+  letter-spacing: 0.005em;
+  text-decoration: none;
+}
+.desk-nav {
+  display: none;
+  gap: 4px;
+  margin-left: 28px;
+}
+.desk-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  opacity: 0.86;
+}
+.desk-nav a:hover {
+  opacity: 1;
+}
+.desk-nav a[aria-current] {
+  background: rgb(255 255 255 / 0.16);
+  font-weight: 600;
+  opacity: 1;
+}
+.appbar .days {
+  margin-left: auto;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  opacity: 0.92;
+  white-space: nowrap;
+}
+.me {
+  display: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: 14px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-snow);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+.me[aria-current] {
+  box-shadow:
+    0 0 0 2px var(--color-white),
+    0 1px 4px rgb(0 0 0 / 0.25);
+}
+
+/* ---------- the phone tab bar ---------- */
+.tabs {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: calc(76px + env(safe-area-inset-bottom));
+  padding: 8px 6px calc(16px + env(safe-area-inset-bottom));
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-line);
+  color: var(--color-ink-soft);
+}
+.tabs a {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.1;
+  text-decoration: none;
+}
+.tabs a[aria-current] {
+  color: var(--color-berry);
+  font-weight: 700;
+}
+.tabs :focus-visible {
+  outline-color: var(--color-berry);
+  outline-offset: -2px;
+}
+body:has(.tabs) {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+
+/* ---------- the cloth header band ---------- */
+.band {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--color-white);
+  background: var(--dye, var(--color-night));
+}
+.band :focus-visible {
+  outline-color: var(--color-white);
+}
+/* The night sky: family home, sign-in and the welcome screens. */
+.band-sky {
+  background: linear-gradient(
+    180deg,
+    var(--color-sky-top),
+    var(--color-sky-mid) 70%,
+    var(--color-sky-low)
+  );
+}
+/* A person's cloth at 3x under a wash of their dye, so it reads tone on tone (src/ui/cloth). */
+.band .weave {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 34%;
+  height: 34%;
+  transform: scale(3);
+  transform-origin: 0 0;
+}
+.band-cloth::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dye) var(--wash-top, 93%), #000),
+    color-mix(in srgb, var(--dye) var(--wash-mid, 80%), transparent) 55%,
+    color-mix(in srgb, var(--dye) var(--wash-bottom, 86%), #000)
+  );
+}
+.band-in {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 60px 18px 52px;
+}
+.band-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  margin: 2px 0 0 -6px;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.band h1 {
+  margin-top: 6px;
+  text-wrap: balance;
+}
+.band .band-sub {
+  margin-top: 9px;
+  font-size: 15.5px;
+  font-weight: 500;
+  opacity: 0.95;
+}
+.band-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px 24px;
+  margin-top: 22px;
+}
+.band-back + .band-row {
+  margin-top: 0;
+}
+
+/* A page whose title lives in its own content (transitional screens): just the bar on the sky. */
+.band-slim .band-in {
+  padding-bottom: 46px;
+}
+
+/* ---------- the snow sheet ---------- */
+.snow-sheet {
+  position: relative;
+  margin-top: -28px;
+  padding: 18px 18px 28px;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--color-ground);
+}
+.snow-sheet-in {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+@variant laptop {
+  .appbar-in {
+    height: 72px;
+    padding: 0 40px;
+  }
+  .desk-nav {
+    display: flex;
+  }
+  .me {
+    display: grid;
+  }
+  .tabs {
+    display: none;
+  }
+  body:has(.tabs) {
+    padding-bottom: 0;
+  }
+  .band-in {
+    padding: 72px 40px 64px;
+  }
+  .band-row {
+    margin-top: 22px;
+  }
+  .snow-sheet {
+    margin-top: -30px;
+    padding: 28px 40px 80px;
+  }
+}
+
+/* The slim band ends in the snow sheet's curved top edge, so a page's own content reads as the sheet. */
+.band-slim::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 28px;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--color-ground);
+}
+@variant laptop {
+  .band-slim::after {
+    height: 30px;
+  }
+}
+
+/* ---------- the welcome screens (WelcomeLayout) ---------- */
+.door {
+  display: grid;
+  flex: 1;
+  min-height: 100dvh;
+}
+.door-in {
+  display: grid;
+  align-content: space-between;
+  gap: 26px;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 28px 22px 0;
+}
+.door-in.door-under-bar {
+  padding-top: 84px;
+}
+.door-words {
+  min-width: 0;
+}
+.door h1 {
+  text-wrap: balance;
+}
+.heap {
+  position: relative;
+  height: 250px;
+  margin: 0 -10px;
+}
+.heap span {
+  position: absolute;
+  aspect-ratio: 1;
+  translate: 0 8%;
+}
+.heap .bundle {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 8px 10px rgb(0 0 0 / 0.35));
+}
+/* The snow drift the heap sits in. */
+.door::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 34px;
+  background: radial-gradient(120% 100% at 50% 100%, var(--color-ground) 0 60%, transparent 61%);
+  opacity: 0.96;
+}
+@variant laptop {
+  .door-in {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    gap: 40px;
+    padding: 40px;
+  }
+  .door-in.door-under-bar {
+    padding-top: 112px;
+  }
+  .heap {
+    height: 460px;
+  }
+  .heap span {
+    scale: 1.5;
+    transform-origin: 50% 100%;
+  }
+}

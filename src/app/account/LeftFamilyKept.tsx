@@ -41,7 +41,7 @@ export function LeftFamilyKept({ children }: { children: ReactNode }) {
           <h2 id={titleId} className="font-display text-[28px] leading-[1.1] break-words">
             You left the {familyName} family
           </h2>
-          <p role="status" className="text-ink-2">
+          <p role="status" className="text-ink-soft">
             Someone joined while you were deciding, so the family wasn&apos;t deleted. It&apos;s
             still there for them.
           </p>

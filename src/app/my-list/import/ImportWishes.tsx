@@ -184,7 +184,7 @@ export function ImportWishes({
     <>
       <section className="mt-2 mb-6">
         <h1 className="break-words">Add wishes from links</h1>
-        <p className="mt-1 max-w-[52ch] text-lead text-ink-2">
+        <p className="mt-1 max-w-[52ch] text-lead text-ink-soft">
           Paste links from anywhere: a doc, a note, a chat. Each one is looked up, then you check it
           over and add it to {words.whose} list.
         </p>
@@ -202,9 +202,9 @@ export function ImportWishes({
             rows={5}
             maxLength={PASTE_MAX}
             placeholder={"https://…\nhttps://…"}
-            className="w-full rounded-md border-2 border-line-2 bg-card px-3 py-2.5 text-ink outline-none focus:border-cobalt"
+            className="w-full rounded-control border-2 border-line bg-surface px-3 py-2.5 text-ink outline-none focus:border-ink"
           />
-          <p className="text-label text-ink-2" data-testid="link-count">
+          <p className="text-label text-ink-soft" data-testid="link-count">
             {found.links.length === 0
               ? `Up to ${IMPORT_MAX} links at a time.`
               : `${plural(found.links.length, "link")} found.`}
@@ -213,7 +213,7 @@ export function ImportWishes({
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <Link
               href={SHARE_HELP_PATH}
-              className="inline-flex min-h-11 items-center gap-1 font-bold text-cobalt underline-offset-2"
+              className="inline-flex min-h-11 items-center gap-1 font-bold text-ink underline-offset-2"
             >
               Send links from your phone&apos;s share button
             </Link>
@@ -243,12 +243,12 @@ export function ImportWishes({
               <h2 id="drafts-heading" className="font-display text-section">
                 Waiting for you ({drafts.length})
               </h2>
-              <p className="mt-1 text-ink-2">
+              <p className="mt-1 text-ink-soft">
                 Nothing goes on {words.whose} list until you add it. Drafts wait here if you leave.
               </p>
             </div>
             <Button
-              variant="secondary"
+              variant="quiet"
               onClick={addAll}
               disabled={addingAll || reviewable.length === 0}
               className="w-full sm:w-auto"
@@ -258,7 +258,7 @@ export function ImportWishes({
             </Button>
           </div>
           {lookupFailed && (
-            <p role="alert" className="mb-3 rounded-md bg-new-bg px-3 py-2 text-new-ink">
+            <p role="alert" className="mb-3 rounded-control bg-berry-wash px-3 py-2 text-berry">
               Some links couldn&apos;t be looked up just now.{" "}
               <button
                 type="button"
@@ -305,7 +305,7 @@ export function ImportWishes({
         doneMessage && (
           <p role="status" className="mt-8 font-bold">
             {doneMessage}{" "}
-            <Link href={listHref} className="text-cobalt">
+            <Link href={listHref} className="text-ink">
               See {words.whose} list
             </Link>
           </p>
@@ -331,11 +331,11 @@ function WaitingDraft({
       <h3 id={titleId} className="text-lead font-bold wrap-anywhere">
         {linkLabel(draft.url)}
       </h3>
-      <p className="text-label text-ink-2" data-testid="draft-lookup" data-state="pending">
+      <p className="text-label text-ink-soft" data-testid="draft-lookup" data-state="pending">
         {looking ? "Looking up that link…" : "Waiting to be looked up…"}
       </p>
       <div>
-        <Button variant="ghost" size="sm" onClick={onDiscard}>
+        <Button variant="plain" size="sm" onClick={onDiscard}>
           <Icon name="trash" />
           <span>Discard</span>
         </Button>
