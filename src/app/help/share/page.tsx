@@ -10,7 +10,7 @@ import { Icon } from "@/ui/icons";
 import { Skeleton } from "@/ui/Skeleton";
 import { SignedInHeader } from "../../SignedInHeader";
 
-export const metadata: Metadata = { title: `Share links to ${APP_NAME}` };
+export const metadata: Metadata = { title: { absolute: `Share links to ${APP_NAME}` } };
 
 const NAV = [
   { href: "/", label: "Family" },

@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { getAccount, type Account } from "@/account/queries";
 import { signOutToSignIn } from "@/auth/actions";
 import { SHOPPING_PATH } from "@/claims/paths";
-import { APP_NAME } from "@/config/app";
 import { buttonClasses } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { cx } from "@/ui/cx";
@@ -16,7 +15,7 @@ import { DisplayNameForm } from "./DisplayNameForm";
 import { LeaveFamily } from "./LeaveFamily";
 import { LeftFamilyKept } from "./LeftFamilyKept";
 
-export const metadata: Metadata = { title: `Account · ${APP_NAME}` };
+export const metadata: Metadata = { title: "Account" };
 
 export default function AccountPage() {
   return (

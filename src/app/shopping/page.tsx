@@ -3,7 +3,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { getMyShoppingList } from "@/claims/queries";
 import type { ShoppingEntry, ShoppingPerson, ShoppingTotals } from "@/claims/totals";
-import { APP_NAME } from "@/config/app";
 import { memberPath } from "@/lists/paths";
 import { Card } from "@/ui/Card";
 import { joinNames } from "@/ui/claim";
@@ -16,7 +15,7 @@ import { mainNav } from "../nav";
 import { SignedInHeader } from "../SignedInHeader";
 import { BoughtToggle } from "./BoughtToggle";
 
-export const metadata: Metadata = { title: `My shopping list · ${APP_NAME}` };
+export const metadata: Metadata = { title: "My shopping list" };
 
 /**
  * My shopping list (#52): every gift you're getting, grouped by who it's for, with what's bought and

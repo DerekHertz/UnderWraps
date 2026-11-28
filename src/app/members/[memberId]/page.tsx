@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { APP_NAME } from "@/config/app";
 import { managedBy, storeOf, wishCount } from "@/lists/labels";
 import type { ItemClaim, ViewerListItem } from "@/lists/listView";
 import { getMemberList } from "@/lists/queries";
@@ -17,7 +16,7 @@ import { SignedInHeader } from "../../SignedInHeader";
 import { ClaimControl } from "./ClaimControl";
 import { RemoveMember } from "./RemoveMember";
 
-export const metadata: Metadata = { title: `Family list · ${APP_NAME}` };
+export const metadata: Metadata = { title: "Family list" };
 
 /** A family member's list: their wishes, wrapped up on the pile. */
 export default function MemberListPage({ params }: PageProps<"/members/[memberId]">) {

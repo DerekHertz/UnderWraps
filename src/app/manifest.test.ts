@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { APP_NAME } from "@/config/app";
 import { sharedLink } from "@/links/extract";
 import manifest from "./manifest";
 
@@ -8,19 +9,31 @@ describe("the web app manifest (#59)", () => {
   const m = manifest();
 
   it("is installable: name, standalone, start_url, and 192px and 512px PNG icons", () => {
-    expect(m.name).toBeTruthy();
-    expect(m.short_name).toBeTruthy();
+    expect(m.name).toBe(APP_NAME);
+    // Under 12 characters, so a launcher shows it whole (#65).
+    expect(m.short_name).toBe("Under Wraps");
+    expect(m.short_name!.length).toBeLessThanOrEqual(12);
     expect(m.display).toBe("standalone");
     expect(m.start_url).toBe("/");
     const sizes = m.icons?.filter((i) => i.type === "image/png").map((i) => i.sizes);
     expect(sizes).toEqual(expect.arrayContaining(["192x192", "512x512"]));
-    // Each icon is a route of its own (src/app/<file>/route.tsx), outside the sign-in proxy
+    // Each icon is a file in public/ (written by `pnpm brand:icons`), outside the sign-in proxy
     // because its path has a file extension.
     for (const icon of m.icons ?? []) {
       expect(icon.src).toMatch(/^\/[\w-]+\.png$/);
-      const route = path.join(import.meta.dirname, icon.src.slice(1), "route.tsx");
-      expect(existsSync(route), route).toBe(true);
+      const file = path.join(import.meta.dirname, "..", "..", "public", icon.src.slice(1));
+      expect(existsSync(file), file).toBe(true);
     }
+  });
+
+  it("has an 'any' and a 'maskable' 512px icon, each its own file (#65)", () => {
+    const icons = m.icons ?? [];
+    const any = icons.find((i) => i.purpose === "any" && i.sizes === "512x512");
+    const maskable = icons.find((i) => i.purpose === "maskable" && i.sizes === "512x512");
+    expect(any).toBeDefined();
+    expect(maskable).toBeDefined();
+    // A maskable icon is full-bleed for the launcher to crop; the 'any' one has rounded corners.
+    expect(maskable!.src).not.toBe(any!.src);
   });
 
   it("is a share target: GET /add with url and text", () => {

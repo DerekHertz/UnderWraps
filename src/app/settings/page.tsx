@@ -3,7 +3,6 @@ import { requestOrigin } from "@/config/origin";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { APP_NAME } from "@/config/app";
 import { resetInvite } from "@/family/actions";
 import { getInviteSettings, getMyFamily } from "@/family/queries";
 import { buttonClasses } from "@/ui/Button";
@@ -14,7 +13,7 @@ import { Skeleton } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
 import { CopyInviteLink } from "./CopyInviteLink";
 
-export const metadata: Metadata = { title: `Family settings · ${APP_NAME}` };
+export const metadata: Metadata = { title: "Family settings" };
 
 export default function SettingsPage() {
   return (

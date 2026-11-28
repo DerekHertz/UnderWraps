@@ -6,6 +6,7 @@ test("signed-out user visiting / is redirected to /sign-in", async ({ page }, te
   // The production build: the real guard, with no test sign-in on offer.
   await page.goto("/");
   await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page).toHaveTitle("Sign in · Under Wraps");
   await expect(page.getByRole("heading", { level: 1, name: APP_NAME, exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await expect(page.getByRole("form", { name: "Test sign-in" })).toHaveCount(0);

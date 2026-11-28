@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Atkinson_Hyperlegible, Young_Serif } from "next/font/google";
-import { APP_NAME } from "@/config/app";
+import { APP_DESCRIPTION, APP_NAME } from "@/config/app";
 import "./globals.css";
 
 // Display: headings, prices, the wordmark and initials. Body: everything else, picked for legibility.
@@ -18,9 +18,14 @@ const atkinson = Atkinson_Hyperlegible({
   variable: "--font-atkinson",
 });
 
+// Pages set their own title ("My list"); the template adds the name. Icons come from the files
+// next to this layout (favicon.ico, icon.svg, apple-icon.png), written by `pnpm brand:icons`.
 export const metadata: Metadata = {
-  title: APP_NAME,
-  description: "Wishlists for the whole family, no duplicate gifts.",
+  title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
+  description: APP_DESCRIPTION,
+  applicationName: APP_NAME,
+  // The label under the icon on an iPhone home screen.
+  appleWebApp: { title: APP_NAME },
 };
 
 export const viewport: Viewport = {

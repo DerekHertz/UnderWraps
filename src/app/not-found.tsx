@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { APP_NAME } from "@/config/app";
 import { buttonClasses } from "@/ui/Button";
 import { WelcomeLayout } from "@/ui/WelcomeLayout";
 
-export const metadata: Metadata = { title: `Page not found · ${APP_NAME}` };
+export const metadata: Metadata = { title: "Page not found" };
 
 /**
  * The app's 404: unknown addresses, member pages you may not see (the proxy rewrites those here

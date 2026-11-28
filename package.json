@@ -20,7 +20,8 @@
     "db:seed": "node scripts/seed.mjs",
     "smoke:prod": "node scripts/smoke-prod.mjs",
     "smoke:local": "node scripts/smoke-local.mjs",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "brand:icons": "tsx scripts/brand-icons.ts"
   },
   "packageManager": "pnpm@12.23.0",
   "engines": {

@@ -339,6 +339,10 @@ test("the iPhone Shortcut help names this site's /add link", async ({ page }, te
   await expect(
     page.getByRole("heading", { level: 1, name: "Send links from your phone" }),
   ).toBeVisible();
+  await expect(page).toHaveTitle("Share links to Under Wraps");
   await expect(page.getByTestId("shortcut-url")).toHaveText(`${TEST_AUTH_URL}/add?url=`);
+  // The name the steps tell you to give the Shortcut, and then to pick from the share sheet.
+  await expect(page.getByText("Add to Under Wraps", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Add to Under Wraps", { exact: true }).first()).toBeVisible();
   await shoot(page, testInfo, "share-help");
 });

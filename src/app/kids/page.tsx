@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { APP_NAME } from "@/config/app";
 import { getMyFamily } from "@/family/queries";
 import { getKidsIManage } from "@/kids/queries";
 import { Icon } from "@/ui/icons";
@@ -10,7 +9,7 @@ import { Skeleton } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
 import { KidsManager } from "./KidsManager";
 
-export const metadata: Metadata = { title: `Kids I manage · ${APP_NAME}` };
+export const metadata: Metadata = { title: "Kids I manage" };
 
 const NAV = [
   { href: "/", label: "Family" },

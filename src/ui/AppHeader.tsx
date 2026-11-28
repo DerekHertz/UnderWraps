@@ -12,7 +12,8 @@ export type NavItem = { href: string; label: string; current?: boolean };
  * The top bar: the wordmark (APP_NAME), the main nav, the signed-in person's initial linking to
  * their account and (given a `signOut` server action) a Sign out button, with the Christmas string
  * lights hanging underneath when festive touches are on. Under 640px the account link is just the
- * initial, Sign out is an icon and the gaps tighten, so the bar holds one line down to 375px.
+ * initial, Sign out is an icon and the gaps tighten, and under 480px the wordmark stacks on two
+ * lines, so the bar holds one row down to 375px.
  */
 export function AppHeader({
   nav,
@@ -34,7 +35,7 @@ export function AppHeader({
         {/* min-h-11 and the padding make a 44px touch target without moving the lettering. */}
         <Link
           href={homeHref}
-          className="-mx-1 inline-flex min-h-11 items-center px-1 font-display text-wordmark text-cobalt no-underline"
+          className="-mx-1 inline-flex min-h-11 shrink-0 items-center px-1 font-display text-wordmark text-cobalt no-underline max-[480px]:w-min max-[480px]:text-[19px]"
         >
           {APP_NAME}
         </Link>

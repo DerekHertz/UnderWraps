@@ -3,7 +3,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { signInRedirectPath } from "@/auth/paths";
-import { APP_NAME } from "@/config/app";
 import { joinFamily } from "@/family/actions";
 import { getJoinDecision } from "@/family/queries";
 import { buttonClasses } from "@/ui/Button";
@@ -11,7 +10,7 @@ import { cx } from "@/ui/cx";
 import { Skeleton } from "@/ui/Skeleton";
 import { WelcomeLayout } from "@/ui/WelcomeLayout";
 
-export const metadata: Metadata = { title: `Join a family · ${APP_NAME}` };
+export const metadata: Metadata = { title: "Join a family" };
 
 /**
  * Invite link landing. A signed-out visitor signs in first and comes back here. A working link

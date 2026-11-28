@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { APP_NAME } from "@/config/app";
 import { getKidListEditor } from "@/items/editor";
 import { memberIdInput } from "@/kids/input";
 import { KIDS_PATH } from "@/kids/paths";
@@ -11,7 +10,7 @@ import { Skeleton } from "@/ui/Skeleton";
 import { MyListEditor } from "../../../my-list/MyListEditor";
 import { SignedInHeader } from "../../../SignedInHeader";
 
-export const metadata: Metadata = { title: `Edit a kid's list · ${APP_NAME}` };
+export const metadata: Metadata = { title: "Edit a kid's list" };
 
 const NAV = [
   { href: "/", label: "Family" },
