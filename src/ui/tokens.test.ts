@@ -19,6 +19,53 @@ function darkToken(name: string): string {
   return dark.includes(`--${name}:`) ? token(name, dark) : token(name);
 }
 
+/**
+ * Each rule in shell.css for text on the cloth header or the night sky (the brand bar, desktop
+ * links, the band's own text), with its effective opacity and the translucent wash it lays behind
+ * the text, if any. A state such as `.desk-nav a:hover` inherits what it doesn't set from its base
+ * rule `.desk-nav a`. Pseudo-elements and the pattern layer draw no text and are left out.
+ */
+function clothTextRules() {
+  const shell = readFileSync(new URL("./shell.css", import.meta.url), "utf8").replace(
+    /\/\*[\s\S]*?\*\//g,
+    "",
+  );
+  const rules = [...shell.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+    selector: selector.trim(),
+    decls: Object.fromEntries(
+      [...body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)].map(([, k, v]) => [k, v.trim()]),
+    ),
+  }));
+  const own = (selector: string, prop: string) =>
+    rules.findLast((r) => r.selector === selector && prop in r.decls)?.decls[prop];
+  const onCloth = rules.filter(
+    (r) =>
+      /^\.(appbar|desk-nav|band|brand)\b/.test(r.selector) &&
+      !r.selector.includes("::") &&
+      !r.selector.includes(".weave") &&
+      ("opacity" in r.decls || "background" in r.decls || "color" in r.decls),
+  );
+  return onCloth.map(({ selector }) => {
+    const base = selector.replace(/(:[\w-]+|\[[^\]]+\])+$/, "");
+    const opacity = Number(own(selector, "opacity") ?? own(base, "opacity") ?? 1);
+    const background = own(selector, "background");
+    const wash = background?.match(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/);
+    return {
+      selector,
+      opacity,
+      wash: wash
+        ? {
+            rgb: `#${wash
+              .slice(1, 4)
+              .map((c) => Number(c).toString(16).padStart(2, "0"))
+              .join("")}`,
+            alpha: Number(wash[4]),
+          }
+        : null,
+    };
+  });
+}
+
 /** Every text-on-background pair the components use, in DESIGN.md's palette. */
 const TEXT_PAIRS: Array<[text: string, background: string, use: string]> = [
   ["ink", "ground", "body and headings on the page"],
@@ -107,6 +154,40 @@ describe("white text on every dye's cloth header", () => {
     expect(contrastRatio("#ffffff", overlay(bg, "#000000", bottom / 100))).toBeGreaterThanOrEqual(
       4.5,
     );
+  });
+
+  // The brand bar and band text sit on the same cloth (and on the night sky). A rule that fades the
+  // text (`opacity`) or lays a translucent wash behind it changes the colours that meet, so each one
+  // in shell.css is checked as composited, over the lightest and the opaque ends of every dye's
+  // header and every stop of the sky, with the tokens of light mode and of dark mode.
+  describe.each([
+    ["light", token],
+    ["dark", darkToken],
+  ] as const)("text in shell.css as composited, %s mode", (_mode, read) => {
+    const grounds = [
+      ...DYE_NAMES.flatMap((dye) => {
+        const bg = read(`color-dye-${dye}`);
+        const fg = read(`color-dye-${dye}-tint`);
+        const { top, mid, bottom } = headerWash(dye);
+        return [
+          [`${dye} middle`, overlay(bg, fg, mid / 100)],
+          [`${dye} top`, overlay(bg, "#000000", top / 100)],
+          [`${dye} bottom`, overlay(bg, "#000000", bottom / 100)],
+        ];
+      }),
+      ...["night", "sky-top", "sky-mid", "sky-low"].map((sky) => [sky, read(`color-${sky}`)]),
+    ];
+    it.each(clothTextRules())("$selector (opacity $opacity, wash $wash)", (rule) => {
+      const ratios = Object.fromEntries(
+        grounds.map(([name, ground]) => {
+          const under = rule.wash ? overlay(rule.wash.rgb, ground, rule.wash.alpha) : ground;
+          const text = overlay(read("color-white"), under, rule.opacity);
+          return [name, Math.round(contrastRatio(text, under) * 1000) / 1000];
+        }),
+      );
+      const below = Object.fromEntries(Object.entries(ratios).filter(([, r]) => r < 4.5));
+      expect(below, `${rule.selector} under 4.5:1`).toEqual({});
+    });
   });
 
   it("keeps DESIGN.md's 80% middle wherever that already clears 4.5:1", () => {

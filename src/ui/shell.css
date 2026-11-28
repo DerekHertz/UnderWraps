@@ -48,21 +48,24 @@
   font-size: 15px;
   font-weight: 500;
   text-decoration: none;
-  opacity: 0.86;
+  text-underline-offset: 7px;
 }
+/*
+ * Link text stays opaque white and nothing light goes behind it: on the lightest dyes (kaki,
+ * karashi, fuji) white only just clears 4.5:1, so a faded link or a white wash would drop under it.
+ * The current link is marked by weight and an underline instead (tokens.test.ts checks this file).
+ */
 .desk-nav a:hover {
-  opacity: 1;
+  text-decoration: underline 1px;
 }
 .desk-nav a[aria-current] {
-  background: rgb(255 255 255 / 0.16);
-  font-weight: 600;
-  opacity: 1;
+  font-weight: 700;
+  text-decoration: underline 2px;
 }
 .appbar .days {
   margin-left: auto;
   font-size: var(--text-caption);
   font-weight: 500;
-  opacity: 0.92;
   white-space: nowrap;
 }
 .me {
@@ -184,7 +187,6 @@ body:has(.tabs) {
   margin-top: 9px;
   font-size: 15.5px;
   font-weight: 500;
-  opacity: 0.95;
 }
 .band-row {
   display: flex;
