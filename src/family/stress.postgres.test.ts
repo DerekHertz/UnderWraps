@@ -326,21 +326,25 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
   it("never errors, and leaves every invariant intact", async () => {
     const familyId = await seedFamily();
     const tally: Tally = { counts: {}, errors: [] };
-    const until = Date.now() + PHASE_MS;
-    await Promise.all(Array.from({ length: WORKERS }, () => worker(familyId, until, tally)));
+    const cascading = () =>
+      pool.query<{ bought: number; open: number; contributors: number; drafts: number }>(
+        `select (select count(*)::int from claims where family_id = $1 and bought_at is not null) bought,
+                (select count(*)::int from claims where family_id = $1 and chip_in_open) open,
+                (select count(*)::int from claim_contributors where family_id = $1) contributors,
+                (select count(*)::int from wish_drafts where family_id = $1) drafts`,
+        [familyId],
+      );
+    let groups = await cascading();
+    // Under a loaded full suite one window can end without contributors or drafts: run up to three
+    // more, so the assertions below are about phase 2's cascades, not the machine's speed.
+    let windows = 0;
+    while (windows++ < 4) {
+      const until = Date.now() + PHASE_MS;
+      await Promise.all(Array.from({ length: WORKERS }, () => worker(familyId, until, tally)));
+      groups = await cascading();
+      if (groups.rows[0].contributors > 0 && groups.rows[0].drafts > 0) break;
+    }
     const busy = await snapshot(familyId);
-    const groups = await pool.query<{
-      bought: number;
-      open: number;
-      contributors: number;
-      drafts: number;
-    }>(
-      `select (select count(*)::int from claims where family_id = $1 and bought_at is not null) bought,
-              (select count(*)::int from claims where family_id = $1 and chip_in_open) open,
-              (select count(*)::int from claim_contributors where family_id = $1) contributors,
-              (select count(*)::int from wish_drafts where family_id = $1) drafts`,
-      [familyId],
-    );
     expect(tally.errors).toEqual([]);
     // Phase 2's departures must cascade through group gifts, so there have to be some.
     expect(groups.rows[0].contributors).toBeGreaterThan(0);
@@ -393,7 +397,7 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
     ]);
 
     console.log(
-      `stress: phase 1 ${PHASE_MS} ms, ${WORKERS} workers, family at the end of it: ` +
+      `stress: phase 1 ${windows} x ${PHASE_MS} ms, ${WORKERS} workers, family at the end of it: ` +
         `${busy.adults.length} adults, ${busy.kids.length} kids, ${busy.wishes.length} wishes, ` +
         `gifts ${JSON.stringify(groups.rows[0])}; ` +
         `operations: ${JSON.stringify(tally.counts)}`,

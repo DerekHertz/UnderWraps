@@ -574,7 +574,10 @@ describe("drafts and the list", () => {
   });
 
   it("the import counter goes with its user", async () => {
-    const { who } = await founder("Ann");
+    // Ben, not the family's creator: deleting the creator's user is refused until creatorship
+    // moves (families_creator_fk, #50).
+    const { token } = await founder("Ann");
+    const who = await joiner("Ben", token);
     await importLinks({ text: NOISE });
     const counter = () =>
       db.select().from(linkImportCounters).where(eq(linkImportCounters.userId, who.userId));
