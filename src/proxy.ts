@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isPublicPath, SESSION_COOKIES, signInRedirectPath } from "@/auth/paths";
 import { MY_LIST_IMPORT_PATH } from "@/drafts/paths";
-import { kidImportPage } from "@/drafts/queries";
+import { kidListPage } from "@/items/editor";
 import { MY_LIST_PATH } from "@/lists/paths";
 import { memberPage } from "@/lists/queries";
 
 const MEMBER_PAGE = /^\/members\/([^/]+)$/;
-const KID_IMPORT_PAGE = /^\/members\/([^/]+)\/import$/;
+/** A kid's editor and import screen: for the adult who manages the kid (kidListPage). */
+const KID_PAGE = /^\/members\/([^/]+)\/(edit|import)$/;
 
 /** No route answers here, so a rewrite to it renders the app's not-found page with a 404. */
 const NOT_FOUND_PATH = "/_not-found";
@@ -24,8 +25,9 @@ export async function proxy(request: NextRequest) {
   }
   const member = MEMBER_PAGE.exec(pathname);
   if (member) return memberPageResponse(request, member[1]);
-  const kidImport = KID_IMPORT_PAGE.exec(pathname);
-  if (kidImport) return kidImportPageResponse(request, kidImport[1]);
+  const kid = KID_PAGE.exec(pathname);
+  if (kid)
+    return kidPageResponse(request, kid[1], kid[2] === "edit" ? MY_LIST_PATH : MY_LIST_IMPORT_PATH);
   return NextResponse.next();
 }
 
@@ -49,18 +51,21 @@ async function memberPageResponse(request: NextRequest, rawMemberId: string) {
   }
 }
 
-/** The same for a kid's import screen (#59): a stale bookmark is a real 404 (kidImportPage). */
-async function kidImportPageResponse(request: NextRequest, rawMemberId: string) {
+/**
+ * The same for a kid's editor and import screen (#56, #59): a stale bookmark, after the kid is
+ * removed or you no longer manage them, is a real 404 (kidListPage). Your own id goes to `ownPath`.
+ */
+async function kidPageResponse(request: NextRequest, rawMemberId: string, ownPath: string) {
   const { pathname, search } = request.nextUrl;
-  const page = await kidImportPage(rawMemberId);
+  const page = await kidListPage(rawMemberId);
   switch (page.to) {
     case "sign-in":
       return NextResponse.redirect(new URL(signInRedirectPath(pathname, search), request.url));
     case "own":
-      return NextResponse.redirect(new URL(MY_LIST_IMPORT_PATH, request.url));
+      return NextResponse.redirect(new URL(ownPath, request.url));
     case "not-found":
       return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url));
-    case "import":
+    case "kid":
       return NextResponse.next();
   }
 }

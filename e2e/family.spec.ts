@@ -83,7 +83,9 @@ test("user A creates family, copies invite; user B opens link, joins, and both s
   await shoot(page, testInfo, "create-family");
   await page.getByLabel("Family name").fill("Whitfield");
   await page.getByRole("button", { name: "Create family" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "The Whitfield family" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+  ).toBeVisible();
   await expect(members(page)).toHaveText([/Ann Whitfield/]);
 
   // A: copy the invite link from family settings.
@@ -106,7 +108,9 @@ test("user A creates family, copies invite; user B opens link, joins, and both s
   await shoot(ben, testInfo, "join");
   await ben.getByRole("button", { name: "Join the family" }).click();
   await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
-  await expect(ben.getByRole("heading", { level: 1, name: "The Whitfield family" })).toBeVisible();
+  await expect(
+    ben.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+  ).toBeVisible();
   // Your own card comes first (#8).
   await expect(members(ben)).toHaveText([/Ben Okafor/, /Ann Whitfield/]);
 

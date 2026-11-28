@@ -47,7 +47,7 @@ async function InviteSettings() {
     <Card className="grid gap-4 p-[18px] laptop:p-6">
       <div>
         <h2 className="font-display text-section">Invite link</h2>
-        <p className="mt-1 text-ink-2">
+        <p className="mt-1 wrap-anywhere text-ink-2">
           Anyone with this link can join the {family.name} family. Share it in the family chat.
         </p>
       </div>

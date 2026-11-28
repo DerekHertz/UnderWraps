@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { leaveFamilyAction, type LeaveState } from "@/family/actions";
 import type { MemberId } from "@/db/ids";
@@ -33,9 +34,16 @@ export function LeaveFamily({
 }) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  // Set once you've left: the page under the sheet still shows the family, so closing goes home.
+  const left = useRef(false);
+  const router = useRouter();
   const titleId = useId();
 
   function close() {
+    if (left.current) {
+      router.push("/");
+      return;
+    }
     setOpen(false);
     requestAnimationFrame(() => opener.current?.focus());
   }
@@ -67,6 +75,7 @@ export function LeaveFamily({
           preview={preview}
           titleId={titleId}
           onCancel={close}
+          onLeft={() => (left.current = true)}
         />
       </Sheet>
     </section>
@@ -80,19 +89,45 @@ function LeaveSheet({
   preview,
   titleId,
   onCancel,
+  onLeft,
 }: {
   family: FamilySummary;
   memberId: MemberId;
   preview: Preview;
   titleId: string;
   onCancel: () => void;
+  onLeft: () => void;
 }) {
   const [state, action] = useActionState(leaveFamilyAction, IDLE);
+  const kept = state.status === "left_family_kept";
+  useEffect(() => {
+    if (kept) onLeft();
+  }, [kept, onLeft]);
   // The page's preview, until the server answers with what it found under its locks. "retry"
   // re-rendered the page, so by then the preview is fresh again.
   const fromPreview = state.status === "idle" || state.status === "retry";
   const blockedBy = state.status === "blocked" ? state.kids : fromPreview ? preview.blockedBy : [];
   const lastAdult = state.status === "confirm" || (fromPreview && preview.lastAdult);
+
+  if (kept) {
+    // You asked to delete the family, but someone joined first: you left, and it's still theirs.
+    return (
+      <div className="grid gap-4 px-6 pt-6 pb-7">
+        <h2 id={titleId} className={TITLE}>
+          You left the {family.name} family
+        </h2>
+        <p role="status" className="text-ink-2">
+          Someone joined while you were deciding, so the family wasn&apos;t deleted. It&apos;s still
+          there for them.
+        </p>
+        <div className="flex justify-end">
+          <Link href="/" className={buttonClasses("primary")} data-autofocus>
+            Done
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (blockedBy.length > 0) {
     return (

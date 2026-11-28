@@ -162,6 +162,40 @@ test("the last adult deletes the family only after typing its name", async ({
   await cleo.context().close();
 });
 
+test("the last adult's delete keeps the family when someone joined meanwhile, and says so", async ({
+  browser,
+}, testInfo) => {
+  test.slow();
+  const cleo = await person(browser, testInfo, "Cleo");
+  const link = await createFamily(cleo, "Park");
+
+  // Cleo opens the sheet while she's the last adult...
+  const sheet = await openLeaveSheet(cleo);
+  await expect(sheet.getByRole("heading", { name: "Delete the Park family?" })).toBeVisible();
+  // ...Dev joins before she confirms...
+  const dev = await person(browser, testInfo, "Dev");
+  await join(dev, link, "Park");
+  // ...so her confirmed delete is a plain leave, and the sheet says the family is still there.
+  await sheet.getByLabel("Type Park to confirm").fill("Park");
+  await sheet.getByRole("button", { name: "Leave and delete family" }).click();
+  await expect(sheet.getByRole("heading", { name: "You left the Park family" })).toBeVisible();
+  await expect(sheet.getByRole("status")).toHaveText(
+    "Someone joined while you were deciding, so the family wasn't deleted. It's still there for them.",
+  );
+  await shoot(cleo, testInfo, "leave-family-kept");
+  await sheet.getByRole("link", { name: "Done" }).click();
+  await expect(cleo).toHaveURL(`${TEST_AUTH_URL}/`);
+  await expect(cleo.getByRole("heading", { level: 1, name: "Start your family" })).toBeVisible();
+
+  await dev.reload();
+  await expect(
+    dev.getByRole("heading", { level: 1, name: "The Park family", exact: true }),
+  ).toBeVisible();
+  await expect(members(dev)).toHaveText([/Dev/]);
+  await cleo.context().close();
+  await dev.context().close();
+});
+
 test("the creator removes a member from their page; others don't see Remove", async ({
   browser,
 }, testInfo) => {

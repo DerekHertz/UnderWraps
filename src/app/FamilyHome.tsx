@@ -24,7 +24,8 @@ export async function FamilyHome({ familyId }: { familyId: FamilyId }) {
   return (
     <main className="mx-auto grid w-full max-w-[1240px] content-start gap-8 px-4 pt-4 pb-16 laptop:grid-cols-[minmax(0,1fr)_340px] laptop:gap-x-14 laptop:px-12 laptop:pt-8 laptop:pb-24">
       <section className="grid gap-2 laptop:col-span-2">
-        <h1>The {family.name} family</h1>
+        {/* A family name can be one long word: break it anywhere rather than run off a phone. */}
+        <h1 className="wrap-anywhere">The {family.name} family</h1>
         <p className="text-lead text-ink-2">{lede}</p>
         {/* The phone header has no room for a sixth item (#52), so the shopping list lives here,
             where everyone lands, and on the account page. */}
@@ -60,7 +61,7 @@ export async function FamilyHome({ familyId }: { familyId: FamilyId }) {
       <section className="grid content-start gap-3 self-start rounded-lg bg-cobalt-pale p-[18px]">
         <div>
           <h2 className="font-display text-section">Someone missing?</h2>
-          <p className="mt-0.5 text-label text-ink-2">
+          <p className="mt-0.5 text-label wrap-anywhere text-ink-2">
             Drop the invite link in the family chat. It only works for the {family.name} family.
           </p>
         </div>

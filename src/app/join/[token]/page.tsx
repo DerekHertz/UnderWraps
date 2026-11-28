@@ -48,14 +48,16 @@ async function JoinForRequest({ params }: Pick<PageProps<"/join/[token]">, "para
   }
 
   const heading = (
-    <h1 className="text-cobalt">You&apos;re invited to the {decision.family.name} family</h1>
+    <h1 className="wrap-anywhere text-cobalt">
+      You&apos;re invited to the {decision.family.name} family
+    </h1>
   );
 
   if (decision.status === "in-other-family") {
     return (
       <>
         {heading}
-        <p className="text-lead text-ink-2">
+        <p className="text-lead wrap-anywhere text-ink-2">
           You&apos;re already in the {decision.ownFamily.name} family, and for now an account can be
           in one family.
         </p>
