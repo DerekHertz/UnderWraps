@@ -251,9 +251,9 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     expect(order).toEqual(["seed", "ruth"]);
   });
 
-  it("refuses, without deadlocking, when a non-seed kid is added to the demo family during a rerun", async () => {
-    // Adding a kid inserts into members, then checks the family row (a foreign key). The rerun is
-    // held at its lock on families when the kid insert starts.
+  it("doesn't deadlock when a kid is added to the demo family during a rerun", async () => {
+    // Adding a kid locks the family row (src/family/lock.ts), then inserts into members. The rerun
+    // is held at its lock on families when the kid's add starts.
     await seedDemoFamily(db);
     const [manager] = await db
       .select({ id: members.id })
@@ -269,11 +269,11 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
     await waitFor(() => waitsOnLock(kidSession.pid));
     await release();
 
-    // Moss's insert holds a write lock on members, so the seed waits for it to commit. Kids have
-    // no user row, so only the member rows show the rerun a kid the seed doesn't define.
+    // The rerun's table locks come first, so Moss's insert waits for it: the rerun sees the demo as
+    // it was and writes nothing, then Moss is added. (A rerun that does see a kid it doesn't define
+    // refuses: ./seed.test.ts.)
+    expect(await seeding).toBe("seeded");
     expect(await adding).toMatchObject({ displayName: "Moss" });
-    expect(await seeding).toBeInstanceOf(SeedConflictError);
-    // The rerun refused and wrote nothing: the demo plus Moss.
     expect(await memberNames()).toEqual({
       adults: DEMO_ADULTS.map((a) => a.email).sort(),
       kids: [...DEMO_KIDS.map((k) => k.name), "Moss"].sort(),

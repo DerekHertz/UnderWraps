@@ -17,3 +17,6 @@ export const inviteTokenInput = z
   .transform((token) => token as InviteToken);
 
 export const familyIdInput = z.uuid().transform((id) => id as FamilyId);
+
+/** What someone typed to confirm deleting the family. Anything longer than a name names nothing. */
+export const confirmNameInput = z.string().max(200).nullable().catch(null);

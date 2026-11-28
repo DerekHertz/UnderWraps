@@ -33,6 +33,7 @@ export async function getInviteSettings(
     familyById(db, familyId),
     activeInviteToken(db, familyId),
   ]);
+  if (!family) notFound();
   return { family, token };
 }
 

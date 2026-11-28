@@ -50,6 +50,13 @@
       "when": 1795812961172,
       "tag": "0006_claim_contributors",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795821952505,
+      "tag": "0007_families_created_by",
+      "breakpoints": true
     }
   ]
 }

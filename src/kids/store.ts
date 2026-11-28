@@ -3,6 +3,7 @@ import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { MemberId } from "@/db/ids";
 import { items, kidManagers, lists, members } from "@/db/schema";
+import { asFamilyAdult } from "@/family/lock";
 
 // Kid profiles on any database handle (the app's, or a test's). A kid is a `members` row of kind
 // "kid" (never a userId: kids don't sign in), one `kid_managers` link to the adult who manages
@@ -57,10 +58,11 @@ export async function managesKid(db: Db, manager: KidManager, kidId: MemberId): 
 
 /**
  * Adds a kid to the manager's family with the manager as their manager and an empty list, all or
- * nothing (the kid_has_manager trigger checks the link at commit).
+ * nothing (the kid_has_manager trigger checks the link at commit). A membership change
+ * (src/family/lock.ts). Null, with nothing added, once the manager is no longer in the family.
  */
-export function addKid(db: Db, manager: KidManager, displayName: string): Promise<Kid> {
-  return db.transaction(async (tx) => {
+export function addKid(db: Db, manager: KidManager, displayName: string): Promise<Kid | null> {
+  return asFamilyAdult(db, manager, "membership", async (tx) => {
     const [kid] = await tx
       .insert(members)
       .values({ familyId: manager.familyId, kind: "kid", displayName })
@@ -112,24 +114,28 @@ export async function renameKid(
   kidId: MemberId,
   displayName: string,
 ): Promise<boolean> {
-  const renamed = await db
-    .update(members)
-    .set({ displayName })
-    .where(managedKid(db, manager, kidId))
-    .returning({ id: members.id });
-  return renamed.length === 1;
+  const renamed = await asFamilyAdult(db, manager, "write", (tx) =>
+    tx
+      .update(members)
+      .set({ displayName })
+      .where(managedKid(tx, manager, kidId))
+      .returning({ id: members.id }),
+  );
+  return renamed?.length === 1;
 }
 
 /**
  * Removes a kid `manager` manages, with their list, its items (and any claims on them) and their
- * manager link. It is one DELETE: the foreign-key cascades run inside that statement, so it all
- * goes or none of it does. False, with nothing deleted, when `kidId` is not a kid this adult
- * manages (an adult's id included).
+ * manager links. It is one DELETE: the foreign-key cascades run inside that statement, so it all
+ * goes or none of it does. A membership change (src/family/lock.ts). False, with nothing deleted,
+ * when `kidId` is not a kid this adult manages (an adult's id included).
  */
 export async function removeKid(db: Db, manager: KidManager, kidId: MemberId): Promise<boolean> {
-  const removed = await db
-    .delete(members)
-    .where(managedKid(db, manager, kidId))
-    .returning({ id: members.id });
-  return removed.length === 1;
+  const removed = await asFamilyAdult(db, manager, "membership", (tx) =>
+    tx
+      .delete(members)
+      .where(managedKid(tx, manager, kidId))
+      .returning({ id: members.id }),
+  );
+  return removed?.length === 1;
 }

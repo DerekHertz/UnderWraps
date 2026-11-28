@@ -112,8 +112,11 @@ function wishesOf(db: Db, familyId: FamilyId, ownerId: MemberId): Promise<ListIt
     .orderBy(...LIST_ORDER);
 }
 
-/** Everyone in the viewer's family with their item counts, the viewer's own card first. */
-export async function getFamilyHomeView(db: Db, viewer: Viewer): Promise<FamilyHomeView> {
+/**
+ * Everyone in the viewer's family with their item counts, the viewer's own card first. Null when
+ * the viewer is no longer among them: they left or were removed after the session resolved them.
+ */
+export async function getFamilyHomeView(db: Db, viewer: Viewer): Promise<FamilyHomeView | null> {
   const [everyone, counts] = await Promise.all([
     membersIn(db, viewer.familyId),
     db
@@ -125,8 +128,7 @@ export async function getFamilyHomeView(db: Db, viewer: Viewer): Promise<FamilyH
   const countOf = new Map(counts.map((c) => [c.memberId, c.n]));
   const cards = everyone.map((m) => ({ ...m, itemCount: countOf.get(m.id) ?? 0 }));
   const me = cards.find((c) => c.id === viewer.id);
-  // The viewer came from getCurrentMember(familyId), so they are in this family.
-  if (!me) throw new Error("Viewer is not a member of their own family");
+  if (!me) return null;
   return { me, others: cards.filter((c) => c.id !== viewer.id) };
 }
 

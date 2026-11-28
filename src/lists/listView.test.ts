@@ -214,8 +214,8 @@ describe("getFamilyHomeView", () => {
 
     const home = await getFamilyHomeView(db, ben);
 
-    expect(home.me).toMatchObject({ id: ben.id, displayName: "Ben", itemCount: 0 });
-    expect(home.others).toEqual([
+    expect(home?.me).toMatchObject({ id: ben.id, displayName: "Ben", itemCount: 0 });
+    expect(home?.others).toEqual([
       expect.objectContaining({ id: ann.id, displayName: "Ann", kind: "adult", itemCount: 1 }),
       expect.objectContaining({
         id: maya.id,
@@ -239,6 +239,9 @@ describe("list pages for the signed-in member", () => {
         list: expect.objectContaining({
           items: [expect.objectContaining({ title: "Merino socks" })],
         }),
+        // These fixtures record no creator, like a family made by pre-#50 code, so Ann, the
+        // longest-standing adult, counts as it and may remove Ben (see leave.test.ts).
+        removal: { blockedBy: [] },
       },
     });
   });
@@ -267,6 +270,7 @@ describe("list pages for the signed-in member", () => {
       value: {
         viewerId: ann.id,
         list: expect.objectContaining({ owner: expect.objectContaining({ id: ben.id }) }),
+        removal: { blockedBy: [] },
       },
     });
   });
@@ -280,5 +284,26 @@ describe("list pages for the signed-in member", () => {
     const { familyId } = await whitfields();
     await signInAs(await addAdult(db, await createFamily(db, "Castillo"), "Cal"));
     expect(await outcome(getHome(familyId))).toEqual({ status: 404 });
+  });
+  it("404s the family home when the viewer is removed mid-request", async () => {
+    const { familyId, ben } = await whitfields();
+    await signInAs(ben);
+    // Ben is removed after the session resolved his membership, before the roster is read.
+    const client = db.$client;
+    const query = client.query.bind(client);
+    let armed = true;
+    client.query = (async (text: string, ...rest: unknown[]) => {
+      if (armed && /^select "id", "display_name", "kind" from "members"/.test(text)) {
+        armed = false;
+        await query("delete from members where id = $1", [ben.id]);
+      }
+      return (query as (...args: unknown[]) => Promise<unknown>)(text, ...rest);
+    }) as typeof client.query;
+    try {
+      expect(await outcome(getHome(familyId))).toEqual({ status: 404 });
+    } finally {
+      client.query = query;
+    }
+    expect(armed).toBe(false);
   });
 });

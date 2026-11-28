@@ -3,6 +3,7 @@ import type { AdultMember } from "@/auth/current";
 import type { Db } from "@/db";
 import type { MemberId } from "@/db/ids";
 import { members } from "@/db/schema";
+import { asFamilyAdult } from "@/family/lock";
 
 /**
  * Renames `me`, the signed-in adult, in their family. `memberId` is the row the form was shown
@@ -16,10 +17,14 @@ export async function renameSelf(
   displayName: string,
 ): Promise<boolean> {
   if (memberId !== me.id) return false;
-  const renamed = await db
-    .update(members)
-    .set({ displayName })
-    .where(and(eq(members.id, me.id), eq(members.familyId, me.familyId), eq(members.kind, "adult")))
-    .returning({ id: members.id });
-  return renamed.length === 1;
+  const renamed = await asFamilyAdult(db, me, "write", (tx) =>
+    tx
+      .update(members)
+      .set({ displayName })
+      .where(
+        and(eq(members.id, me.id), eq(members.familyId, me.familyId), eq(members.kind, "adult")),
+      )
+      .returning({ id: members.id }),
+  );
+  return renamed?.length === 1;
 }

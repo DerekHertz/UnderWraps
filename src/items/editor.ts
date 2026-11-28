@@ -34,7 +34,7 @@ export async function requireListOfMember(
   memberId: MemberId,
 ): Promise<EditableList> {
   const list = await listOfMember(await getDb(), memberId);
-  if (!list || !(await canEditList(editor, list))) notFound();
+  if (!list || !(await canEditList(await getDb(), editor, list))) notFound();
   return list;
 }
 
@@ -44,7 +44,7 @@ export async function requireListOfItem(
   itemId: ItemId,
 ): Promise<EditableList> {
   const list = await listOfItem(await getDb(), itemId);
-  if (!list || !(await canEditList(editor, list))) notFound();
+  if (!list || !(await canEditList(await getDb(), editor, list))) notFound();
   return list;
 }
 

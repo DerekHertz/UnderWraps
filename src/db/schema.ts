@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -8,6 +9,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  type PgTableExtraConfigValue,
   primaryKey,
   text,
   timestamp,
@@ -76,16 +78,6 @@ export const sessions = pgTable("sessions", {
 // Domain
 // ---------------------------------------------------------------------------
 
-export const families = pgTable(
-  "families",
-  {
-    id: uuid("id").$type<FamilyId>().primaryKey().defaultRandom(),
-    name: text("name").notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [check("families_name_length", sql`char_length(btrim(${t.name})) between 1 and 80`)],
-);
-
 /**
  * adult: signs in with Google (has a userId). kid: no login, managed by one
  * or more adults through `kidManagers`. The kind decides which columns and
@@ -94,6 +86,35 @@ export const families = pgTable(
 export const memberKind = pgEnum("member_kind", ["adult", "kid"]);
 export type MemberKind = (typeof memberKind.enumValues)[number];
 
+/**
+ * `createdByMemberId` is the family's creator (#50), the one adult who may remove members. It is a
+ * member, not a user: the composite FK makes it an adult in this very family, and, with no
+ * ON DELETE action, deleting that member's row fails unless creatorship moved first, so a leave
+ * can't forget the handoff. It is null only between the family's insert and its first member's
+ * (createFamilyWithOwner fills it in the same transaction) or for a family with no adult left.
+ */
+export const families = pgTable(
+  "families",
+  {
+    id: uuid("id").$type<FamilyId>().primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+    createdByMemberId: uuid("created_by_member_id").$type<MemberId>(),
+    creatorKind: memberKind("creator_kind")
+      .$type<"adult">()
+      .notNull()
+      .generatedAlwaysAs(sql`'adult'::member_kind`),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    check("families_name_length", sql`char_length(btrim(${t.name})) between 1 and 80`),
+    foreignKey({
+      name: "families_creator_fk",
+      columns: [t.createdByMemberId, t.id, t.creatorKind],
+      foreignColumns: [members.id, members.familyId, members.kind],
+    }),
+  ],
+);
+
 export const members = pgTable(
   "members",
   {
@@ -101,7 +122,7 @@ export const members = pgTable(
     familyId: uuid("family_id")
       .$type<FamilyId>()
       .notNull()
-      .references(() => families.id, { onDelete: "cascade" }),
+      .references((): AnyPgColumn => families.id, { onDelete: "cascade" }),
     kind: memberKind("kind").notNull(),
     userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
     displayName: text("display_name").notNull(),

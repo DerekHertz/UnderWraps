@@ -41,7 +41,8 @@ export async function addKidAction(
   const manager = await requireEditor(KIDS_PATH);
   const parsed = nameFrom(formData);
   if (!parsed.ok) return parsed.state;
-  await addKid(await getDb(), manager, parsed.name);
+  // Null when the manager left or was removed (#50) after requireEditor found them.
+  if (!(await addKid(await getDb(), manager, parsed.name))) notFound();
   refresh();
   return { status: "saved" };
 }
