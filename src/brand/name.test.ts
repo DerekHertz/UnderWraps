@@ -25,9 +25,11 @@ function files(dir: string): string[] {
   });
 }
 
-const TEXT = /\.(tsx?|css|md|svg|json|webmanifest|txt|html)$/;
+// Every extension Next's file conventions accept for code and metadata (pages, routes, manifest,
+// robots, sitemap, icon and Open Graph generators), plus styles, docs and static text.
+const TEXT = /\.([mc]?[jt]sx?|css|md|svg|json|webmanifest|txt|html|xml)$/;
 const scanned = [
-  ...files(join(root, "src")).filter((f) => TEXT.test(f) && !/\.test\.tsx?$/.test(f)),
+  ...files(join(root, "src")).filter((f) => TEXT.test(f) && !/\.test\.[mc]?[jt]sx?$/.test(f)),
   ...files(join(root, "public")).filter((f) => TEXT.test(f)),
   join(root, "README.md"),
   ...files(join(root, "docs")).filter((f) => f.endsWith(".md")),

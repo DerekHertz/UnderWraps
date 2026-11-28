@@ -33,7 +33,7 @@ test("an unknown address is a 404 with the app's not-found page and a link home"
   const response = await page.goto("/no-such-page");
   expect(response!.status()).toBe(404);
   await expectNotFoundPage(page);
-  await expect(page).toHaveTitle(/Page not found/);
+  await expect(page).toHaveTitle("Page not found · Under Wraps");
   await shoot(page, testInfo, "not-found");
 });
 

@@ -35,7 +35,7 @@ export function AppHeader({
         {/* min-h-11 and the padding make a 44px touch target without moving the lettering. */}
         <Link
           href={homeHref}
-          className="-mx-1 inline-flex min-h-11 shrink-0 items-center px-1 font-display text-wordmark text-cobalt no-underline max-[479px]:w-min max-[479px]:text-[19px]"
+          className="-mx-1 inline-flex min-h-11 shrink-0 items-center px-1 font-display text-wordmark text-cobalt no-underline max-[480px]:w-min max-[480px]:text-[19px]"
         >
           {APP_NAME}
         </Link>
