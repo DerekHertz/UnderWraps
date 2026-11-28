@@ -39,7 +39,7 @@ The secret list. Claims, bought state, chip-in groups and contributor names are 
 
 - Name: **Under Wraps**, chosen Nov 27, 2026. It covers both halves of the product: wrapping gifts and keeping secrets. The name lives in `APP_NAME` (`src/config/app.ts`); the repo, package and Vercel project keep `gift-app`.
 - Voice: festive. It celebrates and has fun with the secret-keeping, but stays plain enough for a grandparent to finish any task without reading twice.
-- Visual direction: being redesigned (Nov 27, 2026). The furoshiki world (#1) is retired as the target; new mockups pending Derek's pick.
+- Visual direction: "Their Cloth", approved by Derek on Nov 28, 2026. The furoshiki is the brand idea: each person has one cloth, wishes are bundles, and they untie when opened. See `DESIGN.md` and `mockups/under-wraps-r2/`.
 
 ## Evidence on Hand
 
