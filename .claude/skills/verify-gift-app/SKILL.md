@@ -62,10 +62,13 @@ The journey is `verify/journey.spec.ts`: one test per viewport project (`phone` 
 | 21  | `leave-blocked`             | Ann, Maya's only manager, opens Leave family; the sheet names Maya (#50)    |
 | 22  | `leave-family`              | Cleo joins, leaves from Account, lands on "Start your family"               |
 | 23  | `remove-member`             | Cleo rejoins; Ben sees no Remove; Ann (creator) removes Cleo from her page  |
-| 24  | `account`                   | Ben opens Account from the header, renames himself; both homes show it      |
-| 25  | `sign-out`                  | Ben signs out from Account; `/` sends him back to sign-in                   |
+| 24  | `import-links`              | Ben pastes a note with 3 shop links + noise; 3 drafts fill in (#59)         |
+| 25  | `import-review`             | Ben adds one (note, top wish), discards one, adds the rest with "Add all"   |
+| 26  | `share-add`                 | Ben opens `/add?text=...<link>`; the new-wish sheet fills in; he adds it    |
+| 27  | `account`                   | Ben opens Account from the header, renames himself; both homes show it      |
+| 28  | `sign-out`                  | Ben signs out from Account; `/` sends him back to sign-in                   |
 
-A failing step blocks the rest (they print `SKIP`, blocked by the first failure), except steps 15, 16, 18, 19, 20, 22 and 23, which never block: an owner-view, unclaim, chip-in, shopping-list, leave or remove failure is reported alongside everything after it, so the later steps still run (17 claims a different wish on a different list; 24 and 25 don't involve Cleo).
+A failing step blocks the rest (they print `SKIP`, blocked by the first failure), except steps 15, 16, 18, 19, 20, 22 and 23, which never block: an owner-view, unclaim, chip-in, shopping-list, leave or remove failure is reported alongside everything after it, so the later steps still run (17 claims a different wish on a different list; 24 to 28 don't involve Cleo).
 
 Owner view (step 15) reuses the approach of `e2e/claim-redaction.spec.ts`: `e2e/responses.ts` `recordResponses()` records every HTML, RSC and server-action response Ann's browser receives while she does a full load, a client navigation and a server action (editing a price). It asserts the claimed wish was rendered in Ann's own `/my-list` responses of all three channels (`GET html`, `GET rsc`, `POST rsc`; the family home doesn't count), no response contains the claim id (read from the test-only `/test/my-claims` page on Ben's side: evidence, not a driving shortcut), none matches `/claim/i` or mentions bought or a group gift (`bought`, `chip in`, `group gift`, `contribut`, `organiz`), and her own `/my-list` responses never name Ben. The family home legitimately names Ben as a member, so the name check is limited to the list.
 
@@ -86,7 +89,7 @@ After you touch redaction, break it on purpose once and confirm `pnpm verify` ex
 
 1. Copy `src/db/claims.ts` and `src/claims/redaction.ts` to a temp folder outside the repo (`cp` or `Copy-Item`). Do not edit either file again until step 4.
 2. In `src/db/claims.ts` drop `, ne(claims.ownerMemberId, viewer)` from the `where` of `claimsVisibleTo`. In `src/claims/redaction.ts` change the call to `if (list.owner.id === viewer.id) return ownerView(list, viewer);` and the function to `function ownerView(list: UnredactedList, viewer: Viewer): OwnerListView { return { viewerIs: "owner", owner: list.owner, items: viewerView(list, viewer).items }; }`.
-3. `pnpm verify` must exit non-zero with only `FAIL 15 owner-view-no-claims` (`GET html .../my-list names the claimer`, `42/44`).
+3. `pnpm verify` must exit non-zero with only `FAIL 15 owner-view-no-claims` (`GET html .../my-list names the claimer`, `48/50`).
 4. Copy the two saved files back over the originals. That reverses exactly your two temporary edits and keeps every other change in the tree, including any unfinished redaction work in those same files; `git checkout` or `git restore` on `src` would throw it away.
 
 ## Cleanup

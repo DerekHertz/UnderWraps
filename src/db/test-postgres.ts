@@ -78,23 +78,8 @@ export async function createTestDatabase(
 
   async function paused(pattern: RegExp) {
     const client = await connect();
-    let reached!: () => void;
-    let release!: () => void;
-    const reachedP = new Promise<void>((resolve) => (reached = resolve));
-    const released = new Promise<void>((resolve) => (release = resolve));
-    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
-    let armed = true;
-    (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
-      const result = await query(...args);
-      const text = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string }).text;
-      if (armed && text && pattern.test(text)) {
-        armed = false;
-        reached();
-        await released;
-      }
-      return result;
-    };
-    return { db: drizzle({ client }) as unknown as Db, reached: reachedP, release };
+    const { reached, release } = pauseAfter(client, pattern);
+    return { db: drizzle({ client }) as unknown as Db, reached, release };
   }
 
   return { db, pool, connect, paused, drop };

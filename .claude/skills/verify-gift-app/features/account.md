@@ -21,7 +21,7 @@ Preconditions:
 - **Open it.** `ben.goto("/")`, then the `Account` link inside the `banner`. Level-1 heading `Your account`; `main` contains `Signed in as ben-<run>@example.test` and `You're in the Whitfield family.`; `Your name in the family` has the value `Ben Okafor`.
 - **Rename.** Fill `Your name in the family` with `Benjamin Okafor`, choose `Save name`; the `status` reads `Saved.`. On both Ben's and Ann's family home exactly one `Family members` row contains `Benjamin Okafor`. Back on Account the field holds the new name.
 - **Sign out.** Choose `Sign out` inside `main` (the header has its own); the URL ends `/sign-in`, and `ben.goto("/")` lands there again with the `Test sign-in` form.
-- **Proof.** Screenshots `20-account`, `21-sign-out`.
+- **Proof.** Screenshots `27-account`, `28-sign-out`.
 
 ## Gotchas
 

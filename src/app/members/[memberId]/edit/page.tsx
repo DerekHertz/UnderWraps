@@ -44,6 +44,6 @@ export default function KidListPage({ params }: PageProps<"/members/[memberId]/e
 async function KidList({ params }: Pick<PageProps<"/members/[memberId]/edit">, "params">) {
   const kidId = memberIdInput.safeParse((await params).memberId);
   if (!kidId.success) notFound();
-  const { kid, items } = await getKidListEditor(kidId.data);
-  return <MyListEditor items={items} kid={kid} />;
+  const { kid, items, draftsWaiting } = await getKidListEditor(kidId.data);
+  return <MyListEditor items={items} kid={kid} draftsWaiting={draftsWaiting} />;
 }

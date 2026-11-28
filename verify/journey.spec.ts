@@ -6,7 +6,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { MUG, startFixtureShop } from "../e2e/fixture-shop";
+import { KITE, LAMP, MUG, startFixtureShop } from "../e2e/fixture-shop";
 import { recordResponses } from "../e2e/responses";
 import { recorder } from "./steps";
 
@@ -16,7 +16,8 @@ import { recorder } from "./steps";
 // Ann (Maya's manager) sees Ben's claim on Maya's list, and Ben renames himself on his account page
 // and signs out from there. Leaving and removing (#50): Ann can't leave while she is Maya's only
 // manager; Cleo joins and leaves, rejoins, and Ann (the family's creator) removes her.
-// Link autofill (#51) fills a wish from a pretend shop on 127.0.0.1 (e2e/fixture-shop.ts).
+// Link autofill (#51) fills a wish from a pretend shop on 127.0.0.1 (e2e/fixture-shop.ts). Ben
+// imports links in bulk and reviews the drafts, and shares a link to /add (#59).
 // Fake @example.test users only, through the test-only sign-in of a local `next dev`.
 const expect = baseExpect.configure({ timeout: 20_000 });
 
@@ -530,6 +531,81 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         ).toBeVisible();
       },
       { blocking: false },
+    );
+
+    const drafts = ben.getByRole("list", { name: "Drafts" });
+    const draft = (title: string) => drafts.getByRole("form", { name: title });
+
+    await step(
+      "import-links",
+      "Ben pastes a note with three shop links; each becomes a draft, looked up",
+      ben,
+      async () => {
+        await ben.goto("/my-list");
+        await ben.getByTestId("import-wishes").click();
+        await expect(
+          ben.getByRole("heading", { level: 1, name: "Add wishes from links" }),
+        ).toBeVisible();
+        const link = (p: { path: string }) => `${shop.origin}${p.path}`;
+        const note = [
+          "For Christmas:",
+          `- ${link(MUG)} (blue)`,
+          `- ${link(KITE)}, for the beach`,
+          `- ${link(LAMP)}.`,
+          `- the mug again ${link(MUG)} and socks, no link`,
+        ];
+        await ben.getByRole("textbox", { name: "Links", exact: true }).fill(note.join("\n"));
+        await expect(ben.getByTestId("link-count")).toHaveText("3 links found. Left out 1 repeat.");
+        await ben.getByRole("button", { name: "Look them up" }).click();
+        for (const product of [MUG, KITE, LAMP]) {
+          await expect(draft(product.title).getByLabel("Price")).toHaveValue(product.price);
+        }
+        await expectPicture(draft(KITE.title));
+      },
+    );
+
+    await step(
+      "import-review",
+      "Ben adds the mug with a note as a top wish, discards the kite, adds the rest",
+      ben,
+      async () => {
+        const mug = draft(MUG.title);
+        await mug.getByLabel(/Note for your family/).fill("The blue one");
+        await mug.getByRole("checkbox", { name: "Top wish" }).check();
+        await mug.getByRole("button", { name: "Add to my list" }).click();
+        await expect(mug).toBeHidden();
+        await draft(KITE.title).getByRole("button", { name: "Discard" }).click();
+        await expect(draft(KITE.title)).toBeHidden();
+        await ben.getByRole("button", { name: "Add all 1" }).click();
+        await expect(ben.getByText("Added 1 wish to my list.")).toBeVisible();
+        await ben.getByRole("link", { name: "See my list" }).click();
+        const cards = ben.getByRole("list", { name: "My wishes" }).getByRole("listitem");
+        await expect(cards).toHaveCount(2);
+        await expect(cards.first()).toContainText(`Top wish${MUG.title}`);
+        await expect(cards.first()).toContainText("The blue one");
+        await expect(cards.nth(1)).toContainText(LAMP.shown);
+      },
+    );
+
+    await step(
+      "share-add",
+      "Ben shares a link to /add (text only, as Android apps do); the wish fills in",
+      ben,
+      async () => {
+        const text = `Look at this! ${shop.origin}${KITE.path}`;
+        await ben.goto(`/add?${new URLSearchParams({ url: "", text })}`);
+        const sheet = ben.getByRole("dialog");
+        await expect(sheet.getByLabel("Product link")).toHaveValue(`${shop.origin}${KITE.path}`);
+        await expect(sheet.getByLabel("What is it?")).toHaveValue(KITE.title);
+        await expect(sheet.getByLabel("Price")).toHaveValue(KITE.price);
+        await expectPicture(sheet);
+        await expect(ben).toHaveURL(/\/my-list$/);
+        await sheet.getByRole("button", { name: "Add to my list" }).click();
+        await expect(sheet).toBeHidden();
+        await expect(
+          ben.getByRole("list", { name: "My wishes" }).getByRole("listitem"),
+        ).toHaveCount(3);
+      },
     );
 
     await step(

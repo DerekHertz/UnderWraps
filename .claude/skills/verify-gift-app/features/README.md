@@ -27,6 +27,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - [Family and invite](./family-invite.md) (`create-family`, `copy-invite`, `second-user-joins`): create a family, copy its invite link, a second user joins.
 - [Kids](./kids.md) (`add-kid`, `add-kid-items`, `manager-sees-kid-claims`): add a kid profile and fill its list as the manager.
 - [Wishes](./wishes.md) (`add-items`, `autofill-link`, `picture-on-list`): add wishes with link and price to My list; link autofill fills one from a pasted link.
+- [Import and share](./import-share.md) (`import-links`, `import-review`, `share-add`): paste many links, review the drafts, add or discard each; open a shared link at `/add`.
 - [Browse and unwrap](./browse-unwrap.md) (`browse-member-list`, `picture-in-detail`, `unwrap-tile`): open a member's list from the family home and untie a tile.
 - [Claims](./claims.md) (`claim`, `unclaim`, `owner-view-no-claims`, `manager-sees-kid-claims`): claim and unclaim, the owner never sees claims, a kid's manager does.
 - [Bought, group gifts and My shopping list](./group-gifts.md) (`mark-bought`, `chip-in`, `shopping-list`, `shopping-list-contributor`): mark a claim bought, open it to chip-in, a second member joins, and both shopping lists.

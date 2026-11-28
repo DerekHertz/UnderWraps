@@ -1,10 +1,14 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
+import { kidImportPath, MY_LIST_IMPORT_PATH } from "@/drafts/paths";
 import { removeItem } from "@/items/actions";
 import type { EditorItem } from "@/items/store";
 import type { Kid } from "@/kids/store";
+import type { SharedLink } from "@/links/extract";
+import { MY_LIST_PATH } from "@/lists/paths";
 import { Button, buttonClasses } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { cx } from "@/ui/cx";
@@ -18,20 +22,55 @@ import { ItemForm } from "./ItemForm";
 import { listWords, type ListWords } from "./listWords";
 
 type Content =
-  { kind: "add" } | { kind: "edit"; item: EditorItem } | { kind: "remove"; item: EditorItem };
+  | { kind: "add"; startLink?: string; notice?: string }
+  | { kind: "edit"; item: EditorItem }
+  | { kind: "remove"; item: EditorItem };
 /** One showing of the sheet. A new showing gets a new id, even for the same item. */
 type Open = Content & { id: number };
 
+/** A link someone shared to `/add` (#59), as the new-wish sheet it opens with. */
+function sharedAdd(share: SharedLink): Content {
+  if (share.kind === "link") return { kind: "add", startLink: share.url };
+  if (share.kind === "invalid") {
+    return {
+      kind: "add",
+      notice: "That share didn't include a web link we can use, so fill this in yourself.",
+    };
+  }
+  return { kind: "add" };
+}
+
 /**
  * A list's wishes as plain cards (never wrapped), with add, edit and remove-with-confirm: the
- * signed-in member's own (`kid` absent), or a kid's they manage.
+ * signed-in member's own (`kid` absent), or a kid's they manage. `share` (your own list only)
+ * opens the new-wish sheet with a shared link in it, looked up straight away.
  */
-export function MyListEditor({ items, kid }: { items: EditorItem[]; kid?: Kid }) {
+export function MyListEditor({
+  items,
+  kid,
+  draftsWaiting = 0,
+  share,
+}: {
+  items: EditorItem[];
+  kid?: Kid;
+  /** Imported wishes waiting for review on this list (#59). */
+  draftsWaiting?: number;
+  share?: SharedLink;
+}) {
   const words = listWords(kid);
-  const [open, setOpen] = useState<Open | null>(null);
+  const importHref = kid ? kidImportPath(kid.id) : MY_LIST_IMPORT_PATH;
+  const [open, setOpen] = useState<Open | null>(() =>
+    share ? { ...sharedAdd(share), id: 1 } : null,
+  );
   // The showing on screen now, read by saves and removes that finish after the user moved on.
-  const showing = useRef<number | null>(null);
-  const shown = useRef(0);
+  const showing = useRef<number | null>(share ? 1 : null);
+  const shown = useRef(share ? 1 : 0);
+
+  // A share arrives at /add?url=...; once its sheet is open the address is plain My list again, so
+  // a reload or Back doesn't open it a second time.
+  useEffect(() => {
+    if (share) window.history.replaceState(null, "", MY_LIST_PATH);
+  }, [share]);
   const opener = useRef<HTMLElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const sheetTitle = useId();
@@ -65,34 +104,67 @@ export function MyListEditor({ items, kid }: { items: EditorItem[]; kid?: Kid })
           </p>
         </div>
         {items.length > 0 && (
-          <button
-            ref={addButton}
-            type="button"
-            data-testid="add-wish"
-            className={cx(buttonClasses("primary"), "w-full sm:w-auto")}
-            onClick={() => show({ kind: "add" })}
-          >
-            <Icon name="plus" />
-            <span>Add a wish</span>
-          </button>
+          <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row">
+            <Link
+              href={importHref}
+              data-testid="import-wishes"
+              className={cx(buttonClasses("secondary"), "w-full sm:w-auto")}
+            >
+              <Icon name="link" />
+              <span>Add from links</span>
+            </Link>
+            <button
+              ref={addButton}
+              type="button"
+              data-testid="add-wish"
+              className={cx(buttonClasses("primary"), "w-full sm:w-auto")}
+              onClick={() => show({ kind: "add" })}
+            >
+              <Icon name="plus" />
+              <span>Add a wish</span>
+            </button>
+          </div>
         )}
       </section>
+
+      {draftsWaiting > 0 && (
+        <p className="mb-6 rounded-md bg-new-bg px-4 py-3 text-new-ink">
+          {draftsWaiting === 1 ? "1 imported wish is" : `${draftsWaiting} imported wishes are`}{" "}
+          waiting for you to check.{" "}
+          <Link
+            href={importHref}
+            className="inline-flex min-h-11 items-center align-middle font-bold text-new-ink"
+          >
+            Review {draftsWaiting === 1 ? "it" : "them"}
+          </Link>
+        </p>
+      )}
 
       {items.length === 0 ? (
         <EmptyState
           title={words.emptyTitle}
           cloth="lattice"
           action={
-            <button
-              ref={addButton}
-              type="button"
-              data-testid="add-wish"
-              className={buttonClasses("primary")}
-              onClick={() => show({ kind: "add" })}
-            >
-              <Icon name="plus" />
-              <span>Add a first wish</span>
-            </button>
+            <div className="flex flex-col items-center gap-2.5">
+              <button
+                ref={addButton}
+                type="button"
+                data-testid="add-wish"
+                className={buttonClasses("primary")}
+                onClick={() => show({ kind: "add" })}
+              >
+                <Icon name="plus" />
+                <span>Add a first wish</span>
+              </button>
+              <Link
+                href={importHref}
+                data-testid="import-wishes"
+                className={buttonClasses("secondary")}
+              >
+                <Icon name="link" />
+                <span>Add many from links</span>
+              </Link>
+            </div>
           }
         >
           {words.emptyBody}
@@ -127,6 +199,8 @@ export function MyListEditor({ items, kid }: { items: EditorItem[]; kid?: Kid })
           <ItemForm
             key={open.id}
             item={open.kind === "edit" ? open.item : null}
+            startLink={open.kind === "add" ? open.startLink : undefined}
+            notice={open.kind === "add" ? open.notice : undefined}
             kid={kid}
             words={words}
             titleId={sheetTitle}

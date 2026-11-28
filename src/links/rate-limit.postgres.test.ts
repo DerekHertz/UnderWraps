@@ -2,9 +2,9 @@
 // Postgres server can race many hits at once. Set TEST_POSTGRES_URL (see README); CI always does.
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { linkPreviewCounters, users } from "@/db/schema";
+import { linkImportCounters, linkPreviewCounters, users } from "@/db/schema";
 import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
-import { takeHit } from "./rate-limit";
+import { reserveImport, takeHit } from "./rate-limit";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -73,6 +73,59 @@ describe.skipIf(!serverUrl)("takeHit on a real Postgres server", () => {
       .where(eq(linkPreviewCounters.userId, cal));
     expect(await takeHit(testDb.db, cal, limit)).toBe(true);
     expect((await counters(cal)).map((r) => r.hits)).toEqual([1]);
+  });
+
+  it("reserves import batches all or nothing under concurrency: exactly what fits gets in", async () => {
+    const eve = await newUser();
+    const limit = { limit: 100, windowMs: 60 * 60_000 };
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => reserveImport(testDb.db, eve, 25, limit)),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(4);
+    for (const refused of results.filter((r) => !r.ok)) {
+      expect(refused).toMatchObject({ ok: false, left: 0 });
+    }
+    const [row] = await testDb.db
+      .select()
+      .from(linkImportCounters)
+      .where(eq(linkImportCounters.userId, eve));
+    expect(row.hits).toBe(100);
+    // Single-link previews are untouched.
+    expect(await takeHit(testDb.db, eve)).toBe(true);
+  });
+
+  it("reserves in a new window when the import waited past the end of the full one", async () => {
+    const fay = await newUser();
+    const limit = { limit: 3, windowMs: 1_000 };
+    expect(await reserveImport(testDb.db, fay, 3, limit)).toEqual({ ok: true });
+    // An import's transaction starts inside the full window, then waits (for its list's lock)...
+    await testDb.db.transaction(async (slow) => {
+      await slow.execute(sql`select now()`);
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      // ...until the window has run out. By the clock now, it has.
+      expect(await reserveImport(slow, fay, 1, limit)).toEqual({ ok: true });
+    });
+    const [row] = await testDb.db
+      .select()
+      .from(linkImportCounters)
+      .where(eq(linkImportCounters.userId, fay));
+    expect(row.hits).toBe(1);
+  });
+
+  it("counts a refused import's wait from now, not from when its transaction began", async () => {
+    const gus = await newUser();
+    // Just over a minute, so 1.2 seconds of waiting decides between "2 minutes" and "1 minute".
+    const limit = { limit: 3, windowMs: 60_600 };
+    expect(await reserveImport(testDb.db, gus, 3, limit)).toEqual({ ok: true });
+    await testDb.db.transaction(async (slow) => {
+      await slow.execute(sql`select now()`);
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      expect(await reserveImport(slow, gus, 1, limit)).toEqual({
+        ok: false,
+        left: 0,
+        retryInMinutes: 1,
+      });
+    });
   });
 
   it("goes when its user is deleted", async () => {

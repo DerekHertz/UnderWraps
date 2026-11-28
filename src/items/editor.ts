@@ -8,6 +8,7 @@ import { getMyFamily } from "@/family/queries";
 import { kidListPath } from "@/kids/paths";
 import { getListView, type OwnerListView } from "@/lists/listView";
 import { managedKidById, type Kid } from "@/kids/store";
+import { countDrafts } from "@/drafts/store";
 import { canEditList, type EditableList } from "./can-edit-list";
 import { itemsOnList, listOfItem, listOfMember, type EditorItem } from "./store";
 
@@ -52,8 +53,10 @@ export async function requireListOfItem(
  * What `/my-list` shows: the signed-in member's own wishes, read like every list view through
  * getListView, whose redaction step leaves no claim key on an owner's items (#9).
  */
-export async function getMyListEditor(): Promise<{ items: OwnerListView["items"] }> {
-  const editor = await requireEditor();
+export async function getMyListEditor(
+  returnTo = MY_LIST_PATH,
+): Promise<{ items: OwnerListView["items"] }> {
+  const editor = await requireEditor(returnTo);
   const view = await getListView(await getDb(), editor, editor.id);
   if (view?.viewerIs !== "owner") notFound();
   return { items: view.items };
@@ -66,11 +69,25 @@ export async function getMyListEditor(): Promise<{ items: OwnerListView["items"]
  */
 export async function getKidListEditor(
   kidId: MemberId,
-): Promise<{ kid: Kid; items: EditorItem[] }> {
-  const editor = await requireEditor(kidListPath(kidId));
-  if (kidId === editor.id) redirect(MY_LIST_PATH);
+): Promise<{ kid: Kid; items: EditorItem[]; draftsWaiting: number }> {
+  const { kid, list } = await requireKidList(kidId, kidListPath(kidId), MY_LIST_PATH);
+  const db = await getDb();
+  return { kid, items: await itemsOnList(db, list), draftsWaiting: await countDrafts(db, list) };
+}
+
+/**
+ * A kid's list and the kid, for the adult who manages them; signed out goes to sign-in (back to
+ * `returnTo`), your own id goes to `ownPath`, anyone else's is a 404.
+ */
+export async function requireKidList(
+  kidId: MemberId,
+  returnTo: string,
+  ownPath: string,
+): Promise<{ editor: AdultMember; kid: Kid; list: EditableList }> {
+  const editor = await requireEditor(returnTo);
+  if (kidId === editor.id) redirect(ownPath);
   const list = await requireListOfMember(editor, kidId);
   const kid = await managedKidById(await getDb(), editor, kidId);
   if (!kid) notFound();
-  return { kid, items: await itemsOnList(await getDb(), list) };
+  return { editor, kid, list };
 }

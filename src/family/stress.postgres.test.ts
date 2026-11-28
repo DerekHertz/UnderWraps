@@ -1,8 +1,10 @@
 // Randomized load on one family (#50): concurrent workers make random claims, unclaims, bought
-// marks, chip-in opens, closes, joins and leaves (#52), wish adds, edits and deletes, kid adds, renames and removals, self-renames, joins, leaves, removals and
-// invite resets for a few seconds, then everyone leaves at once while the writes go on, until the
-// family is deleted. Any error (a deadlock, a constraint error, a write without its family lock)
-// fails the test; "not found" answers are fine. The invariants are checked at the end. Needs a real
+// marks, chip-in opens, closes, joins and leaves (#52), wish adds, edits and deletes, draft imports,
+// lookups, approvals and discards (#59), kid adds, renames and removals, self-renames, joins,
+// leaves, removals and invite resets for a few seconds, then everyone leaves at once while the
+// writes go on, until the family is deleted. Any error (a deadlock, a constraint error, a write
+// without its family lock), or a leave or removal answering "retry", fails the test; "not found"
+// answers are fine. The invariants are checked at the end. Needs a real
 // Postgres server: set TEST_POSTGRES_URL (see README). STRESS_MS sets each phase's length.
 import { eq } from "drizzle-orm";
 import type { Pool } from "pg";
@@ -18,14 +20,22 @@ import {
   unclaimItem,
 } from "@/claims/fresh-page";
 import type { Db } from "@/db/client";
-import type { FamilyId, ItemId, MemberId } from "@/db/ids";
+import type { DraftId, FamilyId, ItemId, MemberId } from "@/db/ids";
 import { families, items, kidManagers, members, users } from "@/db/schema";
 import { installFamilyLockGuard } from "@/db/test-family-lock";
 import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
 import { invariantViolations, openSession } from "@/db/test-races";
+import {
+  approveDrafts,
+  deleteDraft,
+  fillDraft,
+  queueImport,
+  takeForLookup,
+  withDraftWrite,
+} from "@/drafts/store";
 import { withEditableList } from "@/items/can-edit-list";
 import { itemInput } from "@/items/input";
-import { addItem, deleteItem, updateItem } from "@/items/store";
+import { addItem, deleteItem, listOfMember, updateItem } from "@/items/store";
 import { addKid, removeKid, renameKid } from "@/kids/store";
 import {
   activeInviteToken,
@@ -110,7 +120,12 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
         where c.family_id = $1 group by c.id`,
       [familyId],
     );
+    const { rows: drafts } = await pool.query<{ id: DraftId; owner: MemberId }>(
+      "select id, owner_member_id owner from wish_drafts where family_id = $1",
+      [familyId],
+    );
     return {
+      drafts,
       adults: people.filter((p) => p.kind === "adult"),
       kids: people.filter((p) => p.kind === "kid").map((p) => p.id),
       wishes: wishes.map((w) => w.id),
@@ -142,6 +157,18 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
   const giftWhere = (c: Ctx, has: (g: Snapshot["gifts"][number]) => boolean) =>
     (c.n % 4 !== 0 && pick(c.s.gifts.filter(has))?.itemId) || anyWish(c);
   const organizing = (c: Ctx) => giftWhere(c, (g) => g.organizer === c.me.id);
+  /** A list the actor may edit (their own, or a kid's they manage), as of now, or null. */
+  async function myList(c: Ctx, owner?: MemberId) {
+    return listOfMember(db, owner ?? pick([c.me.id, ...(await managedBy(c.me))])!);
+  }
+  /** Drafts (#59): mostly ones on a list the actor edits, from the (stale) snapshot. */
+  async function myDrafts(c: Ctx) {
+    const mine = new Set([c.me.id, ...(await managedBy(c.me))]);
+    const drafts = c.n % 4 !== 0 ? c.s.drafts.filter((d) => mine.has(d.owner)) : c.s.drafts;
+    const owner = pick(drafts)?.owner;
+    const list = owner && (await myList(c, owner));
+    return list ? { list, ids: drafts.filter((d) => d.owner === owner).map((d) => d.id) } : null;
+  }
   const ops: Record<string, (c: Ctx) => Promise<unknown>> = {
     claim: (c) => claimItem(db, c.me, anyWish(c)),
     unclaim: (c) => unclaimItem(db, c.me, organizing(c), { confirmed: c.n % 2 === 0 }),
@@ -178,6 +205,47 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
       if (!itemId) return Promise.resolve(null);
       return withEditableList(db, c.me, { itemId }, (tx, list) => deleteItem(tx, list, itemId));
     },
+    "import drafts": async (c) => {
+      const list = await myList(c);
+      if (!list) return null;
+      const links = [c.n, c.n + 1, c.n % 7].map((k) => `https://shop.example.test/d${k}`);
+      return queueImport(db, c.me, list, c.myUserId, {
+        links: [...new Set(links)],
+        repeats: 0,
+        overLimit: 0,
+        unusable: 0,
+      });
+    },
+    // Both halves of a lookup, as lookUpDrafts runs them: two transactions, nothing held between.
+    "look up drafts": async (c) => {
+      const mine = await myDrafts(c);
+      if (!mine) return null;
+      const { list, ids } = mine;
+      const taken = await withDraftWrite(db, c.me, list, (tx) => takeForLookup(tx, list, ids));
+      await new Promise((resolve) => setTimeout(resolve, c.n % 5));
+      return withDraftWrite(db, c.me, list, async (tx) => {
+        for (const { id } of taken ?? []) {
+          await fillDraft(tx, list, id, { title: `Found ${c.n}`, priceCents: c.n % 100 });
+        }
+      });
+    },
+    "approve draft": async (c) => {
+      const mine = await myDrafts(c);
+      if (!mine) return null;
+      return approveDrafts(db, c.me, mine.list, [{ draftId: pick(mine.ids)!, input: wish(c.n) }]);
+    },
+    "approve all drafts": async (c) => {
+      const mine = await myDrafts(c);
+      if (!mine) return null;
+      const all = mine.ids.map((draftId, i) => ({ draftId, input: wish(c.n + i) }));
+      return approveDrafts(db, c.me, mine.list, all);
+    },
+    "discard draft": async (c) => {
+      const mine = await myDrafts(c);
+      if (!mine) return null;
+      const { list, ids } = mine;
+      return withDraftWrite(db, c.me, list, (tx) => deleteDraft(tx, list, pick(ids)!));
+    },
     "add kid": (c) => addKid(db, c.me, `Kid ${c.n}`),
     "rename kid": (c) => renameKid(db, c.me, pick(c.s.kids) ?? c.me.id, `Kid ${c.n}`),
     "remove kid": (c) => removeKid(db, c.me, pick(c.s.kids) ?? c.me.id),
@@ -206,6 +274,11 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
     "add wish": 4,
     "edit wish": 4,
     "delete wish": 2,
+    "import drafts": 3,
+    "look up drafts": 2,
+    "approve draft": 2,
+    "approve all drafts": 1,
+    "discard draft": 1,
     "add kid": 2,
     "rename kid": 2,
     "remove kid": 1,
@@ -218,6 +291,9 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
 
   type Tally = { counts: Record<string, number>; errors: string[] };
 
+  /** Leave and remove map a deadlock to "retry": with every writer on one release, never expected. */
+  const isRetry = (value: unknown) => (value as { status?: unknown } | null)?.status === "retry";
+
   async function worker(familyId: FamilyId, until: number, tally: Tally, only?: string[]) {
     while (Date.now() < until) {
       const s = await snapshot(familyId);
@@ -227,7 +303,9 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
       tally.counts[op] = (tally.counts[op] ?? 0) + 1;
       const n = Math.floor(Math.random() * 1e6);
       try {
-        await ops[op]({ familyId, s, me: asAdult(familyId, me.id), myUserId: me.userId!, n });
+        const actor = asAdult(familyId, me.id);
+        const result = await ops[op]({ familyId, s, me: actor, myUserId: me.userId!, n });
+        if (isRetry(result)) tally.errors.push(`${op}: retry`);
       } catch (error) {
         const pg = ((error as Error).cause ?? error) as { code?: string };
         tally.errors.push(`${op}: ${pg.code ?? ""} ${String(pg)}`);
@@ -248,18 +326,30 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
   it("never errors, and leaves every invariant intact", async () => {
     const familyId = await seedFamily();
     const tally: Tally = { counts: {}, errors: [] };
-    const until = Date.now() + PHASE_MS;
-    await Promise.all(Array.from({ length: WORKERS }, () => worker(familyId, until, tally)));
+    const cascading = () =>
+      pool.query<{ bought: number; open: number; contributors: number; drafts: number }>(
+        `select (select count(*)::int from claims where family_id = $1 and bought_at is not null) bought,
+                (select count(*)::int from claims where family_id = $1 and chip_in_open) open,
+                (select count(*)::int from claim_contributors where family_id = $1) contributors,
+                (select count(*)::int from wish_drafts where family_id = $1) drafts`,
+        [familyId],
+      );
+    let groups = await cascading();
+    // Under a loaded full suite one window can end without contributors or drafts: run up to three
+    // more, so the assertions below are about phase 2's cascades, not the machine's speed.
+    let windows = 0;
+    while (windows++ < 4) {
+      const until = Date.now() + PHASE_MS;
+      await Promise.all(Array.from({ length: WORKERS }, () => worker(familyId, until, tally)));
+      groups = await cascading();
+      if (groups.rows[0].contributors > 0 && groups.rows[0].drafts > 0) break;
+    }
     const busy = await snapshot(familyId);
-    const groups = await pool.query<{ bought: number; open: number; contributors: number }>(
-      `select (select count(*)::int from claims where family_id = $1 and bought_at is not null) bought,
-              (select count(*)::int from claims where family_id = $1 and chip_in_open) open,
-              (select count(*)::int from claim_contributors where family_id = $1) contributors`,
-      [familyId],
-    );
     expect(tally.errors).toEqual([]);
     // Phase 2's departures must cascade through group gifts, so there have to be some.
     expect(groups.rows[0].contributors).toBeGreaterThan(0);
+    // ... and through drafts (#59).
+    expect(groups.rows[0].drafts).toBeGreaterThan(0);
     expect(await invariantViolations(pool)).toEqual([]);
 
     // Phase 2: everyone leaves, typing the family's name, while the ordinary writes go on, until
@@ -279,7 +369,7 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
           if (r.status === "rejected") {
             const pg = ((r.reason as Error).cause ?? r.reason) as { code?: string };
             tally.errors.push(`leave: ${pg.code ?? ""} ${String(pg)}`);
-          }
+          } else if (isRetry(r.value)) tally.errors.push("leave: retry");
         }
       }
     };
@@ -294,6 +384,11 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
       "add wish",
       "edit wish",
       "delete wish",
+      "import drafts",
+      "look up drafts",
+      "approve draft",
+      "approve all drafts",
+      "discard draft",
       "rename kid",
     ];
     await Promise.all([
@@ -302,7 +397,7 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
     ]);
 
     console.log(
-      `stress: phase 1 ${PHASE_MS} ms, ${WORKERS} workers, family at the end of it: ` +
+      `stress: phase 1 ${windows} x ${PHASE_MS} ms, ${WORKERS} workers, family at the end of it: ` +
         `${busy.adults.length} adults, ${busy.kids.length} kids, ${busy.wishes.length} wishes, ` +
         `gifts ${JSON.stringify(groups.rows[0])}; ` +
         `operations: ${JSON.stringify(tally.counts)}`,
@@ -318,7 +413,8 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
          where family_id = $1
        union all select 'invites', count(*)::int from invites where family_id = $1
        union all select 'kid_managers', count(*)::int from kid_managers where family_id = $1
-       union all select 'lists', count(*)::int from lists where family_id = $1`,
+       union all select 'lists', count(*)::int from lists where family_id = $1
+       union all select 'wish_drafts', count(*)::int from wish_drafts where family_id = $1`,
       [familyId],
     );
     expect(leftovers.rows.filter((r) => r.n > 0)).toEqual([]);

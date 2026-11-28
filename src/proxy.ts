@@ -1,9 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isPublicPath, SESSION_COOKIES, signInRedirectPath } from "@/auth/paths";
+import { MY_LIST_IMPORT_PATH } from "@/drafts/paths";
+import { kidImportPage } from "@/drafts/queries";
 import { MY_LIST_PATH } from "@/lists/paths";
 import { memberPage } from "@/lists/queries";
 
 const MEMBER_PAGE = /^\/members\/([^/]+)$/;
+const KID_IMPORT_PAGE = /^\/members\/([^/]+)\/import$/;
 
 /** No route answers here, so a rewrite to it renders the app's not-found page with a 404. */
 const NOT_FOUND_PATH = "/_not-found";
@@ -21,6 +24,8 @@ export async function proxy(request: NextRequest) {
   }
   const member = MEMBER_PAGE.exec(pathname);
   if (member) return memberPageResponse(request, member[1]);
+  const kidImport = KID_IMPORT_PAGE.exec(pathname);
+  if (kidImport) return kidImportPageResponse(request, kidImport[1]);
   return NextResponse.next();
 }
 
@@ -40,6 +45,22 @@ async function memberPageResponse(request: NextRequest, rawMemberId: string) {
     case "not-found":
       return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url));
     case "list":
+      return NextResponse.next();
+  }
+}
+
+/** The same for a kid's import screen (#59): a stale bookmark is a real 404 (kidImportPage). */
+async function kidImportPageResponse(request: NextRequest, rawMemberId: string) {
+  const { pathname, search } = request.nextUrl;
+  const page = await kidImportPage(rawMemberId);
+  switch (page.to) {
+    case "sign-in":
+      return NextResponse.redirect(new URL(signInRedirectPath(pathname, search), request.url));
+    case "own":
+      return NextResponse.redirect(new URL(MY_LIST_IMPORT_PATH, request.url));
+    case "not-found":
+      return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url));
+    case "import":
       return NextResponse.next();
   }
 }

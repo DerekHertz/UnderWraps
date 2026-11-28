@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { requestOrigin } from "@/config/origin";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -37,14 +37,6 @@ export default function SettingsPage() {
       </main>
     </>
   );
-}
-
-/** The origin people open the link on: this request's host, as the browser (or proxy) sent it. */
-async function requestOrigin() {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  const proto = h.get("x-forwarded-proto") ?? "https";
-  return `${proto}://${host}`;
 }
 
 async function InviteSettings() {

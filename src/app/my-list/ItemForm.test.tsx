@@ -10,7 +10,12 @@ import { listWords } from "./listWords";
 // fields get filled, never how the page is fetched (src/links).
 const previewLink = vi.fn<(url: unknown) => Promise<LinkPreview>>();
 vi.mock("@/links/actions", () => ({ previewLink: (url: unknown) => previewLink(url) }));
-vi.mock("@/items/actions", () => ({ saveItem: vi.fn() }));
+const saveItem = vi.fn();
+const approveDraft = vi.fn();
+vi.mock("@/items/actions", () => ({ saveItem: (...args: unknown[]) => saveItem(...args) }));
+vi.mock("@/drafts/actions", () => ({
+  approveDraft: (...args: unknown[]) => approveDraft(...args),
+}));
 
 const MUG: LinkPreview = {
   title: "Enamel trail mug",
@@ -19,11 +24,17 @@ const MUG: LinkPreview = {
 };
 const LINK = "https://shop.example.test/mug";
 
-beforeEach(() => previewLink.mockReset());
+beforeEach(() => {
+  previewLink.mockReset();
+  saveItem.mockReset();
+  approveDraft.mockReset();
+});
 afterEach(cleanup);
 
-function renderForm(item: Parameters<typeof ItemForm>[0]["item"] = null) {
-  render(<ItemForm item={item} words={listWords()} titleId="t" onDone={() => {}} />);
+type FormProps = Parameters<typeof ItemForm>[0];
+
+function renderForm(item: FormProps["item"] = null, extra: Partial<FormProps> = {}) {
+  render(<ItemForm item={item} words={listWords()} titleId="t" onDone={() => {}} {...extra} />);
   const field = (label: RegExp) => screen.getByLabelText<HTMLInputElement>(label);
   return {
     link: field(/Product link/),
@@ -138,5 +149,94 @@ describe("link autofill", () => {
     await userEvent.setup().click(form.link);
     await userEvent.setup().tab();
     expect(previewLink).not.toHaveBeenCalled();
+  });
+});
+
+describe("a shared link (#59)", () => {
+  it("is filled in and looked up as soon as the form opens", async () => {
+    previewLink.mockResolvedValue(MUG);
+    const form = renderForm(null, { startLink: LINK });
+    expect(form.link.value).toBe(LINK);
+    await vi.waitFor(() => expect(form.status().textContent).toMatch(/Filled in from the link/));
+    expect(previewLink).toHaveBeenCalledTimes(1);
+    expect(previewLink).toHaveBeenCalledWith(LINK);
+    expect([form.title.value, form.price.value, form.image.value]).toEqual([
+      MUG.title,
+      "24.99",
+      MUG.imageUrl,
+    ]);
+    // The note and "Top wish" are there to fill in before saving.
+    expect(screen.getByLabelText(/Note for your family/)).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Top wish" })).toBeTruthy();
+  });
+
+  it("shows why when the share had no usable link, and looks nothing up", async () => {
+    const form = renderForm(null, { notice: "That share didn't include a web link." });
+    expect(screen.getByRole("alert").textContent).toBe("That share didn't include a web link.");
+    expect(form.link.value).toBe("");
+    expect(previewLink).not.toHaveBeenCalled();
+  });
+});
+
+describe("an imported draft (#59)", () => {
+  const DRAFT = {
+    id: "00000000-0000-4000-8000-0000000000d1" as never,
+    url: LINK,
+    title: "Enamel trail mug",
+    priceCents: 2499,
+    imageUrl: MUG.imageUrl!,
+    lookup: "filled" as const,
+  };
+
+  it("is the single-wish editor, filled from its lookup, approved through approveDraft", async () => {
+    approveDraft.mockResolvedValue({ status: "saved" });
+    const onDone = vi.fn();
+    const form = renderForm(null, { draft: DRAFT, onDone });
+    expect([form.link.value, form.title.value, form.price.value, form.image.value]).toEqual([
+      LINK,
+      "Enamel trail mug",
+      "24.99",
+      MUG.imageUrl,
+    ]);
+    expect(form.status().textContent).toBe("Filled in from the link. Check it over.");
+    const user = userEvent.setup();
+    // Leaving the already-looked-up link doesn't look it up again.
+    await user.click(form.link);
+    await user.tab();
+    expect(previewLink).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText(/Note for your family/), "Blue, please");
+    await user.click(screen.getByRole("checkbox", { name: "Top wish" }));
+    await user.click(screen.getByRole("button", { name: "Add to my list" }));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(saveItem).not.toHaveBeenCalled();
+    const sent = approveDraft.mock.calls[0][1] as FormData;
+    expect(Object.fromEntries(sent)).toEqual({
+      draftId: DRAFT.id,
+      url: LINK,
+      title: "Enamel trail mug",
+      price: "24.99",
+      image: MUG.imageUrl,
+      note: "Blue, please",
+      priority: "on",
+    });
+  });
+
+  it("checks the fields before approving, like any wish", async () => {
+    const form = renderForm(null, {
+      draft: { ...DRAFT, title: null, priceCents: null, imageUrl: null, lookup: "nothing" },
+    });
+    expect(form.status().textContent).toMatch(/Couldn't read details/);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add to my list" }));
+    expect(screen.getByText("Say what it is.")).toBeTruthy();
+    expect(approveDraft).not.toHaveBeenCalled();
+  });
+
+  it("has Discard instead of Cancel", async () => {
+    const onDiscard = vi.fn();
+    renderForm(null, { draft: DRAFT, onDiscard });
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Discard" }));
+    expect(onDiscard).toHaveBeenCalled();
   });
 });
