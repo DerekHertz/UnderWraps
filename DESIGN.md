@@ -244,7 +244,7 @@ White with night ink text for someone else's claim ("Marcus has it"). Night ink 
 
 ### Panels and people
 
-People are rows in a white 18px panel, divided by hairlines; two columns on desktop. Each row: the person's bundle (56px), name, "7 wishes · 3 still open", a "You're getting 2" chip when relevant, a chevron. Do not nest panels.
+People are rows in a white 18px panel, divided by hairlines; two columns on desktop. Each row: the person's bundle (56px), name, a chevron, and for other members only "7 wishes · 3 still open" plus a "You're getting 2" chip when relevant. The viewer's own row (and rows for lists they own) shows only the wish count, "7 wishes", never an open or claimed count. Do not nest panels.
 
 ### Inputs
 
