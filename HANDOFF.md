@@ -1,8 +1,8 @@
 # Gift App — Coordinator HANDOFF
 
-Snapshot: Wednesday, Nov 25, 2026, 11:30 AM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
+Snapshot: Friday, Nov 27, 2026, 6:34 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
 
-main HEAD: bc43941, the squash merge of #46. Branch protection on main is off. **Live: https://gift-app-tan.vercel.app** (Vercel project `gift-app`, Neon project `quiet-wave-51522143`).
+main HEAD: 15e2d27, the squash merge of #63. M1 and M2 are complete (milestone M2 closed). M3 (family agent) is designed in #60 and waits on Derek's decisions. Branch protection on main is off. **Live: https://gift-app-tan.vercel.app** (Vercel project `gift-app`, Neon project `quiet-wave-51522143`).
 
 ## Goal
 
@@ -49,19 +49,30 @@ Final direction: A + furoshiki. Present Pile palette (cobalt, butter, tomato on 
 - #45 merged Nov 25 as 6b21e5c, with Derek's OK (CI change). Advisory `Verify (non-required)` CI job. Closed #42.
 - Derek deployed to Vercel + Neon on Nov 25. `pnpm smoke:prod https://gift-app-tan.vercel.app` passes (posted on #12).
 - #46 merged Nov 25 as bc43941, with Derek's OK. DB driver is `pg` + `drizzle-orm/node-postgres` + Vercel `attachDatabasePool` (Neon's guidance for Fluid compute); one pool per DATABASE_URL per process on globalThis; sanitized idle-error listener; `pnpm db:migrate` uses the unpooled URL; neon.ts from `neon init`. Proven on Neon branch `dev` (expires Dec 2). Production redeployed and smoke passed after merge.
+- #43 merged Nov 25 as 814d4f2, with Derek's OK (test-auth rule). Resume-ready README + demo seed (fresh DB only, idempotent, refuses in production). #48 merged as 9422956: README live-demo link. Closed #13. M1 done except #12's sign-in screenshots.
+- Nov 25: Google sign-in failed with `redirect_uri_mismatch`; the OAuth client lacked the production redirect URI (docs/deploy.md step 7). Derek added it; sign-in works on PC.
+
+### M2: Everyday use (closed Nov 27)
+
+Picked by Derek Nov 25 after first production use. Every merge had Codex APPROVED on the head, all checks green, Derek's OK, and `pnpm smoke:prod` after deploy.
+
+- #55 merged Nov 26 as 1d1eb14. Link autofill (name, price, picture) via `src/links/`: resolve-then-connect to the vetted IP, per-hop redirect checks, 5 s / 1 MB caps, single-pass HTML scanner, one DB rate-limit counter row per user (30/10 min). Migration 0003. Closed #51.
+- #54 merged as 326fa25. `/account`: email, family, rename, sign out; header Account link; phone header spacing tightened to fit 375 px. Closed #49.
+- #57 merged as cddb663. Top wish (`items.priority`), priority-then-seq order, row grid flow so Top wishes read first. Migration 0004. Closed #53.
+- #62 merged Nov 27 as 31b7074. Mark bought, group gifts (chip in, no amounts; contributors as rows on the single claim), `/shopping`. Claim actions bind to the displayed claim id; contributor names read in one statement. Owner redaction re-proven. Migrations 0005–0006. Closed #52 (Derek folded group gifts in).
+- #58 merged Nov 27 as 81e9731 after 5 review rounds. Leave family, creator-only remove, last-adult family deletion with typed name, creator handoff, `families.created_by` (migration 0007, backfilled with earliest adult). Premise change in round 3 (see Gotchas: family lock). Round 4 made deletion safe against a previous-release join during rollout. Closed #50.
+- #61 merged Nov 27 as 8b3fc87. Bulk import with per-draft approval (server-side `wish_drafts`), separate batch rate limit (100/h, all-or-nothing), `/add?url=`, Android share target manifest, iPhone Shortcut steps at `/help/share`. Migration 0008. Closed #59.
+- #63 merged Nov 27 as 15e2d27. M2 polish: not-found page, kid editor stale-bookmark 404, long names wrap, leave-kept notice, busy sheets keep focus, docs-drift test. Closed #56.
 
 ## Open work and next tickets
 
-In order:
-
-1. #12 Deploy. Live and smoke-checked. To close: Derek signs in with Google on phone and laptop and posts screenshots on #12 (docs/deploy.md step 8).
-2. #13 README + demo seed. PR #43, in fix round 5 (seed must refuse an unexpected kid). Test-auth rule needs Derek's OK at merge: with AUTH_TEST_MODE=1 outside production, exact lowercase `@example.test` or the six seed adults' exact emails; session only if the user has zero `accounts` rows. Fill in the live URL once merged, then close #13.
+1. #60 M3 design: family agent (Fable architect review). **Waiting on Derek's decisions** (ship AI extraction, provider, consent, kid names, caps, Anthropic key with spend limit, previews off). Then file tickets A–F under milestone "M3: Family agent"; A (fixture corpus, $0 intake wins) and D (routing without AI) need no AI and can start first.
+2. #12 Deploy. Sign-in works on PC. To close: Derek signs in on phone and laptop and posts screenshots on #12 (docs/deploy.md step 8).
 
 Also open, not build tickets:
 
 - #1 Design brief. Source of truth; keep open.
-- #14 M1 polish batch. Batch UI/UX nits here, one polish ticket per milestone.
-- #15 Later list. Out of M1: link previews with product images; notifications; marking gifts bought; multiple events or years per family; real app name + branding. Raised during M1 (add, don't build): co-managers for a kid, transferring kid management, removing members, custom domain. Needs Derek's OK to pull anything in.
+- #15 Later list. Still out: multiple families per user + switcher, notifications, multiple events/years, real name + branding, co-managers, transferring kid management, custom domain, account deletion, native iOS app. Needs Derek's OK to pull anything in.
 
 GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board is linked to the repo, and issues have no project items, so there is no Backlog / In review / Done field to set. The in-progress marker is an issue comment starting "In progress:" plus the table at the end of this file.
 
@@ -69,7 +80,9 @@ GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board
 
 - Claude implements in T3 Code on Derek's PC: claude-opus-5-5 effort high for features, claude-sonnet-5-5 effort high for chores, claude-haiku-5-5 effort low for watchers.
 - Codex reviews with gpt-6.2-astra, reasoningEffort high. (gpt-6.2-sol crashed ChatGPT sharing.) Since Nov 24 ~5:50 PM PT (Derek's call), reviews run through the `codex` CLI, not T3 Codex delegates. Use a dedicated worktree `C:\Users\Derek\source\repos\gift-app-review`, detached at the PR head with `pnpm install --frozen-lockfile` done. Run `codex exec -m gpt-6.2-astra -c model_reasoning_effort=high -c features.multi_agent=false --dangerously-bypass-approvals-and-sandbox -o <out.md> - < <brief.md>` in the background. Full access is approved by Derek for that worktree only; the workspace-write sandbox rejected every command on Windows. The brief forbids commits, pushes and GitHub posts. The coordinator posts the final message as the one VERDICT comment.
+- Review worktrees: `gift-app-review`, `gift-app-review2`, `gift-app-review3` (one Codex review each in parallel). Reset each to the PR head and reinstall before a review.
 - Max 3 parallel Claude threads. Codex threads do not count.
+- Small scope updates to a running implementer go by `t3_thread_send` (steer); reviews and fix rounds are always fresh delegates.
 - Each PR: Claude opens the PR with a proof comment (tests shown failing on a broken variant, then passing). Codex posts exactly one comment starting `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`, with blockers backed by failing runs.
 - Fix rounds go to a fresh thread with the original brief plus all findings. Branch `fix/N-rX` from `origin/<pr-branch>`, push with `git push origin HEAD:<pr-branch>`. Reusing an existing branch name fails in T3.
 - After two failed fixes on the same premise, attack the premise (pstack principle-attack-the-premise) and cut scope.
@@ -84,11 +97,13 @@ GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board
 - AGENTS.md is the Next.js-generated agent rules file. There is no CLAUDE.md on main.
 - Codex CLI reviews can run past 2 hours if allowed to run every suite. Brief them to rely on CI for full suites, run only targeted probes, never create extra worktrees, and leave no node processes. Wrap with `timeout`. Clean up orphaned review servers (`Get-CimInstance Win32_Process` filtered by worktree path) and delete leftover worktrees with `cmd /c rmdir /s /q` so pnpm junctions aren't followed.
 - Agents twice overwrote a PR body from a stale temp file. Briefs say: write PR bodies from a fresh file.
-- Neon CLI (9.9.10) and Vercel CLI (66.6.0) are installed globally and signed in on Derek's PC. The Vercel plugin and MCP were added for Claude Code (MCP needs Derek's OAuth via /mcp). The Neon working checkout is C:UsersDereksource
-  eposgift-app-neon; its .env.local points at the Neon `dev` branch. Never print connection strings.
+- Neon CLI (9.9.10) and Vercel CLI (66.6.0) are installed globally and signed in on Derek's PC. The Vercel plugin and MCP were added for Claude Code (MCP needs Derek's OAuth via /mcp). The Neon working checkout is `C:\Users\Derek\source\repos\gift-app-neon`; its .env.local points at the Neon `dev` branch. Never print connection strings.
 - T3 Codex delegates failing with HTTP 400 "Bad Request" on every prompt (even a one-word ping) while `codex exec` works: the shared T3 `codex.exe app-server` (command line has `openai_token_sharing`) went stale. Killing that one process (a PC change, so ask Derek first) fixes it; T3 respawns it on the next Codex task. Seen Nov 24, ~3:58 PM PT, and again ~5:15 PM PT, about an hour after a restart. That's why reviews moved to the CLI.
 - Stacked PRs: when the base PR squash-merges, merge origin/main into the stacked branch with a merge commit so its diff shows only its own change. Expect add/add conflicts in README.md; keep both sections.
 - Codex's final message can include made-up links (e.g. `#issuecomment-new`). Check links before posting the verdict.
+- **Family lock (since #58).** Every write inside a family locks its `families` row first through `src/family/lock.ts`: ordinary writes (claims, wishes, drafts, renames) `FOR SHARE`; membership changes (join, leave, remove, kids, manager links, invite reset) `FOR NO KEY UPDATE`; family deletion `FOR UPDATE`. Then recheck with plain reads, then write. Wish and draft writes use `withEditableList`; claim writes `asFamilyAdult`. A test-only trigger rejects family-table writes without the right lock and `src/family/lock.test.ts` scans for new writers. Per-row lock ordering was tried for three rounds and kept deadlocking via cascades; don't go back to it.
+- Parallel PRs that add migrations collide on the number. Whoever merges second: merge main, delete its own migration + snapshot, restore main's journal, `pnpm db:generate`, carry any hand-written backfill over verbatim, then Prettier the drizzle/meta files (CI's format check failed once on raw generated JSON).
+- A T3 server restart cancels background shell tasks but not a running `codex exec`; check the review log's mtime and wait on the output file instead of restarting.
 
 ## Merge policy
 
@@ -100,20 +115,16 @@ There is no outstanding standing merge OK. One exception was granted: the docs P
 
 ## Scope guard
 
-New ideas go on the Later list (#15) and need Derek's OK to pull into M1. UI/UX nits get batched into #14. Do not expand #4–#13 to absorb either.
+New ideas go on the Later list (#15) and need Derek's OK to pull into a milestone. UI/UX nits get batched into one polish ticket per milestone (#14 for M1, #56 for M2). Do not expand feature tickets to absorb either.
 
 ## Coordination
 
 Grok Bot's Gift App Chief of Staff also coordinates this repo. Whoever starts an item marks it in progress before launching a thread; the other skips that item and records the change here.
 
-There is no in-progress label (labels in use: m1, feature, chore, infra, design, polish, later, needs-derek-ok, plus GitHub defaults). Until one exists, mark an item with an "In progress:" issue comment and the table below. Do not invent a label without noting it here.
+There is no in-progress label (labels in use: m1, m2, m3, feature, chore, infra, design, polish, later, needs-derek-ok, plus GitHub defaults). Until one exists, mark an item with an "In progress:" issue comment and the table below. Do not invent a label without noting it here.
 
 Never store API keys or secrets in the repo, and never print them.
 
 ## In progress right now
 
-Claude Chief of Staff session (Derek) owns these. Grok Bot won't launch #4 or later tickets while it runs.
-
-| Item              | Owner                   | Started | PR  | State       |
-| ----------------- | ----------------------- | ------- | --- | ----------- |
-| #13 README + seed | Claude, sonnet-5-5 high | Nov 25  | #43 | fix round 5 |
+Nothing. M2 is closed; M3 waits on Derek's #60 decisions. No Claude threads, Codex reviews or watched PRs are running.
