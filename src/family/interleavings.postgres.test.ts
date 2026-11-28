@@ -19,7 +19,7 @@ import {
   unclaimItem,
 } from "@/claims/fresh-page";
 import type { Db } from "@/db/client";
-import type { FamilyId, ItemId, MemberId } from "@/db/ids";
+import type { DraftId, FamilyId, ItemId, MemberId } from "@/db/ids";
 import { members, users } from "@/db/schema";
 import { installFamilyLockGuard } from "@/db/test-family-lock";
 import { createTestDatabase, type TestDatabase } from "@/db/test-postgres";
@@ -31,9 +31,18 @@ import {
   settle,
   type Session,
 } from "@/db/test-races";
-import { withEditableList } from "@/items/can-edit-list";
+import {
+  approveDrafts,
+  deleteDraft,
+  draftsOnList,
+  fillDraft,
+  queueImport,
+  takeForLookup,
+  withDraftWrite,
+} from "@/drafts/store";
+import { withEditableList, type EditableList } from "@/items/can-edit-list";
 import { itemInput } from "@/items/input";
-import { addItem, deleteItem, updateItem } from "@/items/store";
+import { addItem, deleteItem, listOfMember, updateItem } from "@/items/store";
 import { addKid, removeKid, renameKid } from "@/kids/store";
 import {
   activeInviteToken,
@@ -60,6 +69,14 @@ const WISH = itemInput.parse({
   priority: false,
 });
 const TOP_WISH = { ...WISH, title: "Rain boots", priority: true };
+const SHOP = "https://shop.example.test";
+/** Links as extractLinks hands them to an import. */
+const links = (...paths: string[]) => ({
+  links: paths.map((path) => `${SHOP}/${path}`),
+  repeats: 0,
+  overLimit: 0,
+  unusable: 0,
+});
 
 type Adult = FamilyUser & { member: AdultMember };
 
@@ -72,6 +89,10 @@ type Adult = FamilyUser & { member: AdultMember };
  * in a pair, with Ann chipped in); in a pair also `groupB`, Ann's, with Ben chipped in, and
  * `groupC`, Ann's, with nobody in yet. So a leave or removal of Ben cascades through a claim he
  * organizes (taking Ann's chip-in) and through a chip-in of his on someone else's claim.
+ *
+ * Drafts (#59), imported by the actor: `kidDrafts` on Maya's list (the first already taken for a
+ * lookup, so its results can be stored) and `ownDrafts` on the actor's own list. So the family's
+ * deletion, the actor's leave or removal and Maya's removal all cascade through drafts.
  */
 type Fixture = {
   familyId: FamilyId;
@@ -87,6 +108,10 @@ type Fixture = {
   groupA: ItemId;
   groupB: ItemId | null;
   groupC: ItemId | null;
+  kidList: EditableList;
+  ownList: EditableList;
+  kidDrafts: DraftId[];
+  ownDrafts: DraftId[];
 };
 
 describe.skipIf(!serverUrl)("membership changes vs every write, paused at every query", () => {
@@ -183,6 +208,20 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
     const groupA = ben ? await group(ben, ann) : await group(ann);
     const groupB = ben ? await group(ann, ben) : null;
     const groupC = ben ? await group(ann) : null;
+    const kidList = (await listOfMember(db, maya))!;
+    const ownList = (await listOfMember(db, actor.member.id))!;
+    const imported = async (list: EditableList, ...paths: string[]) => {
+      const result = await queueImport(db, actor.member, list, actor.id, links(...paths));
+      expect(result).toMatchObject({ status: "imported", added: paths.length });
+      return (await draftsOnList(db, list)).map((draft) => draft.id);
+    };
+    const kidDrafts = await imported(kidList, "mug", "kite", "lamp");
+    const ownDrafts = await imported(ownList, "boots", "scarf");
+    expect(
+      await withDraftWrite(db, actor.member, kidList, (tx) =>
+        takeForLookup(tx, kidList, [kidDrafts[0]]),
+      ),
+    ).toHaveLength(1);
     return {
       familyId: family.id,
       token,
@@ -197,6 +236,10 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
       groupA,
       groupB,
       groupC,
+      kidList,
+      ownList,
+      kidDrafts,
+      ownDrafts,
     };
   }
 
@@ -245,6 +288,38 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
       "remove the kid": (d, fx) => removeKid(d, actor(fx).member, fx.maya),
       "reset the invite link": (d, fx) => rotateInvite(d, fx.familyId, actor(fx).member.id),
       "someone joining": (d, fx) => joinByInvite(d, fx.cleo, fx.token as never),
+      "import links to the kid's list": (d, fx) =>
+        queueImport(d, actor(fx).member, fx.kidList, actor(fx).id, links("tent", "mug")),
+      "import links to your own list": (d, fx) =>
+        queueImport(d, actor(fx).member, fx.ownList, actor(fx).id, links("tent")),
+      "take the kid's drafts for a lookup": (d, fx) =>
+        withDraftWrite(d, actor(fx).member, fx.kidList, (tx) =>
+          takeForLookup(tx, fx.kidList, fx.kidDrafts),
+        ),
+      "store a lookup's results": (d, fx) =>
+        withDraftWrite(d, actor(fx).member, fx.kidList, (tx) =>
+          fillDraft(tx, fx.kidList, fx.kidDrafts[0], { title: "Trail mug", priceCents: 2499 }),
+        ),
+      "approve a draft on the kid's list": (d, fx) =>
+        approveDrafts(d, actor(fx).member, fx.kidList, [{ draftId: fx.kidDrafts[1], input: WISH }]),
+      "approve all the kid's drafts": (d, fx) =>
+        approveDrafts(
+          d,
+          actor(fx).member,
+          fx.kidList,
+          fx.kidDrafts.map((draftId) => ({ draftId, input: WISH })),
+        ),
+      "approve all your own drafts": (d, fx) =>
+        approveDrafts(
+          d,
+          actor(fx).member,
+          fx.ownList,
+          fx.ownDrafts.map((draftId) => ({ draftId, input: WISH })),
+        ),
+      "discard a draft": (d, fx) =>
+        withDraftWrite(d, actor(fx).member, fx.kidList, (tx) =>
+          deleteDraft(tx, fx.kidList, fx.kidDrafts[2]),
+        ),
     };
   }
 
@@ -260,6 +335,10 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
     "the co-manager leaving": {
       pair: true,
       run: (d, fx) => leaveFamily(d, fx.ben!.id, fx.ben!.member.id, null),
+    },
+    "the kid's manager removing the kid": {
+      pair: false,
+      run: (d, fx) => removeKid(d, fx.ann.member, fx.maya),
     },
   };
 
@@ -278,6 +357,7 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
         paused.restore();
         const result = await one;
         if ("error" in result) errors.push(`unpaused: ${result.error}`);
+        else if (isRetry(result.value)) errors.push("unpaused: retry");
         return { errors, steps: k - 1 };
       }
       const two = settle(second(b.db, fx));
@@ -288,10 +368,16 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
         ["other", await two],
       ] as const) {
         if ("error" in result) errors.push(`k=${k} ${side}: ${result.error}`);
+        // A leave or removal maps a deadlock to "retry": on one release that is never expected.
+        else if (isRetry(result.value)) errors.push(`k=${k} ${side}: retry`);
       }
       const broken = await invariantViolations(pool);
       if (broken.length > 0) errors.push(`k=${k}: ${JSON.stringify(broken)}`);
     }
+  }
+
+  function isRetry(value: unknown) {
+    return (value as { status?: unknown } | null)?.status === "retry";
   }
 
   for (const [changeName, change] of Object.entries(changes)) {

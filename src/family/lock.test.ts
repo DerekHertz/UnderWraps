@@ -20,12 +20,21 @@ import {
 } from "@/claims/fresh-page";
 import type { InviteToken } from "@/db/ids";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
-import { members, users } from "@/db/schema";
+import { members, users, wishDrafts } from "@/db/schema";
 import { addAdult, createFamily } from "@/db/test-fixtures";
 import { installFamilyLockGuard } from "@/db/test-family-lock";
+import {
+  approveDrafts,
+  deleteDraft,
+  draftsOnList,
+  fillDraft,
+  queueImport,
+  takeForLookup,
+  withDraftWrite,
+} from "@/drafts/store";
 import { withEditableList } from "@/items/can-edit-list";
 import { itemInput } from "@/items/input";
-import { addItem, deleteItem, updateItem } from "@/items/store";
+import { addItem, deleteItem, listOfMember, updateItem } from "@/items/store";
 import { addKid, removeKid, renameKid } from "@/kids/store";
 import { seedList } from "@/lists/testSeed";
 import { withFamilyWrite } from "./lock";
@@ -117,6 +126,19 @@ describe("the family lock guard", () => {
     expect(await guardError(reassigning)).toBeNull();
   });
 
+  it("rejects a draft write made without its family's lock", async () => {
+    const ann = await user("Ann");
+    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const list = (await listOfMember(db, (await adultOf(ann)).id))!;
+    const draft = { listId: list.id, ownerMemberId: list.memberId, familyId: family.id };
+    const unlocked = db.insert(wishDrafts).values({ ...draft, url: "https://shop.example.test/a" });
+    expect(await guardError(unlocked)).toBe("family_lock_guard");
+    const locked = withFamilyWrite(db, family.id, "write", (tx) =>
+      tx.insert(wishDrafts).values({ ...draft, url: "https://shop.example.test/b" }),
+    );
+    expect(await guardError(locked)).toBeNull();
+  });
+
   it("rejects a write under another family's lock", async () => {
     const [ann, cal] = [await user("Ann"), await user("Cal")];
     const { family: whitfields } = await createFamilyWithOwner(db, ann, "Whitfield");
@@ -175,6 +197,37 @@ describe("the family lock guard", () => {
     expect(await chipIn(db, ann, benWish!.id)).toEqual({ ok: true });
     expect(await setChipIn(db, cleo, benWish!.id, false)).toEqual({ ok: true });
     expect(await setBought(db, cleo, benWish!.id, false)).toEqual({ ok: true });
+
+    // Drafts (#59): import, both halves of a lookup, approve one, discard one, approve the rest.
+    // Each list keeps a draft, so removing Maya and deleting the family cascade through them.
+    const links = (...paths: string[]) => ({
+      links: paths.map((path) => `https://shop.example.test/${path}`),
+      repeats: 0,
+      overLimit: 0,
+      unusable: 0,
+    });
+    for (const [editor, editorUser, owner] of [
+      [ann, annUser, maya.id],
+      [ben, benUser, ben.id],
+    ] as const) {
+      const list = (await listOfMember(db, owner))!;
+      expect(
+        await queueImport(db, editor, list, editorUser.id, links("mug", "kite", "lamp", "tent")),
+      ).toMatchObject({ status: "imported", added: 4 });
+      const [mug, kite, lamp] = (await draftsOnList(db, list)).map((draft) => draft.id);
+      expect(
+        await withDraftWrite(db, editor, list, (tx) => takeForLookup(tx, list, [mug, kite])),
+      ).toHaveLength(2);
+      await withDraftWrite(db, editor, list, (tx) =>
+        fillDraft(tx, list, mug, { title: "Trail mug", priceCents: 2499 }),
+      );
+      expect(await approveDrafts(db, editor, list, [{ draftId: mug, input: WISH }])).toBe(1);
+      expect(await withDraftWrite(db, editor, list, (tx) => deleteDraft(tx, list, kite))).toBe(
+        true,
+      );
+      expect(await approveDrafts(db, editor, list, [{ draftId: lamp, input: WISH }])).toBe(1);
+      expect(await draftsOnList(db, list)).toHaveLength(1);
+    }
     // Deleting a group gift's wish cascades to its claim and contributors, an ordinary write too.
     expect(await claimItem(db, cleo, kid)).toEqual({ ok: true });
     expect(await setChipIn(db, cleo, kid, true)).toEqual({ ok: true });
@@ -209,12 +262,23 @@ describe("which modules write family rows", () => {
     "src/account/store.ts",
     "src/claims/store.ts",
     "src/db/test-fixtures.ts", // test data, written before any race starts
+    "src/drafts/store.ts", // called only inside withDraftWrite (withEditableList)
     "src/family/store.ts",
     "src/items/store.ts", // called only inside withEditableList (./can-edit-list.ts) or the seed
     "src/kids/store.ts",
     "src/lists/testSeed.ts",
   ];
-  const TABLES = "families|members|lists|items|claims|invites|kidManagers|kid_managers";
+  const TABLES = [
+    "families",
+    "members",
+    "lists",
+    "items",
+    "claims",
+    "claimContributors|claim_contributors",
+    "wishDrafts|wish_drafts",
+    "invites",
+    "kidManagers|kid_managers",
+  ].join("|");
   const WRITE = new RegExp(
     String.raw`\.(insert|update|delete)\(\s*(${TABLES})\b|\b(insert\s+into|update|delete\s+from)\s+"?(${TABLES})"?\s+(\(|set\b|where\b|values\b)`,
     "i",
