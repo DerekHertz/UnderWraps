@@ -186,10 +186,12 @@ function PersonRow({
 }) {
   return (
     <li>
+      {/* The panel clips its rows to its rounded corners, so the focus ring is drawn inside the row,
+          following those corners, or a lone row's ring would be clipped away entirely. */}
       <Link
         href={memberPath(card.id)}
         data-member={kid ? "kid" : "adult"}
-        className="group grid min-h-[76px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 pr-3 pl-2.5 text-ink no-underline laptop:py-3 laptop:pr-[18px] laptop:pl-3.5"
+        className="group grid min-h-[76px] focus-visible:rounded-[calc(var(--radius-panel)-3px)] focus-visible:-outline-offset-3 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 pr-3 pl-2.5 text-ink no-underline laptop:py-3 laptop:pr-[18px] laptop:pl-3.5"
       >
         <PersonBundle memberId={card.id} size={56} className="row-span-2" />
         <b className="self-end text-[16px] font-semibold break-words group-hover:underline group-hover:underline-offset-3">

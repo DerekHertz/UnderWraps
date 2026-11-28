@@ -107,6 +107,39 @@ test("parent adds kid, adds an item to kid's list, kid appears on family home wi
   await expect(page.getByRole("heading", { level: 1, name: "Kids I manage" })).toBeVisible();
 });
 
+test("a lone kid's row on the family home shows its keyboard focus at 375px", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await parentOnKids(page, testInfo, "Lee");
+  await addKid(page, "Juno");
+  await page.goto("/");
+  // One row, so the panel's rounded clip is tight around it on every side.
+  const panel = page.getByRole("list", { name: "Family members: kids" });
+  await expect(panel.getByRole("listitem")).toHaveCount(1);
+  const juno = panel.getByRole("link", { name: /Juno/ });
+  await page.evaluate(() => document.fonts.ready);
+  // Mid-screen, clear of the tab bar, so focusing it doesn't scroll and only the ring can differ.
+  await panel.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const before = await panel.screenshot({ animations: "disabled" });
+
+  // Reach it the way a keyboard user does.
+  for (let i = 0; i < 40; i++) {
+    if (await juno.evaluate((el) => el === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(juno).toBeFocused();
+  expect(await juno.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+  const after = await panel.screenshot({
+    animations: "disabled",
+    path: testInfo.outputPath(`lone-kid-focus-${testInfo.project.name}.png`),
+  });
+  expect(after.equals(before), "the focus ring shows inside the panel").toBe(false);
+});
+
 test("rename a kid, then remove them after a confirm", async ({ page }, testInfo) => {
   test.slow();
   await parentOnKids(page, testInfo, "Sam");
