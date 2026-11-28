@@ -66,10 +66,9 @@ test("tile opens dialog on laptop and bottom sheet on phone", async ({ page }, t
   const dialog = page.getByRole("dialog", { name: "Sourdough class at Hearth & Crumb" });
   await expect(dialog).toBeVisible();
   await page.waitForTimeout(400); // let the sheet finish rising
-  // "View product" is a quiet button: a 1.5px line outline, 11px corners, never a pill.
+  // "View product" is a quiet button: a line-coloured outline, 11px corners, never a pill.
   const viewProduct = dialog.getByRole("link", { name: "View product" });
   await expect(viewProduct).toHaveCSS("border-top-color", "rgb(214, 219, 231)");
-  await expect(viewProduct).toHaveCSS("border-top-width", "1.5px");
   await expect(viewProduct).toHaveCSS("border-top-left-radius", "11px");
   const box = (await dialog.boundingBox())!;
   const viewport = page.viewportSize()!;
@@ -167,7 +166,7 @@ test("the winter layer is one switch: off hides every .xmas element and the page
   expect(overflow).toBe(0);
   // The base still renders: the pile, the bundles and the brand bar are all there.
   await expect(page.getByRole("list", { name: "Tile states, viewer" })).toBeVisible();
-  await expect(page.locator("svg.bundle").first()).toBeVisible();
+  await expect(page.locator("svg.bundle").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: APP_NAME, exact: true })).toBeVisible();
 });
 

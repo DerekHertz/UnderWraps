@@ -14,7 +14,7 @@ The person who claims a gift is its organizer. They mark it bought and can open 
 ## How to get to it (user POV)
 
 - In a gift's detail (someone else's list): `Mark bought` / `Not bought yet`, `Open to chip-in` / `Close chip-in`, `Unclaim` for your own claim; `Chip in` or `Leave group gift` on someone else's group gift.
-- `/shopping`: the `My shopping list` link on the family home (under the heading), on the Account page (in the family card) and in your own claim's detail. The phone header has no room for it.
+- `/shopping`: the `My shopping list` link in the family home's rail, the `Shopping` tab (phone) or brand-bar link (desktop), the Account page (in the family card) and your own claim's detail.
 
 ## Driving it with Playwright (`verify/journey.spec.ts`)
 

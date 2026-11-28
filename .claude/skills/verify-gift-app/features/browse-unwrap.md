@@ -10,7 +10,7 @@ A family member opens another member's list from the family home and sees each w
 
 ## How to get to it (user POV)
 
-- The family home (`/`): the `Family members` list, one link per member (a kid too).
+- The family home (`/`): the lists named `Family members: you`, `Family members: grown-ups` and `Family members: kids` (match `Family members` to get all three), one link per member. Your own row also holds an `Add a wish` link.
 - A tile (`button.gift`) on that member's list.
 
 ## Driving it with Playwright (`verify/journey.spec.ts`)
