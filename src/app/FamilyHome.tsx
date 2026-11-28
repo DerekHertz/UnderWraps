@@ -4,7 +4,7 @@ import type { ShoppingList } from "@/claims/totals";
 import type { FamilyId, MemberId } from "@/db/ids";
 import { ADD_PATH } from "@/drafts/paths";
 import { KIDS_PATH } from "@/kids/paths";
-import { managedBy, wishCount } from "@/lists/labels";
+import { firstName, managedBy, wishCount } from "@/lists/labels";
 import type { MemberCard, OtherMemberCard } from "@/lists/listView";
 import { MY_LIST_PATH, memberPath } from "@/lists/paths";
 import { getHome } from "@/lists/queries";
@@ -13,7 +13,6 @@ import { Card } from "@/ui/Card";
 import { PersonBundle } from "@/ui/cloth/PersonBundle";
 import { joinNames } from "@/ui/claim";
 import { cx } from "@/ui/cx";
-import { shortName } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
 import { Band, SnowSheet } from "@/ui/shell/Band";
 
@@ -309,11 +308,6 @@ function ShoppingSummary({ shopping, className }: { shopping: ShoppingList; clas
       </Link>
     </Card>
   );
-}
-
-/** "Ruth Castellano" -> "Ruth", "Grandma Ruth" -> "Ruth". */
-function firstName(name: string) {
-  return shortName(name).split(/s+/)[0] || name;
 }
 
 function plural(n: number, one: string) {

@@ -1,4 +1,5 @@
 import type { MemberId } from "@/db/ids";
+import { shortName } from "@/ui/gift";
 import type { Person } from "./listView";
 
 // The words list pages use for counts and people. Pure, so pages and tests share them.
@@ -7,6 +8,14 @@ import type { Person } from "./listView";
 export function wishCount(n: number): string {
   if (n === 0) return "No wishes yet";
   return n === 1 ? "1 wish" : `${n} wishes`;
+}
+
+/**
+ * The name the family calls someone by, for short lists of people: "Ruth Castellano" and "Grandma
+ * Ruth" are both "Ruth". A one-word name stays whole.
+ */
+export function firstName(name: string): string {
+  return shortName(name).trim().split(/\s+/)[0] || name;
 }
 
 /** "Managed by Ann", "Managed by you and Ben", "Managed by Ann, Ben and Cal". */

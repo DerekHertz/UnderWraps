@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { MemberId } from "@/db/ids";
-import { managedBy, storeOf, wishCount } from "./labels";
+import { firstName, managedBy, storeOf, wishCount } from "./labels";
 
 const person = (id: string, displayName: string) => ({ id: id as MemberId, displayName });
 const me = "me" as MemberId;
 
 describe("list labels", () => {
+  it("calls people by their first name, whatever letters it has", () => {
+    expect(
+      [
+        "Ruth Castellano",
+        "Daniel Castellano",
+        "Grandma Ruth",
+        "Sam",
+        "  Priya   Shah ",
+        "Jo-Anne Smith",
+      ].map(firstName),
+    ).toEqual(["Ruth", "Daniel", "Ruth", "Sam", "Priya", "Jo-Anne"]);
+  });
+
   it("counts wishes", () => {
     expect([0, 1, 9].map(wishCount)).toEqual(["No wishes yet", "1 wish", "9 wishes"]);
   });
