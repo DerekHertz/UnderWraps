@@ -2,8 +2,8 @@ import { expect as baseExpect, test, type Page, type TestInfo } from "@playwrigh
 import { expectNotFoundPage } from "./not-found";
 import { PORT, TEST_AUTH_URL } from "./servers";
 
-// The app's own not-found page (#56): what an unknown address, a denied member page and a stale
-// kid editor bookmark show, on the production build and on the test sign-in server.
+// The app's own not-found page (#56) for an unknown address (production build) and a stale kid
+// editor bookmark (test sign-in server). Denied member pages: e2e/family-home.spec.ts.
 const expect = baseExpect.configure({ timeout: 20_000 });
 
 async function shoot(page: Page, testInfo: TestInfo, name: string) {
