@@ -75,7 +75,6 @@ describe("the verify skill's docs match the journey", () => {
     const mapped = [...readme.matchAll(/^- \[[^\]]+\]\([^)]+\) \(([^)]+)\)/gm)].flatMap(
       ([, list]) => [...list.matchAll(/`([a-z-]+)`/g)].map(([, id]) => id),
     );
-    expect(mapped.filter((id) => !ids.includes(id))).toEqual([]);
-    expect(ids.filter((id) => !mapped.includes(id))).toEqual([]);
+    expect(mapped.toSorted()).toEqual(ids.toSorted());
   });
 });

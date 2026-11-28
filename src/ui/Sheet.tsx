@@ -19,10 +19,14 @@ const FOCUSABLE =
  * Built on <dialog>.showModal(), so the page behind is inert. Focus moves to the element marked
  * data-autofocus (or the first focusable), Tab wraps inside, and Esc or a tap on the scrim calls
  * onClose. Returning focus to the opener is the caller's job, since only it knows the opener.
+ *
+ * `busy` while the sheet's action is in flight: Esc and the scrim do nothing, and the dialog is
+ * aria-busy, so the sheet that sent the action is still there to show what it did.
  */
 export function Sheet({
   open,
   onClose,
+  busy = false,
   labelledBy,
   className,
   style,
@@ -30,6 +34,7 @@ export function Sheet({
 }: {
   open: boolean;
   onClose: () => void;
+  busy?: boolean;
   labelledBy: string;
   className?: string;
   style?: CSSProperties;
@@ -82,16 +87,17 @@ export function Sheet({
     <dialog
       ref={ref}
       aria-labelledby={labelledBy}
+      aria-busy={busy || undefined}
       className={cx("sheet", className)}
       style={style}
       onCancel={(event) => {
         // Esc: keep React in charge of open/closed.
         event.preventDefault();
-        onClose();
+        if (!busy) onClose();
       }}
       onClick={(event) => {
         // A click on the dialog element itself (not its content) is a click on the scrim.
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !busy) onClose();
       }}
       onKeyDown={trapTab}
     >

@@ -72,7 +72,7 @@ export type LeaveState =
   | { status: "retry" }
   /**
    * You confirmed deleting the family as its last adult, but someone joined first: you left, and
-   * the family stays for them. The sheet says so; the page under it still shows the family.
+   * the family stays for them. A notice says so (LeftFamilyKept), over the refreshed page.
    */
   | { status: "left_family_kept" };
 
@@ -95,8 +95,12 @@ export async function leaveFamilyAction(
   const result = await leaveFamily(await getDb(), user.id, memberId.data, typed);
   switch (result.status) {
     case "left":
-      // A typed name means the sheet asked to delete the family: tell them it's still there.
-      if (typed !== null) return { status: "left_family_kept" };
+      // A typed name means the sheet asked to delete the family: tell them it's still there, and
+      // bring the page under the notice up to date (you're not in a family any more).
+      if (typed !== null) {
+        refresh();
+        return { status: "left_family_kept" };
+      }
       redirect("/");
     case "family_deleted":
       redirect("/");

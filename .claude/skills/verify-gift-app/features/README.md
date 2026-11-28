@@ -25,7 +25,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - [Sign in](./sign-in.md) (`sign-in`): the test-only credentials sign-in on `next dev`.
 - [Family and invite](./family-invite.md) (`create-family`, `copy-invite`, `second-user-joins`): create a family, copy its invite link, a second user joins.
-- [Kids](./kids.md) (`add-kid`, `add-kid-items`, `manager-sees-kid-claims`): add a kid profile and fill its list as the manager.
+- [Kids](./kids.md) (`add-kid`, `add-kid-items`): add a kid profile and fill its list as the manager.
 - [Wishes](./wishes.md) (`add-items`, `autofill-link`, `picture-on-list`): add wishes with link and price to My list; link autofill fills one from a pasted link.
 - [Import and share](./import-share.md) (`import-links`, `import-review`, `share-add`): paste many links, review the drafts, add or discard each; open a shared link at `/add`.
 - [Browse and unwrap](./browse-unwrap.md) (`browse-member-list`, `picture-in-detail`, `unwrap-tile`): open a member's list from the family home and untie a tile.
