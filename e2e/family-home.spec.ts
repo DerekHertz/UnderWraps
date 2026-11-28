@@ -264,6 +264,8 @@ async function textOffScreen(page: Page) {
     const range = document.createRange();
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent?.trim()) continue;
+      // Screen-reader-only text (`sr-only`) sits in a 1px box on purpose.
+      if ((node.parentElement?.getBoundingClientRect().width ?? 0) <= 1) continue;
       range.selectNodeContents(node);
       const right = Math.max(0, ...[...range.getClientRects()].map((r) => r.right));
       if (right > width + 0.5) off.push(`${node.textContent.trim().slice(0, 40)}… (${right}px)`);
