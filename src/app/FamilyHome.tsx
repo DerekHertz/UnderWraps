@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { SHOPPING_PATH } from "@/claims/paths";
+import { shoppingSummary } from "@/claims/summary";
 import type { ShoppingList } from "@/claims/totals";
 import type { FamilyId, MemberId } from "@/db/ids";
 import { ADD_PATH } from "@/drafts/paths";
 import { KIDS_PATH } from "@/kids/paths";
-import { firstName, managedBy, wishCount } from "@/lists/labels";
+import { managedBy, wishCount } from "@/lists/labels";
 import type { MemberCard, OtherMemberCard } from "@/lists/listView";
 import { MY_LIST_PATH, memberPath } from "@/lists/paths";
 import { getHome } from "@/lists/queries";
@@ -239,25 +240,12 @@ function MyRow({ me }: { me: MemberCard }) {
 }
 
 /**
- * What you're getting, from your own shopping list: "You're getting 4 gifts for Ruth, Tom and
- * Daniel · 1 bought", with the way to it. Only ever your own gifts for other people.
+ * What you're getting, from your own shopping list (see shoppingSummary), with the way to it. Only
+ * ever your own gifts for other people.
  */
 function ShoppingSummary({ shopping, className }: { shopping: ShoppingList; className?: string }) {
-  const { people, totals } = shopping;
-  // First names, as the family says them: "for Ruth, Tom and Daniel".
-  const names = joinNames(people.map((p) => firstName(p.displayName)));
-  const heading =
-    totals.claimed > 0
-      ? `You're getting ${plural(totals.claimed, "gift")}`
-      : totals.group > 0
-        ? `You're in on ${plural(totals.group, "group gift")}`
-        : "Nothing to buy yet";
-  const line =
-    people.length === 0
-      ? "Open someone's list and pick a gift. It shows up here."
-      : totals.claimed > 0
-        ? `for ${names}${totals.bought > 0 ? ` · ${totals.bought} bought` : ""}`
-        : `for ${names}`;
+  const { people } = shopping;
+  const { heading, line } = shoppingSummary(shopping);
   return (
     <Card
       className={cx("grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 p-4", className)}
@@ -308,8 +296,4 @@ function ShoppingSummary({ shopping, className }: { shopping: ShoppingList; clas
       </Link>
     </Card>
   );
-}
-
-function plural(n: number, one: string) {
-  return `${n} ${n === 1 ? one : `${one}s`}`;
 }
