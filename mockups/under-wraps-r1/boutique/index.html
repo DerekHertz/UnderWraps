@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evergreen · Under Wraps system</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gloock&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+/* Evergreen: shared tokens and components */
+:root {
+  color-scheme: light dark;
+  --ground: #F2F4F1;
+  --surface: #FFFFFF;
+  --ink: #0F1C18;
+  --ink-2: #4A5853;
+  --line: #DCE1DC;
+  --line-2: #7A8A84;
+  --ever: #0F3B2E;
+  --ever-deep: #0A2A21;
+  --ever-tint: #E4ECE7;
+  --midnight: #0E1424;
+  --brass: #B08A45;
+  --brass-lt: #D8BA7A;
+  --brass-ink: #7A5B22;
+  --oxblood: #6B1324;
+  --plinth: #E6EBE7;
+  --link: #0F3B2E;
+  --primary-bg: #0F3B2E;
+  --primary-ink: #FFFFFF;
+  --primary-hover: #0A2A21;
+  --focus: #0F3B2E;
+  --ribbon: #B08A45;
+  --ribbon-edge: #8A6A30;
+  --disabled-bg: #E3E7E4;
+  --disabled-ink: #5A6661;
+  --shadow: 0 1px 2px rgba(15, 28, 24, .06), 0 14px 30px -20px rgba(15, 28, 24, .38);
+  --font-d: "Gloock", Georgia, "Times New Roman", serif;
+  --font-u: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --gutter: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0E1424;
+    --surface: #161D30;
+    --ink: #EEF1EC;
+    --ink-2: #AAB3AE;
+    --line: #263049;
+    --line-2: #6B7A86;
+    --ever-tint: #1B2E33;
+    --plinth: #1D2639;
+    --brass-ink: #D8BA7A;
+    --link: #D8BA7A;
+    --primary-bg: #D8BA7A;
+    --primary-ink: #0E1424;
+    --primary-hover: #E6CD95;
+    --focus: #D8BA7A;
+    --disabled-bg: #222B40;
+    --disabled-ink: #A3ACA8;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 18px 34px -22px rgba(0, 0, 0, .75);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; background: var(--ground); scrollbar-color: var(--line-2) var(--ground); }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 16px/1.5 var(--font-u);
+  font-feature-settings: "ss01" 0;
+  caret-color: var(--brass);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--brass-lt); color: #0E1424; }
+h1, h2, h3, h4 { margin: 0; font-weight: 400; text-wrap: balance; }
+p { margin: 0; }
+img { display: block; max-width: 100%; }
+a { color: var(--link); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.num { font-variant-numeric: lining-nums; }
+
+.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.i-sm { width: 18px; height: 18px; }
+
+/* ---------- Shell: the evergreen band ---------- */
+.band {
+  position: relative;
+  background-color: var(--ever);
+  background-image: repeating-linear-gradient(90deg, rgba(216, 186, 122, .07) 0 1px, transparent 1px 8px);
+  color: #FFFFFF;
+  border-bottom: 1px solid var(--brass);
+  margin-bottom: 4px;
+}
+.band::after { content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 1px; background: var(--brass); opacity: .7; }
+.band-in { max-width: 1440px; margin: 0 auto; padding: 0 var(--gutter); height: 60px; display: flex; align-items: center; gap: 24px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: #FFFFFF; text-decoration: none; min-height: 44px; }
+.brand svg { width: 32px; height: 32px; }
+.brand span { font: 400 20px/1 var(--font-d); letter-spacing: .005em; white-space: nowrap; }
+.nav { display: none; gap: 4px; margin-left: 12px; }
+.nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: #D6DED9; text-decoration: none; font-weight: 500; font-size: 15px; border-radius: 3px; }
+.nav a:hover { color: #FFFFFF; background: rgba(255, 255, 255, .06); }
+.nav a[aria-current="page"] { color: #FFFFFF; text-decoration: underline; text-decoration-color: var(--brass-lt); text-decoration-thickness: 2px; text-underline-offset: 9px; }
+.season { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--brass-lt); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.season .i { width: 18px; height: 18px; }
+.season .long { display: none; }
+.me-chip { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; text-decoration: none; }
+.me-chip span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--brass-lt); color: #FFFFFF; font: 400 16px/1 var(--font-d); }
+.me-chip { display: none; }
+
+/* Phone tab bar */
+.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  background: var(--surface); border-top: 1px solid var(--line);
+  padding: 4px 4px calc(6px + env(safe-area-inset-bottom));
+}
+.tabs a { display: grid; justify-items: center; gap: 2px; min-height: 54px; padding-top: 7px; color: var(--ink-2); text-decoration: none; font-size: 13px; font-weight: 600; }
+.tabs a .i { width: 22px; height: 22px; }
+.tabs a[aria-current="page"] { color: var(--ink); }
+.tabs a[aria-current="page"] .i { color: var(--brass-ink); }
+body.has-tabs { padding-bottom: 76px; }
+
+@media (min-width: 900px) {
+  :root { --gutter: 48px; }
+  .band-in { height: 68px; }
+  .brand span { font-size: 24px; }
+  .brand svg { width: 34px; height: 34px; }
+  .season { font-size: 14px; gap: 8px; }
+  .nav { display: flex; }
+  .season .long { display: inline; }
+  .season .short { display: none; }
+  .me-chip { display: inline-grid; }
+  .tabs { display: none; }
+  body.has-tabs { padding-bottom: 0; }
+}
+
+/* ---------- Page frame ---------- */
+.page { max-width: 1440px; margin: 0 auto; padding: 24px var(--gutter) 48px; }
+@media (min-width: 900px) { .page { padding: 44px var(--gutter) 80px; } }
+.crumb { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -6px; padding: 0 6px; color: var(--ink-2); text-decoration: none; font-weight: 500; font-size: 15px; }
+.crumb:hover { color: var(--ink); }
+.h1 { font: 400 34px/1.08 var(--font-d); letter-spacing: -.01em; }
+.h2 { font: 400 24px/1.15 var(--font-d); }
+.lede { color: var(--ink-2); font-size: 17px; }
+@media (min-width: 900px) { .h1 { font-size: 56px; line-height: 1.02; letter-spacing: -.015em; } .h2 { font-size: 26px; } }
+
+/* ---------- Buttons ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 18px; border-radius: 4px; border: 1px solid transparent;
+  font: 600 15px/1.1 var(--font-u); text-decoration: none; cursor: pointer; white-space: nowrap;
+  transition: background-color .16s ease-out, border-color .16s ease-out, transform .12s ease-out, color .16s;
+}
+.btn:active { transform: translateY(1px); }
+.btn-primary { background: var(--primary-bg); color: var(--primary-ink); }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-secondary { background: transparent; color: var(--ink); border-color: var(--ink); }
+.btn-secondary:hover { background: var(--ever-tint); }
+.btn-quiet { background: transparent; color: var(--ink-2); padding: 0 10px; }
+.btn-quiet:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.btn-lg { min-height: 48px; padding: 0 22px; font-size: 16px; }
+.btn-block { width: 100%; }
+.btn:disabled, .btn[aria-disabled="true"] { background: var(--disabled-bg); color: var(--disabled-ink); border-color: transparent; cursor: not-allowed; }
+.btn-icon { width: 44px; padding: 0; }
+.btn-on-band { background: transparent; color: #FFFFFF; border-color: rgba(255, 255, 255, .7); }
+.btn-on-band:hover { background: rgba(255, 255, 255, .08); }
+
+/* ---------- Inputs ---------- */
+.field { display: grid; gap: 6px; }
+.label { font-weight: 600; font-size: 15px; }
+.hint { font-size: 14px; color: var(--ink-2); }
+.input {
+  width: 100%; min-height: 48px; padding: 0 14px; border-radius: 4px;
+  border: 1px solid var(--line-2); background: var(--surface); color: var(--ink);
+  font: 400 16px/1.3 var(--font-u);
+}
+textarea.input { padding: 12px 14px; min-height: 88px; resize: vertical; }
+.input::placeholder { color: var(--ink-2); }
+.input:focus, .input.is-focus { outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--ink); }
+.input.is-error { border-color: #A3243B; }
+.err { color: #A3243B; font-size: 14px; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .input.is-error { border-color: #F08A9A; } .err { color: #F08A9A; } }
+.money { position: relative; }
+.money .input { padding-left: 30px; }
+.money::before { content: "$"; position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--ink-2); }
+
+/* Switch */
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); cursor: pointer; }
+.switch .t { display: grid; }
+.switch .t b { font-weight: 600; }
+.switch .t small { font-size: 14px; color: var(--ink-2); }
+.track { flex: none; position: relative; width: 48px; height: 28px; border-radius: 14px; background: var(--line-2); transition: background .16s; }
+.track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .18s cubic-bezier(.2,.8,.2,1); }
+.switch[aria-checked="true"] .track { background: var(--ever); }
+.switch[aria-checked="true"] .track::after { transform: translateX(20px); }
+@media (prefers-color-scheme: dark) { .switch[aria-checked="true"] .track { background: var(--brass-lt); } .switch[aria-checked="true"] .track::after { background: #0E1424; } }
+
+/* ---------- Gift card ---------- */
+.gift { position: relative; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.gift .ph { position: relative; aspect-ratio: 4 / 5; background: var(--plinth); overflow: hidden; }
+.gift .ph img { width: 100%; height: 100%; object-fit: cover; }
+.gift .bd { display: flex; flex-direction: column; gap: 4px; padding: 16px 16px 18px; flex: 1; }
+.gift h3 { font: 400 20px/1.18 var(--font-d); }
+.gift .meta { font-size: 14px; color: var(--ink-2); }
+.gift .price { font-weight: 600; font-size: 17px; font-variant-numeric: lining-nums; margin-top: 2px; }
+.gift .note { font-size: 14px; color: var(--ink-2); font-style: italic; }
+.gift .foot { margin-top: auto; padding-top: 14px; display: grid; gap: 10px; }
+.gift .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.topwish {
+  position: absolute; top: 12px; left: 12px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 8px;
+  background: var(--surface); color: var(--ink); border-radius: 3px;
+  font-size: 13px; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.18);
+}
+.topwish .i { width: 16px; height: 16px; color: var(--brass-ink); fill: var(--brass-lt); stroke: var(--brass-ink); }
+
+/* The brass ribbon: one job, "someone has this" */
+.ribbon { position: absolute; top: 0; right: 0; z-index: 1; width: 42%; max-width: 132px; aspect-ratio: 1; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(10, 20, 16, .28)); }
+.ribbon .r { stroke: var(--ribbon); stroke-width: 26; fill: none; stroke-dasharray: 110; stroke-dashoffset: 0; }
+.ribbon .e { stroke: var(--ribbon-edge); stroke-width: 1; fill: none; }
+.ribbon .s { stroke: #F1DFB4; stroke-width: .9; opacity: .55; fill: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ribbon.is-tying .r { animation: tie .26s cubic-bezier(.16, 1, .3, 1) both; }
+  @keyframes tie { from { stroke-dashoffset: 110; } }
+}
+
+/* The wax seal: one job, "bought" */
+.seal { position: absolute; z-index: 2; top: 10px; right: 10px; width: 64px; height: 64px; transform: rotate(-9deg); filter: drop-shadow(0 3px 4px rgba(40, 6, 12, .35)); }
+@media (prefers-reduced-motion: no-preference) {
+  .seal.is-pressing { animation: press .42s cubic-bezier(.16, 1, .3, 1) both; }
+  @keyframes press { from { transform: rotate(-9deg) scale(1.06); filter: drop-shadow(0 10px 12px rgba(40, 6, 12, .3)); } }
+}
+
+/* Status lines under the photo */
+.st { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; min-height: 24px; }
+.st .i { color: var(--brass-ink); }
+.st-you { padding: 10px 12px; border-radius: 4px; background: var(--ever-tint); color: var(--ink); }
+.st-bought { color: var(--ink-2); }
+.st-bought svg.mini { width: 22px; height: 22px; flex: none; }
+
+/* Chip-in: names strung on a brass thread, never amounts */
+.thread { position: relative; display: flex; justify-content: space-between; gap: 6px; padding: 2px 0; }
+.thread::before { content: ""; position: absolute; left: 8px; right: 8px; top: 50%; height: 1px; background: var(--brass); }
+.thread span { position: relative; padding: 3px 10px; border: 1px solid var(--brass); border-radius: 999px; background: var(--surface); font-size: 13px; font-weight: 600; }
+.thread span.you { background: var(--ever-tint); }
+
+/* Member monogram */
+.mono { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 50%; border: 1px solid var(--brass); background: var(--surface); font: 400 20px/1 var(--font-d); color: var(--ink); }
+.tag { white-space: nowrap; flex: none; display: inline-flex; align-items: center; padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 3px; font-size: 13px; font-weight: 600; color: var(--ink); }
+
+/* Panels */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 20px; }
+.panel-ever { background-color: var(--ever); background-image: repeating-linear-gradient(90deg, rgba(216, 186, 122, .07) 0 1px, transparent 1px 8px); color: #FFFFFF; border-color: var(--ever); }
+.panel-ever .hint, .panel-ever p { color: #C9D2CD; }
+@media (min-width: 900px) { .panel { padding: 24px; } }
+
+
+.dk {
+  --ground: #0E1424; --surface: #161D30; --ink: #EEF1EC; --ink-2: #AAB3AE; --line: #263049; --line-2: #6B7A86;
+  --ever-tint: #1B2E33; --plinth: #1D2639; --brass-ink: #D8BA7A; --link: #D8BA7A; --primary-bg: #D8BA7A; --primary-ink: #0E1424;
+  --primary-hover: #E6CD95; --focus: #D8BA7A; --disabled-bg: #222B40; --disabled-ink: #A3ACA8;
+  background: var(--ground); color: var(--ink);
+}
+.lt {
+  --ground: #F2F4F1; --surface: #FFFFFF; --ink: #0F1C18; --ink-2: #4A5853; --line: #DCE1DC; --line-2: #7A8A84;
+  --ever-tint: #E4ECE7; --plinth: #E6EBE7; --brass-ink: #7A5B22; --link: #0F3B2E; --primary-bg: #0F3B2E; --primary-ink: #FFFFFF;
+  --primary-hover: #0A2A21; --focus: #0F3B2E; --disabled-bg: #E3E7E4; --disabled-ink: #5A6661;
+  background: var(--ground); color: var(--ink);
+}
+.sheet { max-width: 1440px; margin: 0 auto; padding: 0 var(--gutter) 96px; }
+.sec { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 48px; padding: 56px 0; border-top: 1px solid var(--line); }
+.sec > header h2 { font: 400 30px/1.1 var(--font-d); }
+.sec > header p { color: var(--ink-2); margin-top: 10px; font-size: 15px; }
+.intro { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; padding: 64px 0 56px; align-items: center; }
+.intro h1 { font: 400 72px/.98 var(--font-d); letter-spacing: -.015em; }
+.intro p { color: var(--ink-2); font-size: 19px; margin-top: 20px; max-width: 34em; }
+.lockups { display: grid; gap: 12px; }
+.lockup { display: flex; align-items: center; gap: 16px; padding: 28px 32px; border-radius: 6px; }
+.lockup svg { width: 64px; height: 64px; }
+.lockup span { font: 400 40px/1 var(--font-d); }
+.lockup.on-ever { background-color: #0F3B2E; background-image: repeating-linear-gradient(90deg, rgba(216, 186, 122, .07) 0 1px, transparent 1px 8px); color: #FFFFFF; }
+.lockup.on-light { background: #FFFFFF; color: #0F1C18; border: 1px solid #DCE1DC; }
+.lockup.on-mid { background: #0E1424; color: #EEF1EC; }
+.icons-row { display: flex; align-items: flex-end; gap: 32px; }
+.icons-row figure { margin: 0; display: grid; gap: 8px; justify-items: center; font-size: 13px; color: var(--ink-2); }
+.type-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.type-row small { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.pal { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.pal > div { border-radius: 6px; padding: 24px; border: 1px solid var(--line); }
+.pal h3 { font: 400 22px/1.2 var(--font-d); margin-bottom: 16px; }
+.sw { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.sw i { width: 44px; height: 32px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(127, 127, 127, .3); }
+.sw b { font-weight: 600; display: block; }
+.sw span { color: var(--ink-2); }
+.sw code { font: 500 13px/1 var(--font-u); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.demo { display: grid; gap: 20px; }
+.demo-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.demo-pair > div { border-radius: 6px; padding: 28px; border: 1px solid var(--line); display: grid; gap: 18px; align-content: start; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.btn.is-focus { outline: 2px solid var(--focus); outline-offset: 3px; }
+.btn.is-hover.btn-primary { background: var(--primary-hover); }
+.cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+.cards .gift h3 { font-size: 18px; }
+.cards .gift .bd { padding: 14px; }
+.cards figcaption { font-size: 13px; color: var(--ink-2); margin-bottom: 8px; font-weight: 600; }
+.cards figure { margin: 0; display: flex; flex-direction: column; }
+.cards figure .gift { flex: 1; }
+.ico-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+.ico-grid div { display: grid; justify-items: center; gap: 8px; padding: 18px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); font-size: 13px; color: var(--ink-2); }
+.ico-grid .i { width: 24px; height: 24px; color: var(--ink); }
+.sig { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.sig > div { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 24px; display: grid; gap: 14px; align-content: start; }
+.sig h3 { font: 400 22px/1.2 var(--font-d); }
+.sig p { color: var(--ink-2); font-size: 15px; }
+.plate { position: relative; height: 180px; border-radius: 4px; background: var(--plinth); overflow: hidden; }
+.plate .ribbon { width: 150px; max-width: none; }
+.plate .seal { width: 92px; height: 92px; top: 44px; right: auto; left: calc(50% - 46px); }
+.plate.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: transparent; }
+.plate.two > div { position: relative; background: var(--plinth); border-radius: 4px; overflow: hidden; }
+.plate.two .ribbon { width: 120px; }
+.pewter { --ribbon: #8E979B; --ribbon-edge: #6E777B; }
+.plate.two small { position: absolute; left: 10px; bottom: 8px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.ratios { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ratios th, .ratios td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+.ratios th { font-weight: 600; color: var(--ink-2); }
+.ratios td:last-child, .ratios th:last-child { text-align: right; }
+.chip { display: inline-block; width: 14px; height: 14px; border-radius: 2px; vertical-align: -2px; margin-right: 4px; box-shadow: inset 0 0 0 1px rgba(127,127,127,.4); }
+.secret { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 15px; }
+.secret .badge { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: #0F3B2E; color: #D8BA7A; }
+.seg { display: inline-flex; padding: 3px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--surface); }
+.seg button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 3px; background: transparent; font-weight: 600; font-size: 15px; color: var(--ink-2); }
+.seg button[aria-checked="true"] { background: var(--ink); color: var(--ground); }
+@media (max-width: 899px) {
+  .sec, .intro, .pal, .demo-pair, .sig { grid-template-columns: 1fr; }
+  .cards { grid-template-columns: 1fr 1fr; }
+  .ico-grid { grid-template-columns: repeat(4, 1fr); }
+  .intro h1 { font-size: 44px; }
+}
+
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-family" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16.2 14.1c2.7.4 4.8 2.7 4.8 5.9"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r=".9"/><circle cx="4.8" cy="12" r=".9"/><circle cx="4.8" cy="17.5" r=".9"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.5 8.5h13l-1 11.5h-11z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c0-4.1 3.4-7.3 7.5-7.3s7.5 3.2 7.5 7.3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.5 13.5a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1.1 1.1"/><path d="M13.5 10.5a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1.1-1.1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.2 5.6.7-4.1 3.9 1 5.6-5-2.7-5 2.7 1-5.6-4.1-3.9 5.6-.7z"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6.5 7l1 13h9l1-13M9.5 7V4.5h5V7"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 8L12 3.5 16.5 8M5 13.5v6.5h14v-6.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M4.5 11h15v9h-15zM3.5 7.5h17V11h-17zM12 7.5V20"/><path d="M12 7.5C10.6 4.6 7.2 4 7.2 6s3 1.5 4.8 1.5M12 7.5c1.4-2.9 4.8-3.5 4.8-1.5S13.8 7.5 12 7.5"/></symbol>
+    <symbol id="i-bow" viewBox="0 0 24 24"><path d="M12 11.5C10 8.5 4.5 6 4 9.2s3.4 3.6 8 2.3c4.6 1.3 8.5.9 8-2.3s-6-.7-8 2.3z"/><path d="M12 11.5l-3.2 8M12 11.5l3.2 8"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1"/><path d="M15.5 8.5V5.5a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="1"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h3M11 17h9"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5.5" y="5" width="13" height="15.5" rx="1"/><path d="M9 5V3.5h6V5M9 11h6M9 15h4"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5l-8.5 8.5M17.5 14v5.5h-13v-13H10"/></symbol>
+    <symbol id="i-kid" viewBox="0 0 24 24"><circle cx="12" cy="6.5" r="2.8"/><path d="M7 12.5l5-2 5 2M12 10.5v5M9 21l3-5.5 3 5.5"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/></symbol>
+    <symbol id="seal" viewBox="0 0 100 100"><path fill="#6B1324" d="M97.7 50.0L98.1 53.4L96.3 56.5L94.3 59.4L93.8 62.6L94.0 66.0L93.3 69.3L91.1 71.9L88.8 74.2L86.7 76.7L84.1 78.6L80.5 79.5L77.1 80.1L75.1 82.1L74.0 85.6L72.6 89.1L70.0 91.1L67.0 92.0L64.0 93.2L61.2 94.8L58.1 95.7L54.8 95.6L51.6 96.1L48.3 97.6L44.9 98.6L41.7 97.2L39.1 93.8L36.8 90.7L34.2 89.1L31.4 88.2L28.8 86.8L26.2 85.2L23.2 84.3L19.8 83.5L17.2 81.7L15.9 78.6L14.8 75.6L12.3 73.6L8.6 72.0L5.7 69.7L4.5 66.6L4.1 63.1L3.8 59.8L4.0 56.5L5.6 53.1L7.7 50.0L8.3 47.1L7.2 44.0L6.3 40.7L7.3 37.7L9.5 35.2L11.0 32.7L11.7 29.6L12.5 26.5L13.9 23.8L15.1 20.7L15.8 17.0L16.9 13.2L19.6 11.2L23.7 11.0L27.6 11.2L30.6 10.2L33.2 8.5L36.2 7.6L39.4 7.5L42.4 7.0L45.4 6.1L48.5 6.1L51.5 7.6L54.3 9.1L57.3 8.5L60.9 6.5L64.6 5.1L67.9 5.7L70.8 7.3L73.8 8.8L76.6 10.6L78.6 13.4L80.0 16.7L81.9 19.2L84.8 20.8L87.6 22.7L88.6 25.9L88.1 29.7L87.9 33.1L89.1 35.8L90.7 38.3L91.8 41.1L93.1 43.9L95.4 46.8L97.7 50.0Z"/><circle cx="50.5" cy="51" r="30" fill="none" stroke="#4A0B17" stroke-width="3"/><circle cx="49.5" cy="50" r="30" fill="none" stroke="#9A3446" stroke-width="1.2"/><ellipse cx="33" cy="28" rx="13" ry="5" transform="rotate(-32 33 28)" fill="#fff" opacity=".13"/><text x="50.6" y="61.6" text-anchor="middle" font-family="Gloock, Georgia, serif" font-size="29" fill="#4A0B17">UW</text><text x="49.6" y="60.6" text-anchor="middle" font-family="Gloock, Georgia, serif" font-size="29" fill="#A8475A">UW</text></symbol>
+    <symbol id="logo-seal" viewBox="0 0 100 100"><path fill="#D8BA7A" d="M97.7 50.0L98.1 53.4L96.3 56.5L94.3 59.4L93.8 62.6L94.0 66.0L93.3 69.3L91.1 71.9L88.8 74.2L86.7 76.7L84.1 78.6L80.5 79.5L77.1 80.1L75.1 82.1L74.0 85.6L72.6 89.1L70.0 91.1L67.0 92.0L64.0 93.2L61.2 94.8L58.1 95.7L54.8 95.6L51.6 96.1L48.3 97.6L44.9 98.6L41.7 97.2L39.1 93.8L36.8 90.7L34.2 89.1L31.4 88.2L28.8 86.8L26.2 85.2L23.2 84.3L19.8 83.5L17.2 81.7L15.9 78.6L14.8 75.6L12.3 73.6L8.6 72.0L5.7 69.7L4.5 66.6L4.1 63.1L3.8 59.8L4.0 56.5L5.6 53.1L7.7 50.0L8.3 47.1L7.2 44.0L6.3 40.7L7.3 37.7L9.5 35.2L11.0 32.7L11.7 29.6L12.5 26.5L13.9 23.8L15.1 20.7L15.8 17.0L16.9 13.2L19.6 11.2L23.7 11.0L27.6 11.2L30.6 10.2L33.2 8.5L36.2 7.6L39.4 7.5L42.4 7.0L45.4 6.1L48.5 6.1L51.5 7.6L54.3 9.1L57.3 8.5L60.9 6.5L64.6 5.1L67.9 5.7L70.8 7.3L73.8 8.8L76.6 10.6L78.6 13.4L80.0 16.7L81.9 19.2L84.8 20.8L87.6 22.7L88.6 25.9L88.1 29.7L87.9 33.1L89.1 35.8L90.7 38.3L91.8 41.1L93.1 43.9L95.4 46.8L97.7 50.0Z"/><circle cx="50" cy="50.5" r="31" fill="none" stroke="#0A2A21" stroke-width="2.4"/><text x="50" y="61.5" text-anchor="middle" font-family="Gloock, Georgia, serif" font-size="31" fill="#0A2A21">UW</text></symbol>
+  </defs>
+</svg>
+
+<header class="band"><div class="band-in">
+  <a class="brand" href="index.html"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#logo-seal"/></svg><span>Under Wraps</span></a>
+  <nav class="nav" aria-label="Screens"><a href="home.html">Family home</a><a href="giver.html">Giver list</a><a href="owner.html">My list</a><a href="add.html">Add a wish</a><a href="landing.html">Landing</a></nav>
+  <p class="season"><svg class="i" aria-hidden="true"><use href="#i-bow"/></svg><span class="long">The Christmas season · 28 days</span><span class="short">28 days</span></p>
+</div></header>
+
+<main class="sheet">
+  <section class="intro">
+    <div>
+      <h1>Evergreen</h1>
+      <p>A holiday boutique after hours. Evergreen and midnight carry the shell, brass does the fine work, and two objects carry the secret: a brass ribbon means someone has this, a wax seal means it's bought. Everything else stays quiet, precise and readable for every age at the table.</p>
+    </div>
+    <div class="lockups">
+      <div class="lockup on-ever"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#logo-seal"/></svg><span>Under Wraps</span></div>
+      <div class="lockup on-light"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#logo-seal"/></svg><span>Under Wraps</span></div>
+      <div class="lockup on-mid"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#logo-seal"/></svg><span>Under Wraps</span></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Mark and app icon</h2><p>A brass foil seal with a UW monogram. The icon ties it with a ribbon cross on evergreen.</p></header>
+    <div class="icons-row">
+      <figure><svg width="180" height="180" viewBox="0 0 180 180" role="img" aria-label="App icon, 180 pixels"><use href="#app-icon"/></svg>180</figure>
+      <figure><svg width="64" height="64" viewBox="0 0 180 180" role="img" aria-label="App icon, 64 pixels"><use href="#app-icon"/></svg>64</figure>
+      <figure><svg width="32" height="32" viewBox="0 0 180 180" role="img" aria-label="App icon, 32 pixels"><use href="#app-icon"/></svg>32</figure>
+      <figure style="margin-left:24px"><svg width="96" height="96" viewBox="0 0 100 100" aria-hidden="true"><use href="#logo-seal"/></svg>Seal alone</figure>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Type</h2><p>Gloock for names, headings and the wordmark: sharp, high contrast, festive without script. Schibsted Grotesk does every task, with tabular figures for prices.</p></header>
+    <div>
+      <div class="type-row"><small>Display · Gloock 72/0.98</small><span style="font:400 72px/.98 var(--font-d);letter-spacing:-.015em">The Castellano family</span></div>
+      <div class="type-row"><small>H1 · Gloock 56 (34 phone)</small><span style="font:400 56px/1.02 var(--font-d)">Ruth Castellano</span></div>
+      <div class="type-row"><small>H2 · Gloock 26</small><span style="font:400 26px/1.15 var(--font-d)">My shopping list</span></div>
+      <div class="type-row"><small>Gift name · Gloock 20</small><span style="font:400 20px/1.18 var(--font-d)">Le Creuset Signature Round Dutch Oven, 5.5 qt</span></div>
+      <div class="type-row"><small>Body · Schibsted 16/1.5</small><span>Your family can see who's getting what. You can't, so it stays a surprise.</span></div>
+      <div class="type-row"><small>Label · Schibsted 600 15</small><span style="font-weight:600;font-size:15px">I'll get this · Start a group gift · Mark bought</span></div>
+      <div class="type-row"><small>Price · 600 17 tabular</small><span class="num" style="font-weight:600;font-size:17px">$420.00 · $189.99 · $164.95 · $22.00</span></div>
+      <div class="type-row"><small>Meta · Schibsted 14</small><span style="font-size:14px;color:var(--ink-2)">Sea Salt · lecreuset.com · Updated Nov 24</span></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Colour</h2><p>Committed shell, quiet work surface. Oxblood exists only inside the wax seal. Brass is decoration on light grounds; its text tone is the darker brass ink.</p></header>
+    <div class="pal">
+      <div class="lt">
+        <h3>Light</h3>
+        <div class="sw"><i style="background:#0F3B2E"></i><span><b>Evergreen</b>Shell band, primary button</span><code>#0F3B2E</code></div>
+        <div class="sw"><i style="background:#0A2A21"></i><span><b>Deep evergreen</b>Primary hover, monogram ink</span><code>#0A2A21</code></div>
+        <div class="sw"><i style="background:#F2F4F1"></i><span><b>Porcelain</b>Page ground</span><code>#F2F4F1</code></div>
+        <div class="sw"><i style="background:#FFFFFF"></i><span><b>Surface</b>Cards, panels, inputs</span><code>#FFFFFF</code></div>
+        <div class="sw"><i style="background:#0F1C18"></i><span><b>Ink</b>Text</span><code>#0F1C18</code></div>
+        <div class="sw"><i style="background:#4A5853"></i><span><b>Ink 2</b>Secondary text</span><code>#4A5853</code></div>
+        <div class="sw"><i style="background:#B08A45"></i><span><b>Brass</b>Ribbon, rules, pinstripe</span><code>#B08A45</code></div>
+        <div class="sw"><i style="background:#7A5B22"></i><span><b>Brass ink</b>Brass as text and icons</span><code>#7A5B22</code></div>
+        <div class="sw"><i style="background:#E4ECE7"></i><span><b>Evergreen tint</b>"You're getting this"</span><code>#E4ECE7</code></div>
+        <div class="sw"><i style="background:#6B1324"></i><span><b>Oxblood</b>Wax seal only</span><code>#6B1324</code></div>
+      </div>
+      <div class="dk">
+        <h3>Dark</h3>
+        <div class="sw"><i style="background:#0F3B2E"></i><span><b>Evergreen</b>Shell band stays</span><code>#0F3B2E</code></div>
+        <div class="sw"><i style="background:#0E1424"></i><span><b>Midnight</b>Page ground</span><code>#0E1424</code></div>
+        <div class="sw"><i style="background:#161D30"></i><span><b>Surface</b>Cards, panels, inputs</span><code>#161D30</code></div>
+        <div class="sw"><i style="background:#EEF1EC"></i><span><b>Ink</b>Text</span><code>#EEF1EC</code></div>
+        <div class="sw"><i style="background:#AAB3AE"></i><span><b>Ink 2</b>Secondary text</span><code>#AAB3AE</code></div>
+        <div class="sw"><i style="background:#D8BA7A"></i><span><b>Brass light</b>Primary button, links, focus</span><code>#D8BA7A</code></div>
+        <div class="sw"><i style="background:#1B2E33"></i><span><b>Evergreen tint</b>"You're getting this"</span><code>#1B2E33</code></div>
+        <div class="sw"><i style="background:#1D2639"></i><span><b>Plinth</b>Photo backdrop</span><code>#1D2639</code></div>
+        <div class="sw"><i style="background:#6B7A86"></i><span><b>Input border</b>3.8:1 on surface</span><code>#6B7A86</code></div>
+        <div class="sw"><i style="background:#6B1324"></i><span><b>Oxblood</b>Wax seal only</span><code>#6B1324</code></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Buttons and inputs</h2><p>4px corners, not pills. 44px minimum, 48px for the main action on a phone. Focus is a 2px ring with a 3px gap.</p></header>
+    <div class="demo-pair">
+      <div class="lt">
+        <div class="row"><a class="btn btn-primary" href="#">I'll get this</a><a class="btn btn-primary is-hover" href="#">Hover</a><a class="btn btn-primary is-focus" href="#">Focus</a><button class="btn btn-primary" disabled>Disabled</button></div>
+        <div class="row"><a class="btn btn-secondary" href="#">Start a group gift</a><a class="btn btn-quiet" href="#">Unclaim</a><button class="btn btn-secondary btn-icon" aria-label="Edit"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></button></div>
+        <label class="field"><span class="label">Name</span><input class="input" value="Hydro Flask 32 oz Wide Mouth"></label>
+        <label class="field"><span class="label">Price</span><span class="money"><input class="input is-focus num" value="44.95"></span></label>
+        <label class="field"><span class="label">Product link</span><input class="input is-error" value="hydroflask.com/32-oz"><span class="err">That link didn't open. Check it starts with https:// and try again.</span></label>
+        <div class="switch" role="switch" aria-checked="true"><span class="t"><b>Top wish</b><small>Shows first, marked with a star.</small></span><span class="track"></span></div>
+        <div class="seg" role="radiogroup" aria-label="Adding to"><button role="radio" aria-checked="true">My list</button><button role="radio" aria-checked="false">Leo</button><button role="radio" aria-checked="false">June</button></div>
+      </div>
+      <div class="dk">
+        <div class="row"><a class="btn btn-primary" href="#">I'll get this</a><a class="btn btn-primary is-hover" href="#">Hover</a><a class="btn btn-primary is-focus" href="#">Focus</a><button class="btn btn-primary" disabled>Disabled</button></div>
+        <div class="row"><a class="btn btn-secondary" href="#">Start a group gift</a><a class="btn btn-quiet" href="#">Unclaim</a><button class="btn btn-secondary btn-icon" aria-label="Edit"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></button></div>
+        <label class="field"><span class="label">Name</span><input class="input" value="Hydro Flask 32 oz Wide Mouth"></label>
+        <label class="field"><span class="label">Price</span><span class="money"><input class="input is-focus num" value="44.95"></span></label>
+        <label class="field"><span class="label">Product link</span><input class="input" style="border-color:#F08A9A" value="hydroflask.com/32-oz"><span class="err" style="color:#F08A9A">That link didn't open. Check it starts with https:// and try again.</span></label>
+        <div class="switch" role="switch" aria-checked="false"><span class="t"><b>Top wish</b><small>Shows first, marked with a star.</small></span><span class="track"></span></div>
+        <div class="seg" role="radiogroup" aria-label="Adding to"><button role="radio" aria-checked="true">My list</button><button role="radio" aria-checked="false">Leo</button><button role="radio" aria-checked="false">June</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>The gift card</h2><p>One container. Photo on a tinted plinth at 4:5, name in Gloock, shop and price below. The state lives under the photo in words; the ribbon and seal only confirm it.</p></header>
+    <div class="cards">
+      <figure><figcaption>Available</figcaption><article class="gift"><div class="ph"><img src="../_shared/img/robe.jpg" alt="Grey plush bathrobe"></div><div class="bd"><h3>Brooklinen Super-Plush Robe</h3><p class="meta">Size M · brooklinen.com</p><p class="price">$98.00</p><div class="foot"><div class="acts"><a class="btn btn-primary btn-block" href="#">I'll get this</a></div></div></div></article></figure>
+      <figure><figcaption>Claimed by someone</figcaption><article class="gift"><div class="ph"><img src="../_shared/img/ereader.jpg" alt="E-reader"><svg class="ribbon" viewBox="0 0 100 100" aria-hidden="true"><path class="r" d="M30 -6L106 70"/><path class="e" d="M39.2 -15.2L115.2 60.8M20.8 3.2L96.8 79.2"/><path class="s" d="M32.8 -8.8L108.8 67.2"/></svg></div><div class="bd"><h3>Kindle Paperwhite Signature</h3><p class="meta">amazon.com</p><p class="price">$189.99</p><div class="foot"><p class="st"><svg class="i" aria-hidden="true"><use href="#i-bow"/></svg>Claimed by Marcus</p></div></div></article></figure>
+      <figure><figcaption>Claimed by you</figcaption><article class="gift"><div class="ph"><img src="../_shared/img/herb-garden.jpg" alt="Herb garden"><svg class="ribbon" viewBox="0 0 100 100" aria-hidden="true"><path class="r" d="M30 -6L106 70"/><path class="e" d="M39.2 -15.2L115.2 60.8M20.8 3.2L96.8 79.2"/><path class="s" d="M32.8 -8.8L108.8 67.2"/></svg></div><div class="bd"><h3>AeroGarden Harvest Elite</h3><p class="meta">target.com</p><p class="price">$164.95</p><div class="foot"><p class="st st-you"><svg class="i" aria-hidden="true"><use href="#i-bow"/></svg>You're getting this</p><a class="btn btn-primary btn-block" href="#">Mark bought</a></div></div></article></figure>
+      <figure><figcaption>Group gift</figcaption><article class="gift"><div class="ph"><img src="../_shared/img/dutch-oven.jpg" alt="Dutch oven"><svg class="ribbon" viewBox="0 0 100 100" aria-hidden="true"><path class="r" d="M30 -6L106 70"/><path class="e" d="M39.2 -15.2L115.2 60.8M20.8 3.2L96.8 79.2"/><path class="s" d="M32.8 -8.8L108.8 67.2"/></svg></div><div class="bd"><h3>Le Creuset Dutch Oven</h3><p class="meta">lecreuset.com</p><p class="price">$420.00</p><div class="foot"><p class="st"><svg class="i" aria-hidden="true"><use href="#i-family"/></svg>3 chipping in</p><div class="thread"><span class="you">You</span><span>Daniel</span><span>Elena</span></div></div></div></article></figure>
+      <figure><figcaption>Bought</figcaption><article class="gift"><div class="ph"><img src="../_shared/img/throw.jpg" alt="Throw blanket"><svg class="seal" viewBox="0 0 100 100" aria-hidden="true"><use href="#seal"/></svg></div><div class="bd"><h3>Barefoot Dreams CozyChic Throw</h3><p class="meta">nordstrom.com</p><p class="price">$147.00</p><div class="foot"><p class="st st-bought"><svg class="mini" viewBox="0 0 100 100" aria-hidden="true"><use href="#seal"/></svg>Bought by Priya</p></div></div></article></figure>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Ribbon, seal, season</h2><p>The signature move. Each object has exactly one job, and neither ever appears on the owner's own list.</p></header>
+    <div class="sig">
+      <div>
+        <div class="plate"><svg class="ribbon is-tying" viewBox="0 0 100 100" aria-hidden="true"><path class="r" d="M30 -6L106 70"/><path class="e" d="M39.2 -15.2L115.2 60.8M20.8 3.2L96.8 79.2"/><path class="s" d="M32.8 -8.8L108.8 67.2"/></svg></div>
+        <h3>The ribbon: someone has this</h3>
+        <p>On claim, the ribbon draws across the photo's corner, a 260ms stroke-dashoffset with an exponential ease-out. With reduced motion it simply appears.</p>
+      </div>
+      <div>
+        <div class="plate"><svg class="seal is-pressing" viewBox="0 0 100 100" aria-hidden="true"><use href="#seal"/></svg></div>
+        <h3>The wax seal: it's bought</h3>
+        <p>On Mark bought, the seal presses once: scale 1.06 to 1 while its shadow settles, 420ms. It's the only oxblood in the product.</p>
+      </div>
+      <div>
+        <div class="plate two"><div><svg class="ribbon" viewBox="0 0 100 100" aria-hidden="true"><path class="r" d="M30 -6L106 70"/><path class="e" d="M39.2 -15.2L115.2 60.8M20.8 3.2L96.8 79.2"/><path class="s" d="M32.8 -8.8L108.8 67.2"/></svg><small>Christmas: brass</small></div><div class="pewter"><svg class="ribbon" viewBox="0 0 100 100" aria-hidden="true"><path class="r" d="M30 -6L106 70"/><path class="e" d="M39.2 -15.2L115.2 60.8M20.8 3.2L96.8 79.2"/><path class="s" d="M32.8 -8.8L108.8 67.2"/></svg><small>Birthdays: pewter</small></div></div>
+        <h3>The season</h3>
+        <p>The band carries the occasion and its countdown ("The Christmas season · 28 days") over a fine brass pinstripe. On a birthday the band reads "Leo's birthday · 9 days" and the ribbon turns pewter. Nothing else changes.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>The secret</h2><p>The owner sees one plain line and clean photos: no ribbons, seals, counts, dimming or reordering.</p></header>
+    <div class="demo">
+      <p class="secret"><span class="badge"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg></span><span>Your family can see who's getting what. You can't, so it stays a surprise.</span></p>
+      <p class="hint">Givers get the reverse, once, in the filter rail: "Ruth never sees ribbons, seals or names on her own list. Only givers do."</p>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Icons</h2><p>Drawn for this product: 24px grid, 1.5px stroke, round caps and joins. Shown at 24.</p></header>
+    <div class="ico-grid">
+      <div><svg class="i" aria-hidden="true"><use href="#i-family"/></svg>Family</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>My list</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-bag"/></svg>Shopping</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-user"/></svg>Account</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-kid"/></svg>Kid</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-bow"/></svg>Claimed</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-box"/></svg>Secret</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-star"/></svg>Top wish</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-paste"/></svg>Paste</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-link"/></svg>Link</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Bought</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg>Edit</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Remove</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-share"/></svg>Share</div>
+      <div><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy</div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <header><h2>Contrast</h2><p>Every text pair used on the screens, WCAG 2.2. Body text needs 4.5:1; input borders and focus need 3:1.</p></header>
+    <table class="ratios">
+      <thead><tr><th>Pair</th><th>Use</th><th>Ratio</th></tr></thead>
+      <tbody>
+        <tr><td><i class="chip" style="background:#0F1C18"></i>Ink on surface #FFFFFF</td><td>Body, names</td><td>17.5:1</td></tr>
+        <tr><td><i class="chip" style="background:#0F1C18"></i>Ink on porcelain #F2F4F1</td><td>Headings on ground</td><td>15.8:1</td></tr>
+        <tr><td><i class="chip" style="background:#4A5853"></i>Ink 2 on surface / porcelain / plinth</td><td>Meta, hints</td><td>7.5 / 6.8 / 6.2:1</td></tr>
+        <tr><td><i class="chip" style="background:#FFFFFF"></i>White on evergreen #0F3B2E</td><td>Band, primary button</td><td>12.5:1</td></tr>
+        <tr><td><i class="chip" style="background:#D6DED9"></i>#D6DED9 on evergreen</td><td>Nav links</td><td>9.1:1</td></tr>
+        <tr><td><i class="chip" style="background:#C9D2CD"></i>#C9D2CD on evergreen</td><td>Band and hero body</td><td>8.1:1</td></tr>
+        <tr><td><i class="chip" style="background:#D8BA7A"></i>Brass light on evergreen</td><td>Season line</td><td>6.7:1</td></tr>
+        <tr><td><i class="chip" style="background:#7A5B22"></i>Brass ink on surface / porcelain</td><td>Icons, star</td><td>6.3 / 5.7:1</td></tr>
+        <tr><td><i class="chip" style="background:#0F1C18"></i>Ink on evergreen tint #E4ECE7</td><td>"You're getting this"</td><td>14.6:1</td></tr>
+        <tr><td><i class="chip" style="background:#5A6661"></i>#5A6661 on #E3E7E4</td><td>Disabled button</td><td>4.8:1</td></tr>
+        <tr><td><i class="chip" style="background:#A3243B"></i>#A3243B on surface</td><td>Error</td><td>7.3:1</td></tr>
+        <tr><td><i class="chip" style="background:#7A8A84"></i>#7A8A84 on surface / porcelain</td><td>Input border</td><td>3.6 / 3.3:1</td></tr>
+        <tr><td><i class="chip" style="background:#EEF1EC"></i>Dark: ink on midnight / surface</td><td>Body</td><td>16.1 / 14.7:1</td></tr>
+        <tr><td><i class="chip" style="background:#AAB3AE"></i>Dark: ink 2 on midnight / surface / plinth</td><td>Meta</td><td>8.5 / 7.8 / 7.0:1</td></tr>
+        <tr><td><i class="chip" style="background:#0E1424"></i>Dark: midnight on brass light</td><td>Primary button</td><td>9.8:1</td></tr>
+        <tr><td><i class="chip" style="background:#D8BA7A"></i>Dark: brass light on surface</td><td>Links, icons</td><td>9.0:1</td></tr>
+        <tr><td><i class="chip" style="background:#EEF1EC"></i>Dark: ink on evergreen tint #1B2E33</td><td>"You're getting this"</td><td>12.4:1</td></tr>
+        <tr><td><i class="chip" style="background:#A3ACA8"></i>Dark: #A3ACA8 on #222B40</td><td>Disabled</td><td>6.1:1</td></tr>
+        <tr><td><i class="chip" style="background:#F08A9A"></i>Dark: #F08A9A on surface</td><td>Error</td><td>7.0:1</td></tr>
+        <tr><td><i class="chip" style="background:#6B7A86"></i>Dark: #6B7A86 on surface</td><td>Input border</td><td>3.8:1</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="app-icon" viewBox="0 0 180 180">
+      <rect width="180" height="180" rx="40" fill="#0F3B2E"/>
+      <rect x="77" width="26" height="180" fill="#B08A45"/>
+      <rect y="77" width="180" height="26" fill="#B08A45"/>
+      <path d="M77 0v180M103 0v180M0 77h180M0 103h180" stroke="#8A6A30" stroke-width="1.5"/>
+      <circle cx="90" cy="90" r="50" fill="#0A2A21"/>
+      <use href="#logo-seal" x="44" y="44" width="92" height="92"/>
+    </symbol>
+  </defs>
+</svg>
+</body>
+</html>
