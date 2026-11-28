@@ -106,6 +106,29 @@ async function openLeaveSheet(page: Page) {
   return page.getByRole("dialog");
 }
 
+/**
+ * After the kept-family notice is dismissed, Account (reached by its header link, a client
+ * navigation that can bring back a hidden page with its state) shows no family and no notice.
+ */
+async function expectAccountWithoutNotice(page: Page) {
+  await page.getByRole("banner").getByRole("link", { name: "Account" }).click();
+  await expect(page).toHaveURL(`${TEST_AUTH_URL}/account`);
+  // The home page may still be in the document, hidden; read the one on screen.
+  await expect(page.locator("main").filter({ visible: true })).toContainText("No family yet");
+  await expect(page.getByRole("heading", { name: "You left the Park family" })).toBeHidden();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+/** While `sheet` is busy, focus stays inside it: on arrival, and after Tab and Shift+Tab. */
+async function expectFocusInside(page: Page, sheet: ReturnType<Page["getByRole"]>) {
+  const inside = () => sheet.evaluate((d) => d.contains(document.activeElement));
+  await expect.poll(inside).toBe(true);
+  for (const key of ["Tab", "Shift+Tab", "Shift+Tab", "Tab"]) {
+    await page.keyboard.press(key);
+    expect(await inside(), `focus inside the dialog after ${key}`).toBe(true);
+  }
+}
+
 test("leave from Account: your list goes and you land on the no-family home", async ({
   browser,
 }, testInfo) => {
@@ -210,6 +233,8 @@ test("the last adult's delete keeps the family when someone joined meanwhile, an
   await sheet.getByRole("link", { name: "Done" }).click();
   await expect(cleo).toHaveURL(`${TEST_AUTH_URL}/`);
   await expect(cleo.getByRole("heading", { level: 1, name: "Start your family" })).toBeVisible();
+  // Done dismissed it for good: Account doesn't bring it back.
+  await expectAccountWithoutNotice(cleo);
 
   await dev.reload();
   await expect(
@@ -236,6 +261,7 @@ test("Esc while the kept-family leave is in flight still ends on its outcome, no
   await sheet.getByRole("button", { name: "Leave and delete family" }).click();
   // The server has left Cleo out of the family; she presses Esc before the page hears back.
   await action.held;
+  await expectFocusInside(cleo, sheet);
   await dev.reload();
   await expect(members(dev)).toHaveText([/Dev/]);
   await cleo.keyboard.press("Escape");
@@ -252,10 +278,32 @@ test("Esc while the kept-family leave is in flight still ends on its outcome, no
   await expect(main).not.toContainText("You're in the Park family");
   await expect(main.locator("button", { hasText: "Leave family" })).toHaveCount(0);
   await shoot(cleo, testInfo, "leave-kept-after-esc");
-  // Closing it goes home, like Done.
+  // Closing it goes home, like Done, and for good.
   await cleo.keyboard.press("Escape");
   await expect(cleo).toHaveURL(`${TEST_AUTH_URL}/`);
   await expect(cleo.getByRole("heading", { level: 1, name: "Start your family" })).toBeVisible();
+  await expectAccountWithoutNotice(cleo);
+  await cleo.context().close();
+  await dev.context().close();
+});
+
+test("a tap outside the kept-family notice closes it for good", async ({ browser }, testInfo) => {
+  test.slow();
+  const cleo = await person(browser, testInfo, "Cleo");
+  const link = await createFamily(cleo, "Park");
+  const sheet = await openLeaveSheet(cleo);
+  await expect(sheet.getByRole("heading", { name: "Delete the Park family?" })).toBeVisible();
+  const dev = await person(browser, testInfo, "Dev");
+  await join(dev, link, "Park");
+  await sheet.getByLabel("Type Park to confirm").fill("Park");
+  await sheet.getByRole("button", { name: "Leave and delete family" }).click();
+  await expect(sheet.getByRole("heading", { name: "You left the Park family" })).toBeVisible();
+
+  // The top-left corner is scrim on both the bottom sheet and the centred dialog.
+  await cleo.mouse.click(8, 8);
+  await expect(cleo).toHaveURL(`${TEST_AUTH_URL}/`);
+  await expect(cleo.getByRole("heading", { level: 1, name: "Start your family" })).toBeVisible();
+  await expectAccountWithoutNotice(cleo);
   await cleo.context().close();
   await dev.context().close();
 });
@@ -278,6 +326,7 @@ test("Esc while a leave is in flight can't close the sheet, and the leave still 
   await expect(sheet).toHaveAttribute("aria-busy", "true");
   await expect(sheet.getByRole("button", { name: "Stay" })).toBeDisabled();
   await expect(sheet.getByRole("button", { name: "Leaving…" })).toBeDisabled();
+  await expectFocusInside(ben, sheet);
   action.release();
 
   await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
@@ -308,6 +357,7 @@ test("Esc while a removal is in flight can't close the sheet, and the removal st
   await expect(sheet).toHaveAttribute("aria-busy", "true");
   await expect(sheet.getByRole("button", { name: "Keep Ben" })).toBeDisabled();
   await expect(sheet.getByRole("button", { name: "Removing…" })).toBeDisabled();
+  await expectFocusInside(ann, sheet);
   action.release();
 
   await expect(ann).toHaveURL(`${TEST_AUTH_URL}/`);
