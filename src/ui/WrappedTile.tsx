@@ -9,7 +9,7 @@ import { Icon } from "./icons";
 import { prefersReducedMotion, UNWRAP_MS } from "./motion";
 import { ProductImage } from "./ProductImage";
 import { closeGift, finishUntie, openGift, useOpenStage } from "./openGift";
-import { Sprig } from "./winter/Sprig";
+import { Sprig } from "./cloth/PersonBundle";
 import { Sheet } from "./Sheet";
 import { ClaimTag, GroupTag, PriorityTag } from "./Tag";
 

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Albert_Sans, Kaisei_Opti } from "next/font/google";
 import { APP_DESCRIPTION, APP_NAME } from "@/config/app";
+import { BundleSprite } from "@/ui/cloth/PersonBundle";
 import { WINTER } from "@/ui/winter/winter";
 import "./globals.css";
 
@@ -45,7 +46,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${kaiseiOpti.variable} ${albertSans.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="flex min-h-full flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        <BundleSprite />
+        {children}
+      </body>
     </html>
   );
 }
