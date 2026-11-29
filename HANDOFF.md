@@ -3,6 +3,7 @@
 Snapshot: Sunday, Nov 29, 2026 (America/Los_Angeles). Repo: **DerekHertz/UnderWraps**. It was renamed from gift-app, and GitHub redirects the old name. The local checkout is still `C:\Users\Derek\source\repos\gift-app`.
 
 main HEAD: 3894628, the merge of #86.
+
 - M1 and M2 are complete.
 - The brand milestone "Brand: Under Wraps" is complete except #87, a small focus-ring fix.
 - M3 (family agent) is designed in #60 and waits on Derek's decisions.
@@ -27,6 +28,7 @@ Required CI checks (workflow CI, exact job names): Lint, Typecheck, Unit tests (
 Advisory CI job, not required: `Verify (non-required)` runs `pnpm verify` and uploads `verification-artifacts` (#42). Since #82 it runs only on pushes to main.
 
 Also since #82:
+
 - Draft PRs skip CI until they're marked ready.
 - Playwright browsers are cached.
 - There are no path filters.
@@ -36,6 +38,7 @@ The E2E job took about 16–17 minutes against its 20-minute limit after #79. If
 ## Design
 
 **"Their Cloth"**, approved by Derek on Nov 28, 2026. The full system is in DESIGN.md (source of truth) and PRODUCT.md.
+
 - Fonts: Kaisei Opti for names and titles, Albert Sans for UI.
 - Colors: snow ground, night ink, berry as the only accent, and nine dye cloths. Each person gets one cloth from `clothFor(memberId)`.
 - Wishes are furoshiki bundles. Givers see the wrap state; owners always see the Open form.
@@ -105,6 +108,7 @@ Picked by Derek Nov 25 after first production use. Every merge had Codex APPROVE
   - no server caches; a source scan forbids them.
 
   Member pages got about 2× faster. Closed #75.
+
 - #79: E2E seeds families directly through the test-only `POST /test/seed-family`. It accepts `@example.test` addresses only, JSON only, and same-origin requests only, and returns 404 in production. CI E2E went from 18m25s to about 11.5 min at the time. Closed #73.
 - #82: CI trim (see Stack).
 - #74: README and PRODUCT.md point at the new domain.
@@ -124,6 +128,7 @@ Picked by Derek Nov 25 after first production use. Every merge had Codex APPROVE
    - previews off.
 
    Then file tickets A–F under milestone "M3: Family agent". A (fixture corpus, $0 intake wins) and D (routing without AI) need no AI and can start first.
+
 3. #12 Deploy. Sign-in works on PC. To close it, Derek signs in on phone and laptop and posts screenshots on #12 (docs/deploy.md step 8).
 4. Derek's own items:
    - rename the Google OAuth consent screen to Under Wraps and upload the logo;
@@ -199,6 +204,7 @@ Never store API keys or secrets in the repo, and never print them.
 ## In progress right now
 
 Nothing.
+
 - The brand milestone is done except #87.
 - M3 waits on Derek's #60 decisions.
 - No Claude threads, Codex reviews or watched PRs are running.
