@@ -36,16 +36,11 @@ import { Pile } from "@/ui/bundle/Pile";
 import { Button, buttonClasses } from "@/ui/Button";
 import type { Cloth } from "@/ui/cloth/cloth";
 import { cx } from "@/ui/cx";
+import { FIELD_BOX as BOX, FIELD_INPUT as INPUT } from "@/ui/Field";
 import { Icon } from "@/ui/icons";
 import { ProductImage } from "@/ui/ProductImage";
 import { Band } from "@/ui/shell/Band";
 import type { ListWords } from "./listWords";
-
-// DESIGN.md "Inputs": white, a 1.5px line border, 11px corners, at least 48px tall. The box takes
-// the berry focus ring for the input inside it, which may share it with a "$" or a picture.
-const BOX =
-  "flex min-h-12 w-full min-w-0 items-center gap-2 rounded-control border-[1.5px] border-line bg-surface px-[13px] hover:border-ink-soft focus-within:border-ink focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-berry has-[[aria-invalid]]:border-berry";
-const INPUT = "min-w-0 flex-1 bg-transparent py-[11px] text-ink outline-none";
 
 const IDLE: ItemFormState = { status: "idle" };
 
@@ -185,20 +180,25 @@ export function ItemForm({
   const empty = (input: HTMLInputElement | null) => input !== null && !input.value.trim();
 
   /**
-   * Starts a lookup of `raw` if it is a new link and a field it could fill is still empty: the
-   * link, and which lookup this is, for finishLookup. Null when there's nothing to look up.
+   * Starts a lookup of `raw` if it is a new link (or `again`, an explicit Fetch, asks for the same
+   * one once more) and a field it could fill is still empty: the link, and which lookup this is,
+   * for finishLookup. Null when there's nothing to look up.
    */
-  function startLookup(raw: string): { url: string; mine: number } | null {
+  function startLookup(raw: string, again = false): { url: string; mine: number } | null {
     const url = normalizeProductUrl(raw);
-    if (!url || url === lookedUp.current) return null;
+    if (!url || (url === lookedUp.current && !again)) return null;
     lookedUp.current = url;
     if (![title.current, price.current, imageInput.current].some(empty)) return null;
     return { url, mine: ++latest.current };
   }
 
-  /** Looks the link up after a paste or when the link field is left. */
-  function autofill(raw: string) {
-    const started = startLookup(raw);
+  /**
+   * Looks the link up after a paste or when the link field is left, once per link. Fetch passes
+   * `again`: an explicit ask looks the link up even if it was looked up already, so a lookup that
+   * found nothing can be tried again.
+   */
+  function autofill(raw: string, again = false) {
+    const started = startLookup(raw, again);
     if (!started) return;
     setLookup("loading");
     setLookupUrl(started.url);
@@ -316,7 +316,7 @@ export function ItemForm({
               variant="quiet"
               className="min-h-12"
               disabled={lookup === "loading"}
-              onClick={() => autofill(link.current?.value ?? "")}
+              onClick={() => autofill(link.current?.value ?? "", true)}
             >
               Fetch
             </Button>
@@ -329,7 +329,8 @@ export function ItemForm({
             // answer arriving never moves the form's buttons under a finger or a pointer (the panel
             // is anchored at its top on desktop, where one line is enough).
             className={cx(
-              "flex min-h-[2lh] items-start gap-1.5 text-aside font-medium laptop:min-h-[1lh]",
+              // A long shop name breaks inside itself rather than widening the sheet.
+              "flex min-h-[2lh] items-start gap-1.5 text-aside font-medium wrap-anywhere laptop:min-h-[1lh]",
               lookup === "filled" ? "text-pine" : "text-ink-soft",
             )}
           >

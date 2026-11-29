@@ -2,7 +2,10 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EditorItem } from "@/items/store";
+import type { Kid } from "@/kids/store";
 import type { LinkPreview } from "@/links/preview";
+import { clothBackground, type Cloth } from "@/ui/cloth/cloth";
 import { ItemForm } from "./ItemForm";
 import { listWords } from "./listWords";
 
@@ -143,6 +146,29 @@ describe("link autofill", () => {
     expect(previewLink).toHaveBeenCalledTimes(1);
   });
 
+  it("Fetch looks the same link up again after a lookup found nothing; leaving it doesn't", async () => {
+    previewLink.mockResolvedValueOnce({}).mockResolvedValueOnce(MUG);
+    const form = renderForm();
+    const user = userEvent.setup();
+    await paste(form.link, LINK);
+    await vi.waitFor(() => expect(form.status().textContent).toMatch(/Couldn't read details/));
+    // Leaving the field is no ask to try again.
+    await user.tab();
+    expect(previewLink).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Fetch" }));
+    await vi.waitFor(() =>
+      expect(form.status().textContent).toMatch(/Found it on shop\.example\.test/),
+    );
+    expect(previewLink).toHaveBeenCalledTimes(2);
+    expect(previewLink).toHaveBeenLastCalledWith(LINK);
+    expect([form.title.value, form.price.value, form.image.value]).toEqual([
+      MUG.title,
+      "24.99",
+      MUG.imageUrl,
+    ]);
+  });
+
   it("doesn't look up an existing wish's saved link again", async () => {
     previewLink.mockResolvedValue(MUG);
     const form = renderForm({
@@ -252,5 +278,79 @@ describe("an imported draft (#59)", () => {
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     await userEvent.setup().click(screen.getByRole("button", { name: "Discard" }));
     expect(onDiscard).toHaveBeenCalled();
+  });
+});
+
+describe("the preview of how givers will see it", () => {
+  // DESIGN.md: "The owner view uses the Open form for every wish, always." The preview in the
+  // new-wish and edit sheet is the owner's own bundle, so it must say nothing of a claim, even if
+  // a wish handed to the form somehow carried one.
+  const CLOTH: Cloth = { pattern: "seigaiha", dye: "beni" };
+  const KID: Kid = { id: "00000000-0000-4000-8000-0000000000a1" as never, displayName: "Robin" };
+  const WISH: EditorItem = {
+    id: "00000000-0000-4000-8000-000000000002" as never,
+    title: "Hario V60 kit",
+    url: LINK,
+    priceCents: 3400,
+    note: null,
+    imageUrl: null,
+    priority: false,
+  };
+  // What a giver's view of the same wish adds: bought by Ben as a group gift. No owner page has it.
+  const CLAIMED = {
+    ...WISH,
+    claim: { status: "theirs", claimerName: "Ben Okafor", bought: true, group: { count: 2 } },
+    wrap: { form: "bought", chip: "Ben · bought", mine: false },
+    bought: true,
+    group: { count: 2, imIn: false },
+    claimerName: "Ben Okafor",
+  } as unknown as EditorItem;
+
+  function preview() {
+    const aside = document.querySelector<HTMLElement>(".wish-preview");
+    if (!aside) throw new Error("no preview");
+    return aside;
+  }
+
+  it.each([
+    ["an adult's own list", undefined],
+    ["a managed kid's list", KID],
+  ])("on %s, is the Open form in the owner's cloth with nothing from a claim", async (_, kid) => {
+    renderForm(CLAIMED, { kid, cloth: CLOTH });
+    const aside = preview();
+    // A picture, not a control: no Tab stop, nothing read out.
+    expect(aside.hasAttribute("inert")).toBe(true);
+    expect(aside.getAttribute("aria-hidden")).toBe("true");
+
+    const items = aside.querySelectorAll<HTMLElement>("li[data-wish]");
+    expect(items).toHaveLength(1);
+    const li = items[0];
+    expect(li.dataset.form).toBe("open");
+    expect(li.dataset.state).toBe("tied");
+    // In the owner's cloth, which the pile wears; the bundle paints none of its own.
+    expect(li.querySelector<HTMLElement>(".wrap")!.dataset.cloth).toBe("seigaiha-beni");
+    expect(li.getAttribute("style")).toBeNull();
+    expect(aside.querySelector<HTMLElement>(".pile")!.style.getPropertyValue("--cloth-bg")).toBe(
+      clothBackground(CLOTH),
+    );
+    // No chip, no flap, no cover, no peek: nothing says it is spoken for or bought.
+    expect(li.querySelector("[data-chip], .flaps, .flap, .cover, .peek, .closed")).toBeNull();
+    // Only the form's own fields: its title and price, and no Top wish (the box is unchecked).
+    expect(li.querySelector(".wt")!.textContent).toBe("Hario V60 kit");
+    expect(li.querySelector(".meta")!.textContent).toBe("$34");
+    expect(li.querySelector(".topwish")).toBeNull();
+    expect(aside.textContent).not.toMatch(/Ben|bought|chip/i);
+    expect(li.querySelector(".wrap")!.getAttribute("aria-label")).toBe(
+      "Hario V60 kit, $34. Open to edit.",
+    );
+
+    // The star follows the Top wish box, and only it.
+    const user = userEvent.setup();
+    const top = screen.getByRole("checkbox", { name: "Top wish" });
+    await user.click(top);
+    expect(li.querySelector(".topwish")).not.toBeNull();
+    await user.click(top);
+    expect(li.querySelector(".topwish")).toBeNull();
+    expect(li.dataset.form).toBe("open");
   });
 });

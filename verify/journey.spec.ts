@@ -101,12 +101,12 @@ async function openGift(page: Page, title: string) {
 }
 
 /**
- * Every picture box inside `scope` has loaded a real image: on a bundle, its one; in the new-wish
- * sheet, the picture field's and the preview bundle's.
+ * Each of the `count` picture boxes inside `scope` has loaded a real image: on a bundle or a pile,
+ * its one; in the new-wish sheet, two (the picture field's and the preview bundle's).
  */
-async function expectPicture(scope: Locator) {
+async function expectPicture(scope: Locator, count = 1) {
   const imgs = scope.locator("[data-product-image] img");
-  await expect(imgs.first()).toBeVisible();
+  await expect(imgs).toHaveCount(count);
   for (const img of await imgs.all()) {
     await expect(img).toBeVisible();
     await expect
@@ -235,7 +235,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await expect(sheet.getByLabel("What is it?")).toHaveValue(MUG.title);
         await expect(sheet.getByLabel("Price")).toHaveValue(MUG.price);
         await expect(sheet.getByLabel(/Picture link/)).toHaveValue(`${shop.origin}/mug.svg`);
-        await expectPicture(sheet);
+        await expectPicture(sheet, 2);
       },
     );
 
@@ -616,7 +616,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await expect(sheet.getByLabel("Product link")).toHaveValue(`${shop.origin}${KITE.path}`);
         await expect(sheet.getByLabel("What is it?")).toHaveValue(KITE.title);
         await expect(sheet.getByLabel("Price")).toHaveValue(KITE.price);
-        await expectPicture(sheet);
+        await expectPicture(sheet, 2);
         await expect(ben).toHaveURL(/\/my-list$/);
         await sheet.getByRole("button", { name: "Add to my list" }).click();
         await expect(sheet).toBeHidden();

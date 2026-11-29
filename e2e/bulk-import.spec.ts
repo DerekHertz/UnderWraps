@@ -5,7 +5,15 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { FIXTURE_HOST, KITE, LAMP, MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
+import {
+  FIXTURE_HOST,
+  KITE,
+  LAMP,
+  LONG_FIXTURE_HOST,
+  MUG,
+  startFixtureShop,
+  type FixtureShop,
+} from "./fixture-shop";
 import { openToEdit } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
 import { TEST_AUTH_URL } from "./servers";
@@ -338,6 +346,36 @@ test("a draft whose lookup failed fits a phone, however long its link", async ({
   const box = (await add.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(width.client);
   await shoot(page, testInfo, "import-link-only-draft");
+});
+
+test("a shop's long name wraps inside its draft card on a 375px phone", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "a phone-width layout");
+  test.slow();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await ownerOnMyList(page, testInfo, "Rowan");
+  await page.goto("/my-list/import");
+  await page
+    .getByRole("textbox", { name: "Links", exact: true })
+    .fill(`http://${LONG_FIXTURE_HOST}:${shop.port}${MUG.path}`);
+  await page.getByRole("button", { name: "Look them up" }).click();
+  const draft = page.getByRole("list", { name: "Drafts" }).getByRole("form", { name: MUG.title });
+  await expect(draft.getByLabel("What is it?")).toHaveValue(MUG.title);
+
+  // The whole name shows, broken across lines inside the card: nothing clipped, nothing wider.
+  const from = page.getByText(`From ${LONG_FIXTURE_HOST}`, { exact: true });
+  const fit = await from.evaluate((el) => {
+    const card = el.closest("li")!.getBoundingClientRect();
+    const line = el.getBoundingClientRect();
+    return {
+      scroll: el.scrollWidth,
+      client: el.clientWidth,
+      inside: line.left >= card.left && line.right <= card.right,
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  expect(fit).toEqual({ scroll: fit.client, client: fit.client, inside: true, page: 0 });
 });
 
 test("the iPhone Shortcut help names this site's /add link", async ({ page }, testInfo) => {

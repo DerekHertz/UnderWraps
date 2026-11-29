@@ -374,7 +374,7 @@ function DraftCard({
         <h3 id={titleId} className="line-clamp-2 text-label font-semibold wrap-anywhere">
           {draft.title ?? linkLabel(draft.url)}
         </h3>
-        <p className="text-caption text-ink-soft">From {shopOf(draft.url)}</p>
+        <p className="text-caption text-ink-soft wrap-anywhere">From {shopOf(draft.url)}</p>
       </div>
       <ItemForm
         item={null}
