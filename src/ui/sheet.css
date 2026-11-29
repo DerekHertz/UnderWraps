@@ -105,3 +105,52 @@
     animation: none;
   }
 }
+
+/*
+ * The new-wish and edit sheet on a list (ItemForm with a cloth; mockups/under-wraps-r2/add.html):
+ * the title on the list owner's cloth, like a page's header band, then the form on snow, overlapping
+ * the band by 28px with 26px corners, beside a preview of the wish's bundle. From 900px up it is a
+ * wider panel, room for the form and the preview side by side.
+ */
+.sheet.sheet-wish {
+  background: var(--color-ground);
+}
+.band-sheet .band-in {
+  padding: 22px 18px 50px;
+}
+.sheet-title {
+  font: 700 clamp(30px, 4vw, 40px) / 1.04 var(--font-display);
+  letter-spacing: var(--text-h1--letter-spacing);
+  text-wrap: balance;
+}
+.sheet-ground {
+  position: relative;
+  margin-top: -28px;
+  padding: 22px 18px 28px;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--color-ground);
+}
+.wish-cols {
+  display: grid;
+  gap: 34px;
+}
+.pile.pile-one {
+  grid-template-columns: minmax(0, 230px);
+  margin-top: 40px;
+}
+@variant laptop {
+  .sheet.sheet-panel.sheet-wish {
+    width: min(920px, calc(100vw - 64px));
+  }
+  .band-sheet .band-in {
+    padding: 30px 40px 58px;
+  }
+  .sheet-ground {
+    margin-top: -30px;
+    padding: 28px 40px 48px;
+  }
+  .wish-cols {
+    grid-template-columns: minmax(0, 520px) minmax(0, 1fr);
+    gap: 56px;
+  }
+}

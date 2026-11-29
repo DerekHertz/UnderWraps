@@ -15,6 +15,17 @@ const FOCUSABLE =
   'a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /**
+ * The controls Tab reaches inside `root`, in order. A control inside an inert or aria-hidden part
+ * (a picture of something, like the new-wish sheet's preview bundle) matches FOCUSABLE but can't
+ * take focus, so it is never the first or last stop.
+ */
+function tabStops(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (el) => !el.closest('[inert], [aria-hidden="true"]'),
+  );
+}
+
+/**
  * A modal surface (src/ui/sheet.css). "dialog": a bottom sheet under 640px, a centred 480px dialog
  * above. "panel", the opened wish (DESIGN.md "Layout"): a bottom sheet on a phone, a 460px panel
  * from the right from 900px up; under reduced motion it simply appears.
@@ -54,9 +65,7 @@ export function Sheet({
     if (!dialog) return;
     if (open && !dialog.open) {
       dialog.showModal();
-      const first =
-        dialog.querySelector<HTMLElement>("[data-autofocus]") ??
-        dialog.querySelector<HTMLElement>(FOCUSABLE);
+      const first = dialog.querySelector<HTMLElement>("[data-autofocus]") ?? tabStops(dialog)[0];
       first?.focus();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -87,7 +96,7 @@ export function Sheet({
   function trapTab(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.key !== "Tab") return;
     const dialog = event.currentTarget;
-    const items = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
+    const items = tabStops(dialog);
     if (items.length === 0) {
       // Busy, with every control disabled: stay on the dialog.
       event.preventDefault();

@@ -1,5 +1,6 @@
 import { expect as baseExpect, test, type Page, type TestInfo } from "@playwright/test";
 import { expectNotFoundPage } from "./not-found";
+import { openAs, seedFamily } from "./seed";
 import { PORT, TEST_AUTH_URL } from "./servers";
 
 // The app's own not-found page (#56) for an unknown address (production build) and a stale kid
@@ -15,10 +16,6 @@ async function shoot(page: Page, testInfo: TestInfo, name: string) {
   const file = `${name}-${testInfo.project.name}.png`;
   const body = await page.screenshot({ path: testInfo.outputPath(file), animations: "disabled" });
   await testInfo.attach(file, { body, contentType: "image/png" });
-}
-
-function runId(testInfo: TestInfo) {
-  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 test("an unknown address is a 404 with the app's not-found page and a link home", async ({
@@ -39,14 +36,8 @@ test("an unknown address is a 404 with the app's not-found page and a link home"
 
 test("a stale bookmark to a removed kid's editor is a real 404", async ({ page }, testInfo) => {
   test.slow();
-  const run = runId(testInfo);
-  await page.goto(`${TEST_AUTH_URL}/`);
-  const signIn = page.getByRole("form", { name: "Test sign-in" });
-  await signIn.getByLabel("Test email").fill(`kit-${run}@example.test`);
-  await signIn.getByLabel("Test name").fill("Kit");
-  await signIn.getByRole("button", { name: "Sign in as test user" }).click();
-  await page.getByLabel("Family name").fill("Bookmark");
-  await page.getByRole("button", { name: "Create family" }).click();
+  const [kit] = await seedFamily(testInfo, "Bookmark", [{ name: "Kit" }]);
+  await openAs(page, kit, `${TEST_AUTH_URL}/`);
   await expect(
     page.getByRole("heading", { level: 1, name: "The Bookmark family", exact: true }),
   ).toBeVisible();

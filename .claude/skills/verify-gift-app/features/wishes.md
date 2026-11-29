@@ -21,10 +21,10 @@ Preconditions:
 - Ann is a family member with an empty list (after `create-family`).
 
 - **Open.** `ann.goto("/my-list")`; heading `My list`.
-- **Add.** For each of three wishes: click the `add-wish` test id, fill `Product link` (`https://coffee.example/v60`), `What is it?` (`Hario V60 pour-over kit`), `Price` (`34`), choose `Add to my list`. The sheet closes and a bundle in the `My wishes` list shows the title and `$34`; opened, its edit form holds the full product link. For `Songbirds jigsaw puzzle` also tick the `Top wish` checkbox: it becomes the first bundle, tagged `Top wish`.
+- **Add.** For each of three wishes: click the `add-wish` test id, fill `Paste a product link` (`https://coffee.example/v60`), `What is it?` (`Hario V60 pour-over kit`), `Price` (`34`), choose `Add to my list`. The sheet closes and a bundle in the `My wishes` list shows the title and `$34`; opened, its edit form holds the full product link. For `Songbirds jigsaw puzzle` also tick the `Top wish` checkbox: it becomes the first bundle, tagged `Top wish`.
 - **Edit price.** Tap the wish's bundle (`openToEdit` in `e2e/bundles.ts`); the `Edit wish` sheet opens after the untie. Set `Price` to `27`, choose `Save changes`. The bundle shows `$27`.
 - **Proof.** Screenshot `06-add-items`.
-- **Autofill.** The journey starts a pretend shop on 127.0.0.1 (`e2e/fixture-shop.ts`, `startFixtureShop()`). Click `add-wish`, write `http://shop.fixture.test:<port>/mug` to the clipboard and press `ControlOrMeta+V` in `Product link`. The status line reads `Filled in from the link. Check it over.`, and `What is it?`, `Price` and `Picture link` hold the mug's name, `18.50` and `.../mug.svg`; the picture box (`[data-product-image] img`) has a non-zero `naturalWidth`. Screenshot `08-autofill-link`.
+- **Autofill.** The journey starts a pretend shop on 127.0.0.1 (`e2e/fixture-shop.ts`, `startFixtureShop()`). Click `add-wish`, write `http://shop.fixture.test:<port>/mug` to the clipboard and press `ControlOrMeta+V` in `Paste a product link`. The status line reads `Found it on shop.fixture.test. Fix anything that looks off.`, and `What is it?`, `Price` and `Picture link` hold the mug's name, `18.50` and `.../mug.svg`; the picture box (`[data-product-image] img`) has a non-zero `naturalWidth`. Screenshot `08-autofill-link`.
 - **Save.** `Add to my list`; the mug's bundle shows `$18.50` and its picture. Screenshot `09-picture-on-list`.
 
 ## Gotchas

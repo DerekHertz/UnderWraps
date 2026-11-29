@@ -5,9 +5,18 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { KITE, LAMP, MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
+import {
+  FIXTURE_HOST,
+  KITE,
+  LAMP,
+  LONG_FIXTURE_HOST,
+  MUG,
+  startFixtureShop,
+  type FixtureShop,
+} from "./fixture-shop";
 import { openToEdit } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
+import { openAs, seedFamily } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // Bulk import and sharing (#59): paste many links, review each as a draft wish, add or discard it;
@@ -36,17 +45,11 @@ async function signIn(page: Page, email: string, name: string) {
   await form.getByRole("button", { name: "Sign in as test user" }).click();
 }
 
-/** A new fake user with a family, on their empty My list. Returns their email. */
+/** A new fake user with a family (seeded, e2e/seed.ts), on their empty My list. Returns email. */
 async function ownerOnMyList(page: Page, testInfo: TestInfo, name: string) {
   const email = `${name.toLowerCase()}-${runId(testInfo)}@example.test`;
-  await page.goto("/");
-  await signIn(page, email, name);
-  await page.getByLabel("Family name").fill(`${name} test`);
-  await page.getByRole("button", { name: "Create family" }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: `The ${name} test family` }),
-  ).toBeVisible();
-  await page.goto("/my-list");
+  const [owner] = await seedFamily(testInfo, `${name} test`, [{ name, email }]);
+  await openAs(page, owner, "/my-list");
   await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
   return email;
 }
@@ -121,7 +124,7 @@ Also the mug again: ${link(MUG)} and socks, no link`;
   // Edit the mug (name, note, top wish) and add it.
   const mug = draft(MUG.title);
   await mug.getByLabel("What is it?").fill(`${MUG.title}, blue`);
-  await mug.getByLabel(/Note for your family/).fill("The blue one, please");
+  await mug.getByLabel(/Note for givers/).fill("The blue one, please");
   await mug.getByRole("checkbox", { name: "Top wish" }).check();
   await mug.getByRole("button", { name: "Add to my list" }).click();
   await expect(mug).toBeHidden();
@@ -151,7 +154,7 @@ Also the mug again: ${link(MUG)} and socks, no link`;
   await shoot(page, testInfo, "import-saved");
   // The note went with it: the wish opens to edit with it filled in.
   const saved = await openToEdit(page, `${MUG.title}, blue`);
-  await expect(saved.getByLabel(/Note for your family/)).toHaveValue("The blue one, please");
+  await expect(saved.getByLabel(/Note for givers/)).toHaveValue("The blue one, please");
   await saved.getByRole("button", { name: "Cancel" }).click();
   await expect(saved).toBeHidden();
 
@@ -197,14 +200,14 @@ test("/add?url= opens a new wish with the link looked up; add a note and a top w
   await expect(sheet.getByRole("heading", { name: "Add a wish" })).toBeVisible();
   await expect(sheet.getByLabel("Product link")).toHaveValue(link(MUG));
   await expect(sheet.getByTestId("link-lookup")).toHaveText(
-    "Filled in from the link. Check it over.",
+    `Found it on ${FIXTURE_HOST}. Fix anything that looks off.`,
   );
   await expect(sheet.getByLabel("What is it?")).toHaveValue(MUG.title);
   await expect(sheet.getByLabel("Price")).toHaveValue(MUG.price);
   await expectPicture(sheet);
   // The address is plain My list again, so a reload doesn't open the sheet twice.
   await expect(page).toHaveURL(`${TEST_AUTH_URL}/my-list`);
-  await sheet.getByLabel(/Note for your family/).fill("Any colour");
+  await sheet.getByLabel(/Note for givers/).fill("Any colour");
   await sheet.getByRole("checkbox", { name: "Top wish" }).check();
   await shoot(page, testInfo, "share-add-filled");
 
@@ -216,7 +219,7 @@ test("/add?url= opens a new wish with the link looked up; add a note and a top w
   await page.reload();
   await expect(page.getByRole("dialog")).toBeHidden();
   const added = await openToEdit(page, MUG.title);
-  await expect(added.getByLabel(/Note for your family/)).toHaveValue("Any colour");
+  await expect(added.getByLabel(/Note for givers/)).toHaveValue("Any colour");
 });
 
 test("a text-only share (many Android apps) uses the first link in the text", async ({
@@ -338,6 +341,36 @@ test("a draft whose lookup failed fits a phone, however long its link", async ({
   const box = (await add.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(width.client);
   await shoot(page, testInfo, "import-link-only-draft");
+});
+
+test("a shop's long name wraps inside its draft card on a 375px phone", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "a phone-width layout");
+  test.slow();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await ownerOnMyList(page, testInfo, "Rowan");
+  await page.goto("/my-list/import");
+  await page
+    .getByRole("textbox", { name: "Links", exact: true })
+    .fill(`http://${LONG_FIXTURE_HOST}:${shop.port}${MUG.path}`);
+  await page.getByRole("button", { name: "Look them up" }).click();
+  const draft = page.getByRole("list", { name: "Drafts" }).getByRole("form", { name: MUG.title });
+  await expect(draft.getByLabel("What is it?")).toHaveValue(MUG.title);
+
+  // The whole name shows, broken across lines inside the card: nothing clipped, nothing wider.
+  const from = page.getByText(`From ${LONG_FIXTURE_HOST}`, { exact: true });
+  const fit = await from.evaluate((el) => {
+    const card = el.closest("li")!.getBoundingClientRect();
+    const line = el.getBoundingClientRect();
+    return {
+      scroll: el.scrollWidth,
+      client: el.clientWidth,
+      inside: line.left >= card.left && line.right <= card.right,
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  expect(fit).toEqual({ scroll: fit.client, client: fit.client, inside: true, page: 0 });
 });
 
 test("the iPhone Shortcut help names this site's /add link", async ({ page }, testInfo) => {

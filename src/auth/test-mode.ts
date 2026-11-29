@@ -19,7 +19,12 @@ const E2E_EMAIL = /^[a-z0-9._+-]+@example\.test$/;
 const SEED_EMAILS: ReadonlySet<string> = new Set(DEMO_ADULTS.map((a) => a.email));
 
 export function isTestEmail(email: string): boolean {
-  return E2E_EMAIL.test(email) || SEED_EMAILS.has(email);
+  return isE2eEmail(email) || SEED_EMAILS.has(email);
+}
+
+/** An e2e user only (`@example.test`), never a demo seed adult: for routes that create users. */
+export function isE2eEmail(email: string): boolean {
+  return E2E_EMAIL.test(email);
 }
 
 export type AuthEnv = {

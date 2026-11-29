@@ -1,4 +1,5 @@
 import { expect as baseExpect, test, type Page, type TestInfo } from "@playwright/test";
+import { openAs, seedFamily } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // The account page, signed in with the test-only sign-in on `next dev` (e2e/servers.ts). The dev
@@ -38,9 +39,8 @@ test("header → Account shows email and name; a rename shows on the family home
 }, testInfo) => {
   test.slow();
   const email = `june-${runId(testInfo)}@example.test`;
-  await signIn(page, email, "Aunt June");
-  await page.getByLabel("Family name").fill("Okafor");
-  await page.getByRole("button", { name: "Create family" }).click();
+  const [june] = await seedFamily(testInfo, "Okafor", [{ name: "Aunt June", email }]);
+  await openAs(page, june);
   await expect(page.getByRole("heading", { level: 1, name: "The Okafor family" })).toBeVisible();
   await expect(myCard(page)).toContainText("Aunt June");
 
@@ -87,9 +87,8 @@ test("a long email and long unbroken names wrap inside their Account cards", asy
   const email = `${local}@example.test`;
   const familyName = "Okaforbennett".repeat(7).slice(0, 80);
   const displayName = "Junebug".repeat(12).slice(0, 80);
-  await signIn(page, email, displayName);
-  await page.getByLabel("Family name").fill(familyName);
-  await page.getByRole("button", { name: "Create family" }).click();
+  const [me] = await seedFamily(testInfo, familyName, [{ name: displayName, email }]);
+  await openAs(page, me);
   await expect(myCard(page)).toContainText(displayName);
 
   await page.goto("/account");

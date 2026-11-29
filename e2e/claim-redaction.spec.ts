@@ -9,6 +9,7 @@ import {
 import { bundleOf, chipOf, openToEdit, wishItem, wrapSignals } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
 import { recordResponses } from "./responses";
+import { personPage, seedFamily, signInAs, type Wish } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // Claims and their redaction (#9), as fake users of one family (test sign-in, next dev). The owner
@@ -16,8 +17,6 @@ import { TEST_AUTH_URL } from "./servers";
 // looks for the claim in each one.
 test.use({ baseURL: TEST_AUTH_URL });
 const expect = baseExpect.configure({ timeout: 20_000 });
-
-type Wish = { title: string; url: string; priceCents?: number | null; note?: string | null };
 
 const ANN_WISHES: Wish[] = [
   { title: "Hario V60 pour-over kit", url: "https://coffee.example/v60", priceCents: 34_00 },
@@ -30,66 +29,19 @@ const MAYA_WISHES: Wish[] = [
   { title: "Glow-in-the-dark kite", url: "https://toys.example/kite", priceCents: 18_00 },
 ];
 
-function runId(testInfo: TestInfo) {
-  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-async function signInHere(page: Page, email: string, name: string) {
-  const form = page.getByRole("form", { name: "Test sign-in" });
-  await form.getByLabel("Test email").fill(email);
-  await form.getByLabel("Test name").fill(name);
-  await form.getByRole("button", { name: "Sign in as test user" }).click();
-}
-
-/** Another person on the same device size, with their own cookies. */
-async function newPerson(browser: Browser, testInfo: TestInfo) {
-  const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = testInfo.project.use;
-  const context = await browser.newContext({
-    baseURL: TEST_AUTH_URL,
-    viewport,
-    isMobile,
-    hasTouch,
-    userAgent,
-    deviceScaleFactor,
-  });
-  return context.newPage();
-}
-
 /**
- * The Whitfields: Ann creates the family with her wishes and Maya (a kid she manages, with hers),
- * then Ben and Cal join through her invite link.
+ * The Whitfields: Ann, with her wishes and Maya (a kid she manages, with hers), then Ben and Cal,
+ * seeded straight into one family (e2e/seed.ts). Joining itself is e2e/family.spec.ts's.
  */
 async function whitfields(ann: Page, browser: Browser, testInfo: TestInfo) {
-  const run = runId(testInfo);
-  await ann.goto("/");
-  await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
-  await ann.getByLabel("Family name").fill("Whitfield");
-  await ann.getByRole("button", { name: "Create family" }).click();
-  await expect(
-    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
-  ).toBeVisible();
-  await ann.goto("/test/seed-list");
-  await ann
-    .getByLabel("Seed JSON")
-    .fill(JSON.stringify({ items: ANN_WISHES, kids: [{ name: "Maya", items: MAYA_WISHES }] }));
-  await ann.getByRole("button", { name: "Seed" }).click();
-  await expect(ann).toHaveURL(`${TEST_AUTH_URL}/`);
-  await ann.goto("/settings");
-  const link = await ann.getByLabel("Invite link").inputValue();
-
-  const join = async (name: string) => {
-    const page = await newPerson(browser, testInfo);
-    await page.goto(link);
-    await signInHere(page, `${name.split(" ")[0].toLowerCase()}-${run}@example.test`, name);
-    await page.getByRole("button", { name: "Join the family" }).click();
-    // Exact: the invite page's "You're invited to the Whitfield family" also contains it.
-    await expect(
-      page.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
-    ).toBeVisible();
-    return page;
-  };
-  const ben = await join("Ben Okafor");
-  const cal = await join("Cal Whitfield");
+  const [annSeed, benSeed, calSeed] = await seedFamily(testInfo, "Whitfield", [
+    { name: "Ann Whitfield", items: ANN_WISHES, kids: [{ name: "Maya", items: MAYA_WISHES }] },
+    { name: "Ben Okafor" },
+    { name: "Cal Whitfield" },
+  ]);
+  await signInAs(ann.context(), annSeed);
+  const ben = await personPage(browser, testInfo, benSeed);
+  const cal = await personPage(browser, testInfo, calSeed);
   return { ben, cal };
 }
 
@@ -632,24 +584,16 @@ test("a shopping row wraps a long gift name at 375px, and a short one is still a
   page: ann,
 }, testInfo) => {
   test.setTimeout(180_000);
-  const run = runId(testInfo);
   const long = "WirelessHeadphones2026";
-  await ann.setViewportSize({ width: 375, height: 812 });
-  await ann.goto("/");
-  await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
-  await ann.getByLabel("Family name").fill("Whitfield");
-  await ann.getByRole("button", { name: "Create family" }).click();
-  await expect(
-    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
-  ).toBeVisible();
-  await ann.goto("/test/seed-list");
-  const items = [
+  const items: Wish[] = [
     { title: long, url: "https://audio.example/headphones", priceCents: 249_99 },
     { title: "TV", url: "https://tv.example/tv", priceCents: 1_299_00 },
   ];
-  await ann.getByLabel("Seed JSON").fill(JSON.stringify({ kids: [{ name: "Maya", items }] }));
-  await ann.getByRole("button", { name: "Seed" }).click();
-  await expect(ann).toHaveURL(`${TEST_AUTH_URL}/`);
+  const [annSeed] = await seedFamily(testInfo, "Whitfield", [
+    { name: "Ann Whitfield", kids: [{ name: "Maya", items }] },
+  ]);
+  await ann.setViewportSize({ width: 375, height: 812 });
+  await signInAs(ann.context(), annSeed);
   // Ann may claim for the kid she manages; her shopping list then has both.
   await openList(ann, "Maya");
   await claim(ann, long);

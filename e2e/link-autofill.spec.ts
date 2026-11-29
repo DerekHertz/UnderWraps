@@ -5,8 +5,15 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
+import {
+  FIXTURE_HOST,
+  LONG_FIXTURE_HOST,
+  MUG,
+  startFixtureShop,
+  type FixtureShop,
+} from "./fixture-shop";
 import { bundleOf } from "./bundles";
+import { openAs, seedFamily } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // Link autofill (#51): paste a product link in the wish editor and the name, price and picture fill
@@ -24,25 +31,10 @@ test.afterAll(async () => {
   await shop.close();
 });
 
-function runId(testInfo: TestInfo) {
-  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/** A new fake user with a family, on their empty My list. */
+/** A new fake user with a family (seeded, e2e/seed.ts), on their empty My list. */
 async function ownerOnMyList(page: Page, testInfo: TestInfo, name: string) {
-  await page.goto("/");
-  const signIn = page.getByRole("form", { name: "Test sign-in" });
-  await signIn
-    .getByLabel("Test email")
-    .fill(`${name.toLowerCase()}-${runId(testInfo)}@example.test`);
-  await signIn.getByLabel("Test name").fill(name);
-  await signIn.getByRole("button", { name: "Sign in as test user" }).click();
-  await page.getByLabel("Family name").fill(`${name} test`);
-  await page.getByRole("button", { name: "Create family" }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: `The ${name} test family` }),
-  ).toBeVisible();
-  await page.goto("/my-list");
+  const [owner] = await seedFamily(testInfo, `${name} test`, [{ name }]);
+  await openAs(page, owner, "/my-list");
   await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
 }
 
@@ -73,16 +65,22 @@ async function pasteLink(page: Page, sheet: Locator, text: string) {
   await expect(sheet.getByLabel("Product link")).toHaveValue(text);
 }
 
-/** The picture box inside `scope` has loaded a real image. */
-async function expectPicture(scope: Locator) {
-  const img = scope.locator("[data-product-image] img");
-  await expect(img).toBeVisible();
-  await expect
-    .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
-    .toBeGreaterThan(0);
+/**
+ * Each of the `count` picture boxes inside `scope` has loaded a real image: on a bundle or a pile,
+ * its one; in the new-wish sheet, two (the picture field's and the preview bundle's).
+ */
+async function expectPicture(scope: Locator, count = 1) {
+  const imgs = scope.locator("[data-product-image] img");
+  await expect(imgs).toHaveCount(count);
+  for (const img of await imgs.all()) {
+    await expect(img).toBeVisible();
+    await expect
+      .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBeGreaterThan(0);
+  }
 }
 
-const FILLED = "Filled in from the link. Check it over.";
+const FILLED = `Found it on ${FIXTURE_HOST}. Fix anything that looks off.`;
 
 test("pasting a product link fills in the name, price and picture", async ({ page }, testInfo) => {
   test.slow();
@@ -94,7 +92,7 @@ test("pasting a product link fills in the name, price and picture", async ({ pag
   await expect(sheet.getByLabel("What is it?")).toHaveValue(MUG.title);
   await expect(sheet.getByLabel("Price")).toHaveValue(MUG.price);
   await expect(sheet.getByLabel(/Picture link/)).toHaveValue(`${shop.origin}/mug.svg`);
-  await expectPicture(sheet);
+  await expectPicture(sheet, 2);
   // Everything stays editable.
   await sheet.getByLabel("What is it?").fill(`${MUG.title}, blue`);
   await shoot(page, testInfo, "autofill-filled");
@@ -109,6 +107,24 @@ test("pasting a product link fills in the name, price and picture", async ({ pag
 
   // The server fetched the page once, with no cookies.
   expect(shop.requests.filter((r) => r.path === "/mug")).toEqual([{ path: "/mug", cookie: false }]);
+});
+
+test("a shop's long name wraps inside the new-wish sheet on a 375px phone", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "a phone-width layout");
+  test.slow();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await ownerOnMyList(page, testInfo, "Quinn");
+  const sheet = await openAdd(page);
+  await pasteLink(page, sheet, `http://${LONG_FIXTURE_HOST}:${shop.port}${MUG.path}`);
+  await expect(sheet.getByRole("status")).toHaveText(
+    `Found it on ${LONG_FIXTURE_HOST}. Fix anything that looks off.`,
+  );
+  const width = await sheet.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(width.scroll).toBe(width.client);
+  const status = (await sheet.getByRole("status").boundingBox())!;
+  expect(status.x + status.width).toBeLessThanOrEqual(375);
 });
 
 test("autofill never overwrites what the user typed", async ({ page }, testInfo) => {

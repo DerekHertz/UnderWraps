@@ -12,6 +12,7 @@ import KidListPage from "@/app/members/[memberId]/edit/page";
 import MemberLoading from "@/app/members/[memberId]/loading";
 import MemberListPage from "@/app/members/[memberId]/page";
 import MyListLoading from "@/app/my-list/loading";
+import { ImportScreen } from "@/app/my-list/import/ImportScreen";
 import { MyListScreen } from "@/app/my-list/MyListScreen";
 import Home from "@/app/page";
 import SettingsLoading from "@/app/settings/loading";
@@ -78,6 +79,11 @@ const PAGES: [string, string, () => ReactNode][] = [
     () => KidListPage({ params: memberParams } as PageProps<"/members/[memberId]/edit">),
   ],
   ["my list", "Loading your list", () => MyListScreen({})],
+  [
+    "adding wishes from links",
+    "Loading your links",
+    () => ImportScreen({ kidId: Promise.resolve(null) }),
+  ],
   ["my shopping list", "Loading your shopping list", () => ShoppingPage()],
   ["kids I manage", "Loading your kids", () => KidsPage()],
   ["family settings", "Loading family settings", () => SettingsPage()],

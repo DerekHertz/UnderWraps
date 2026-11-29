@@ -21,4 +21,15 @@ describe("previewOptions", () => {
     expect(allowAddress!("169.254.169.254", FIXTURE_HOST)).toBe(false);
     expect(allowAddress!("8.8.8.8", "dns.example.test")).toBe(true);
   });
+
+  it("in test mode, treats a name under the fixture name as the fixture, and nothing else", async () => {
+    const { resolve, allowAddress } = previewOptions(true);
+    const long = `${"a".repeat(63)}.${FIXTURE_HOST}`;
+    expect(await resolve!(long)).toEqual(["127.0.0.1"]);
+    expect(allowAddress!("127.0.0.1", long)).toBe(true);
+    expect(allowAddress!("10.0.0.1", long)).toBe(false);
+    // Lookalikes stay refused.
+    expect(allowAddress!("127.0.0.1", `x${FIXTURE_HOST}`)).toBe(false);
+    expect(allowAddress!("127.0.0.1", `${FIXTURE_HOST}.evil.example`)).toBe(false);
+  });
 });

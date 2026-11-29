@@ -163,7 +163,11 @@ export default function DevUiPage() {
               <Link href="/dev/ui/owner" className="font-bold text-ink">
                 My list
               </Link>{" "}
-              as its owner, where every wish is open.
+              as its owner, where every wish is open (Add a wish opens the new-wish sheet), and{" "}
+              <Link href="/dev/ui/import" className="font-bold text-ink">
+                adding wishes from links
+              </Link>
+              .
             </p>
           </Section>
 
