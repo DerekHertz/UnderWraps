@@ -4,7 +4,7 @@ A gift-giving app for large families. Everyone keeps a wishlist, family members 
 
 The name lives in one constant (`APP_NAME` in `src/config/app.ts`). Every app icon is drawn from one file, `src/brand/icon.svg` (a placeholder "UW" until the redesign picks the final mark); `pnpm brand:icons` rewrites the favicon, iOS and manifest icons from it. The product brief is in [PRODUCT.md](PRODUCT.md). The repo, package and Vercel project keep their original names.
 
-**Live demo:** [gift-app-tan.vercel.app](https://gift-app-tan.vercel.app) (sign in with Google; it starts empty, so create a family or join one with an invite link). To deploy your own copy, follow [docs/deploy.md](docs/deploy.md).
+**Live demo:** [underwraps-family.vercel.app](https://underwraps-family.vercel.app) (sign in with Google; it starts empty, so create a family or join one with an invite link). To deploy your own copy, follow [docs/deploy.md](docs/deploy.md).
 
 <p>
   <img src="docs/screenshots/family-home-390.png" width="250" alt="Phone view of the family home for the fictional Marigold family: a card for each of the six adults and three kids, with wish counts, and an invite link." />
