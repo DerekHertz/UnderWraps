@@ -9,7 +9,7 @@ import {
   setChipIn,
   unclaimItem,
 } from "@/claims/actions";
-import type { Claim } from "@/ui/claim";
+import type { Claim, GroupPerson } from "@/ui/claim";
 import { ClaimSlot, type UnclaimConfirm } from "@/ui/ClaimSlot";
 
 type Result = Awaited<
@@ -36,12 +36,15 @@ export function ClaimControl({
   itemId,
   claimId,
   claim,
+  people,
   ownerName,
 }: {
   itemId: string;
   /** The claim on this wish as the page was drawn; null when it was open. */
   claimId: string | null;
   claim: Claim;
+  /** Who is in this group gift, when the viewer is one of them: the opened wish's group block. */
+  people: GroupPerson[] | null;
   ownerName: string;
 }) {
   // Only an open wish has no claim id, and its only control is "I'll get this".
@@ -76,6 +79,7 @@ export function ClaimControl({
   return (
     <ClaimSlot
       claim={claim}
+      people={people}
       ownerName={ownerName}
       pending={pending}
       notice={notice}

@@ -77,6 +77,11 @@ async function claim(page: Page, title: string) {
   await closeGift(page);
 }
 
+/** The opened wish's group block: everyone in the group gift, each beside their bundle. */
+function groupPeople(detail: Locator) {
+  return detail.getByRole("list", { name: /^Group gift/ }).getByRole("listitem");
+}
+
 async function shoot(page: Page, testInfo: TestInfo, name: string) {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -391,6 +396,85 @@ test("manager sees claim on kid list", async ({ page: ann, browser }, testInfo) 
   await cal.context().close();
 });
 
+test("group block: three chipping in, each with their bundle and name", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  // A long name, to wrap inside the block on a 375px phone. Ann manages Maya and chips in as a giver.
+  const max = "Maximilian Featherstonehaugh-Ellsworth";
+  const [annSeed, benSeed, maxSeed] = await seedFamily(testInfo, "Whitfield", [
+    { name: "Ann Whitfield", kids: [{ name: "Maya", items: MAYA_WISHES }] },
+    { name: "Ben Okafor" },
+    { name: max },
+  ]);
+  await signInAs(ann.context(), annSeed);
+  const ben = await personPage(browser, testInfo, benSeed);
+  const maxPage = await personPage(browser, testInfo, maxSeed);
+  const lego = MAYA_WISHES[0].title;
+
+  // Ben organizes; Ann and Max chip in from the opened wish.
+  await openList(ben, "Maya");
+  await claim(ben, lego);
+  const organizer = await openGift(ben, lego);
+  await organizer.getByRole("button", { name: "Open to chip-in" }).click();
+  await expect(groupPeople(organizer)).toHaveText(["You"]);
+  await closeGift(ben);
+  for (const joiner of [ann, maxPage]) {
+    await openList(joiner, "Maya");
+    const detail = await openGift(joiner, lego);
+    await detail.getByRole("button", { name: "Chip in" }).click();
+    await expect(detail.getByRole("button", { name: "Leave group gift" })).toBeVisible();
+    await closeGift(joiner);
+  }
+
+  // Everyone in it sees all three, organizer first, each in their own cloth, themselves as "You".
+  const seen: Record<string, string[]> = {
+    ben: ["You", "Ann Whitfield", max],
+    ann: ["Ben Okafor", "You", max],
+    max: ["Ben Okafor", "Ann Whitfield", "You"],
+  };
+  for (const [who, page] of [
+    ["ben", ben],
+    ["ann", ann],
+    ["max", maxPage],
+  ] as const) {
+    await page.reload();
+    const detail = await openGift(page, lego);
+    await expect(detail.getByRole("heading", { name: /^Group gift · 3 in/ })).toBeVisible();
+    const people = groupPeople(detail);
+    await expect(people).toHaveText(seen[who]);
+    const cloths = await people
+      .locator("svg.bundle")
+      .evaluateAll((svgs) => svgs.map((svg) => svg.getAttribute("data-cloth")));
+    expect(cloths).toHaveLength(3);
+    expect(new Set(cloths).size, "three people, three cloths").toBe(3);
+    await closeGift(page);
+  }
+
+  // Max's long name wraps inside the sheet at 375px, and the actions still work from it.
+  await maxPage.setViewportSize({ width: 375, height: 812 });
+  const detail = await openGift(maxPage, lego);
+  await maxPage.evaluate(() => document.fonts.ready);
+  const block = await detail.getByRole("list", { name: /^Group gift/ }).boundingBox();
+  const sheet = await detail.boundingBox();
+  expect(block!.x + block!.width).toBeLessThanOrEqual(sheet!.x + sheet!.width);
+  await shoot(maxPage, testInfo, "group-block-three");
+  await detail.getByRole("button", { name: "Leave group gift" }).click();
+  await expect(detail.getByRole("button", { name: "Chip in" })).toBeVisible();
+  await expect(detail.getByRole("list", { name: /^Group gift/ })).toHaveCount(0);
+  await closeGift(maxPage);
+
+  await ben.reload();
+  const buying = await openGift(ben, lego);
+  await expect(groupPeople(buying)).toHaveText(["You", "Ann Whitfield"]);
+  await buying.getByRole("button", { name: "Mark bought" }).click();
+  await expect(buying.getByText("Bought by you")).toBeVisible();
+  await expect(groupPeople(buying)).toHaveText(["You", "Ann Whitfield"]);
+  await ben.context().close();
+  await maxPage.context().close();
+});
+
 test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
   page: ann,
   browser,
@@ -405,7 +489,7 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
   const organizer = await openGift(ben, v60);
   await organizer.getByRole("button", { name: "Open to chip-in" }).click();
   await expect(organizer.getByText("Group gift · 1 in")).toBeVisible();
-  await expect(organizer.getByText("In on it: Ben Okafor")).toBeVisible();
+  await expect(groupPeople(organizer)).toHaveText(["You"]);
   await closeGift(ben);
 
   // Cal sees an open group gift and chips in.
@@ -416,7 +500,7 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
   await expect(joining.getByText("Ben Okafor is organizing.", { exact: false })).toBeVisible();
   await joining.getByRole("button", { name: "Chip in" }).click();
   await expect(joining.getByText("Group gift · 2 in · you're in")).toBeVisible();
-  await expect(joining.getByText("In on it: Ben Okafor and Cal Whitfield")).toBeVisible();
+  await expect(groupPeople(joining)).toHaveText(["Ben Okafor", "You"]);
   await expect(joining.getByRole("button", { name: "Leave group gift" })).toBeVisible();
   await shoot(cal, testInfo, "group-contributor-detail");
   await closeGift(cal);

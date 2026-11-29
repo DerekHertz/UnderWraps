@@ -1,11 +1,12 @@
 import "server-only";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { redactForViewer, wrapClothsFor } from "@/claims/redaction";
+import { groupPeopleFor, redactForViewer, wrapClothsFor } from "@/claims/redaction";
 import type { Db } from "@/db";
 import { claimedCountsVisibleTo, claimsVisibleTo } from "@/db/claims";
 import type { ClaimId, FamilyId, ItemId, MemberId } from "@/db/ids";
 import { items, kidManagers, members, type MemberKind } from "@/db/schema";
+import type { GroupPerson } from "@/ui/claim";
 import type { Cloth } from "@/ui/cloth/cloth";
 import { LIST_ORDER } from "./order";
 
@@ -98,12 +99,18 @@ export async function getListView(
   return list && redactForViewer(list, viewer);
 }
 
-/** Someone else's list for their page: the redacted view, and the cloth each claimed wish wears. */
-export type GiverListView = ViewerListView & { wrapCloths: Partial<Record<ItemId, Cloth>> };
+/**
+ * Someone else's list for their page: the redacted view, the cloth each claimed wish wears, and who
+ * is in each group gift the viewer is in, with their cloths (never their ids).
+ */
+export type GiverListView = ViewerListView & {
+  wrapCloths: Partial<Record<ItemId, Cloth>>;
+  groupPeople: Partial<Record<ItemId, GroupPerson[]>>;
+};
 
 /**
- * `memberId`'s list as `getListView` gives it, plus whose cloth each claimed wish is tied in, from
- * one read. Null for no such member, and for the viewer's own list, which has no wrapping to show.
+ * `memberId`'s list as `getListView` gives it, plus whose cloth each claimed wish is tied in and who
+ * is in the viewer's group gifts, from one read. Null for no such member, and for the viewer's own list, which has no wrapping to show.
  */
 export async function getGiverList(
   db: Db,
@@ -114,7 +121,11 @@ export async function getGiverList(
   if (!list) return null;
   const view = redactForViewer(list, viewer);
   if (view.viewerIs === "owner") return null;
-  return { ...view, wrapCloths: wrapClothsFor(list, viewer) };
+  return {
+    ...view,
+    wrapCloths: wrapClothsFor(list, viewer),
+    groupPeople: groupPeopleFor(list, viewer),
+  };
 }
 
 async function loadList(db: Db, viewer: Viewer, memberId: MemberId) {

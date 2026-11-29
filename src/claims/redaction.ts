@@ -1,5 +1,6 @@
 import type { VisibleClaim } from "@/db/claims";
 import type { ItemId } from "@/db/ids";
+import type { GroupPerson } from "@/ui/claim";
 import { clothFor, type Cloth } from "@/ui/cloth/cloth";
 import type {
   ItemClaim,
@@ -89,4 +90,38 @@ export function wrapClothsFor(
 ): Partial<Record<ItemId, Cloth>> {
   if (list.owner.id === viewer.id) return {};
   return Object.fromEntries(list.claims.map((c) => [c.itemId, clothFor(c.claimerMemberId)]));
+}
+
+/**
+ * Who is in each group gift, for the opened wish's group block (giver.html#open): each person's name
+ * and cloth, organizer first, and which one is the viewer. Only for the group gifts the viewer is in
+ * (organizing or chipped in), the same people `names` goes to; nothing for anyone else, whose bundle
+ * would say who by its cloth alone. Like wrapClothsFor, the cloth comes from the member's id without
+ * carrying it. The owner gets an empty map.
+ */
+export function groupPeopleFor(
+  list: UnredactedList,
+  viewer: Viewer,
+): Partial<Record<ItemId, GroupPerson[]>> {
+  if (list.owner.id === viewer.id) return {};
+  const entries = list.claims.flatMap((claim) => {
+    // A group gift exactly when groupAsSeenBy gives it a group.
+    if (!claim.chipInOpen && claim.contributors.length === 0) return [];
+    const people = [
+      { memberId: claim.claimerMemberId, name: claim.claimerName },
+      ...claim.contributors,
+    ];
+    if (!people.some((p) => p.memberId === viewer.id)) return [];
+    return [
+      [
+        claim.itemId,
+        people.map((p) => ({
+          name: p.name,
+          cloth: clothFor(p.memberId),
+          you: p.memberId === viewer.id,
+        })),
+      ] as const,
+    ];
+  });
+  return Object.fromEntries(entries);
 }

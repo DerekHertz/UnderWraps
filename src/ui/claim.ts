@@ -1,3 +1,5 @@
+import type { Cloth } from "./cloth/cloth";
+
 /**
  * What the person looking at a gift is allowed to know about its claim.
  *
@@ -11,6 +13,13 @@
  * you are, and who (organizer first), which only the people in it are told.
  */
 export type ClaimGroup = { open: boolean; count: number; imIn: boolean; names: string[] | null };
+
+/**
+ * One person in a group gift, as the opened wish's group block draws them (giver.html#open): their
+ * name, their cloth for the small bundle beside it, and whether it's you. Never their id. Only the
+ * people in the group get these (redaction.ts `groupPeopleFor`).
+ */
+export type GroupPerson = { name: string; cloth: Cloth; you: boolean };
 
 export type Claim =
   | { status: "open" }
