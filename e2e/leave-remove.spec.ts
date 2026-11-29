@@ -5,6 +5,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { personPage, seedFamily, type Adult } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // Leaving a family and removing members (#50), with fake users on the test sign-in (`next dev`,
@@ -49,15 +50,20 @@ async function shoot(page: Page, testInfo: TestInfo, name: string) {
   await testInfo.attach(file, { body, contentType: "image/png" });
 }
 
-/** `founder` creates the family; returns its invite link from Family settings. */
-async function createFamily(founder: Page, familyName: string) {
-  await founder.getByLabel("Family name").fill(familyName);
-  await founder.getByRole("button", { name: "Create family" }).click();
-  await expect(
-    founder.getByRole("heading", { level: 1, name: `The ${familyName} family` }),
-  ).toBeVisible();
-  await founder.goto("/settings");
-  return founder.getByLabel("Invite link").inputValue();
+/**
+ * `names` in the `familyName` family, seeded straight in (e2e/seed.ts): the first created it, the
+ * rest joined in order. One signed-in page each, on its own context.
+ */
+async function family(browser: Browser, testInfo: TestInfo, familyName: string, names: Adult[]) {
+  const seeded = await seedFamily(testInfo, familyName, names);
+  return Promise.all(seeded.map((adult) => personPage(browser, testInfo, adult)));
+}
+
+/** Cleo alone in the Park family, and its invite link from Family settings, for Dev to join by. */
+async function cleosPark(browser: Browser, testInfo: TestInfo) {
+  const [cleo] = await family(browser, testInfo, "Park", [{ name: "Cleo" }]);
+  await cleo.goto("/settings");
+  return { cleo, link: await cleo.getByLabel("Invite link").inputValue() };
 }
 
 async function join(page: Page, link: string, familyName: string) {
@@ -133,10 +139,10 @@ test("leave from Account: your list goes and you land on the no-family home", as
   browser,
 }, testInfo) => {
   test.slow();
-  const ann = await person(browser, testInfo, "Ann");
-  const link = await createFamily(ann, "Whitfield");
-  const ben = await person(browser, testInfo, "Ben");
-  await join(ben, link, "Whitfield");
+  const [ann, ben] = await family(browser, testInfo, "Whitfield", [
+    { name: "Ann" },
+    { name: "Ben" },
+  ]);
   await ann.goto("/");
   await expect(members(ann)).toHaveText([/Ann/, /Ben/]);
 
@@ -162,16 +168,10 @@ test("leave from Account: your list goes and you land on the no-family home", as
 
 test("a sole kid manager's leave is blocked and names the kids", async ({ browser }, testInfo) => {
   test.slow();
-  const ann = await person(browser, testInfo, "Ann");
-  const link = await createFamily(ann, "Castillo");
-  const ben = await person(browser, testInfo, "Ben");
-  await join(ben, link, "Castillo");
-  await ben.goto("/kids");
-  for (const kid of ["Robin", "Theo"]) {
-    await ben.getByLabel("Kid's name").fill(kid);
-    await ben.getByRole("button", { name: "Add kid" }).click();
-    await expect(ben.getByRole("list", { name: "Kids I manage" })).toContainText(kid);
-  }
+  const [ann, ben] = await family(browser, testInfo, "Castillo", [
+    { name: "Ann" },
+    { name: "Ben", kids: [{ name: "Robin" }, { name: "Theo" }] },
+  ]);
 
   const sheet = await openLeaveSheet(ben);
   await expect(sheet.getByRole("heading", { name: "You can't leave yet" })).toBeVisible();
@@ -190,8 +190,7 @@ test("the last adult deletes the family only after typing its name", async ({
   browser,
 }, testInfo) => {
   test.slow();
-  const cleo = await person(browser, testInfo, "Cleo");
-  await createFamily(cleo, "Okafor");
+  const [cleo] = await family(browser, testInfo, "Okafor", [{ name: "Cleo" }]);
 
   const sheet = await openLeaveSheet(cleo);
   await expect(sheet.getByRole("heading", { name: "Delete the Okafor family?" })).toBeVisible();
@@ -213,8 +212,7 @@ test("the last adult's delete keeps the family when someone joined meanwhile, an
   browser,
 }, testInfo) => {
   test.slow();
-  const cleo = await person(browser, testInfo, "Cleo");
-  const link = await createFamily(cleo, "Park");
+  const { cleo, link } = await cleosPark(browser, testInfo);
 
   // Cleo opens the sheet while she's the last adult...
   const sheet = await openLeaveSheet(cleo);
@@ -249,8 +247,7 @@ test("Esc while the kept-family leave is in flight still ends on its outcome, no
   browser,
 }, testInfo) => {
   test.slow();
-  const cleo = await person(browser, testInfo, "Cleo");
-  const link = await createFamily(cleo, "Park");
+  const { cleo, link } = await cleosPark(browser, testInfo);
   const sheet = await openLeaveSheet(cleo);
   await expect(sheet.getByRole("heading", { name: "Delete the Park family?" })).toBeVisible();
   const dev = await person(browser, testInfo, "Dev");
@@ -289,8 +286,7 @@ test("Esc while the kept-family leave is in flight still ends on its outcome, no
 
 test("a tap outside the kept-family notice closes it for good", async ({ browser }, testInfo) => {
   test.slow();
-  const cleo = await person(browser, testInfo, "Cleo");
-  const link = await createFamily(cleo, "Park");
+  const { cleo, link } = await cleosPark(browser, testInfo);
   const sheet = await openLeaveSheet(cleo);
   await expect(sheet.getByRole("heading", { name: "Delete the Park family?" })).toBeVisible();
   const dev = await person(browser, testInfo, "Dev");
@@ -312,10 +308,7 @@ test("Esc while a leave is in flight can't close the sheet, and the leave still 
   browser,
 }, testInfo) => {
   test.slow();
-  const ann = await person(browser, testInfo, "Ann");
-  const link = await createFamily(ann, "Quinn");
-  const ben = await person(browser, testInfo, "Ben");
-  await join(ben, link, "Quinn");
+  const [ann, ben] = await family(browser, testInfo, "Quinn", [{ name: "Ann" }, { name: "Ben" }]);
 
   const sheet = await openLeaveSheet(ben);
   const action = await holdNextAction(ben, "/account");
@@ -339,10 +332,7 @@ test("Esc while a removal is in flight can't close the sheet, and the removal st
   browser,
 }, testInfo) => {
   test.slow();
-  const ann = await person(browser, testInfo, "Ann");
-  const link = await createFamily(ann, "Ortiz");
-  const ben = await person(browser, testInfo, "Ben");
-  await join(ben, link, "Ortiz");
+  const [ann, ben] = await family(browser, testInfo, "Ortiz", [{ name: "Ann" }, { name: "Ben" }]);
 
   await ann.goto("/");
   await members(ann).filter({ hasText: "Ben" }).getByRole("link").click();
@@ -370,12 +360,11 @@ test("the creator removes a member from their page; others don't see Remove", as
   browser,
 }, testInfo) => {
   test.slow();
-  const ann = await person(browser, testInfo, "Ann");
-  const link = await createFamily(ann, "Nguyen");
-  const ben = await person(browser, testInfo, "Ben");
-  await join(ben, link, "Nguyen");
-  const dev = await person(browser, testInfo, "Dev");
-  await join(dev, link, "Nguyen");
+  const [ann, ben, dev] = await family(browser, testInfo, "Nguyen", [
+    { name: "Ann" },
+    { name: "Ben" },
+    { name: "Dev" },
+  ]);
 
   // Ben isn't the creator: no Remove on Dev's page.
   await ben.goto("/");

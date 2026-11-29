@@ -1,10 +1,5 @@
-import {
-  expect as baseExpect,
-  test,
-  type Browser,
-  type Page,
-  type TestInfo,
-} from "@playwright/test";
+import { expect as baseExpect, test, type Page, type TestInfo } from "@playwright/test";
+import { openAs, personPage, seedFamily } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // Top wishes (#53), as fake users of one family (test sign-in, next dev): the owner ticks "Top
@@ -16,31 +11,6 @@ const WISHES = [
   { title: "Hario V60 pour-over kit", url: "https://coffee.example/v60", price: "34" },
   { title: "Merino hiking socks", url: "https://socks.example/merino", price: "26" },
 ];
-
-function runId(testInfo: TestInfo) {
-  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-async function signInHere(page: Page, email: string, name: string) {
-  const form = page.getByRole("form", { name: "Test sign-in" });
-  await form.getByLabel("Test email").fill(email);
-  await form.getByLabel("Test name").fill(name);
-  await form.getByRole("button", { name: "Sign in as test user" }).click();
-}
-
-/** Another person on the same device size, with their own cookies. */
-async function newPerson(browser: Browser, testInfo: TestInfo) {
-  const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = testInfo.project.use;
-  const context = await browser.newContext({
-    baseURL: TEST_AUTH_URL,
-    viewport,
-    isMobile,
-    hasTouch,
-    userAgent,
-    deviceScaleFactor,
-  });
-  return context.newPage();
-}
 
 async function shoot(page: Page, testInfo: TestInfo, name: string) {
   await page.evaluate(() => document.fonts.ready);
@@ -75,16 +45,11 @@ test("a top wish persists and shows first, tagged, to another member", async ({
   browser,
 }, testInfo) => {
   test.slow();
-  const run = runId(testInfo);
-  await ann.goto("/");
-  await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
-  await ann.getByLabel("Family name").fill("Whitfield");
-  await ann.getByRole("button", { name: "Create family" }).click();
-  await expect(
-    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
-  ).toBeVisible();
-
-  await ann.goto("/my-list");
+  const [annSeed, benSeed] = await seedFamily(testInfo, "Whitfield", [
+    { name: "Ann Whitfield" },
+    { name: "Ben Okafor" },
+  ]);
+  await openAs(ann, annSeed, "/my-list");
   for (const wish of WISHES) {
     await ann.getByTestId("add-wish").click();
     await sheet(ann).getByLabel("Product link").fill(wish.url);
@@ -111,19 +76,9 @@ test("a top wish persists and shows first, tagged, to another member", async ({
   await shoot(ann, testInfo, "top-wish-editor");
   await sheet(ann).getByRole("button", { name: "Cancel" }).click();
 
-  // Ben joins and sees the socks first, tagged on the tile and in the detail.
-  await ann.goto("/settings");
-  const link = await ann.getByLabel("Invite link").inputValue();
-  const ben = await newPerson(browser, testInfo);
+  // Ben sees the socks first, tagged on the tile and in the detail.
+  const ben = await personPage(browser, testInfo, benSeed);
   try {
-    await ben.goto(link);
-    await signInHere(ben, `ben-${run}@example.test`, "Ben Okafor");
-    await ben.getByRole("button", { name: "Join the family" }).click();
-    // Exact: the invite page's "You're invited to the Whitfield family" also contains it.
-    await expect(
-      ben.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
-    ).toBeVisible();
-
     await openAnnsList(ben);
     await expect(tiles(ben)).toHaveCount(2);
     await expect(tiles(ben).first()).toHaveAccessibleName(/^Top wish Merino hiking socks/);
@@ -174,35 +129,18 @@ const MIXED = [
 ].map((wish, i) => ({ ...wish, url: `https://shop.example/${i}` }));
 
 test("every top wish comes first in reading order on the pile, whatever its size", async ({
-  page: ann,
   browser,
 }, testInfo) => {
   test.slow();
-  const run = runId(testInfo);
-  await ann.goto("/");
-  await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
-  await ann.getByLabel("Family name").fill("Whitfield");
-  await ann.getByRole("button", { name: "Create family" }).click();
-  await expect(
-    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
-  ).toBeVisible();
   // Seeded out of order: two ordinary wishes are older than most of the top ones.
   const seeded = [MIXED[0], MIXED[1], MIXED[6], MIXED[2], MIXED[3], MIXED[7], MIXED[4], MIXED[5]];
-  await ann.goto("/test/seed-list");
-  await ann.getByLabel("Seed JSON").fill(JSON.stringify({ items: seeded }));
-  await ann.getByRole("button", { name: "Seed" }).click();
-  await expect(ann).toHaveURL(`${TEST_AUTH_URL}/`);
-  await ann.goto("/settings");
-  const link = await ann.getByLabel("Invite link").inputValue();
+  const [, benSeed] = await seedFamily(testInfo, "Whitfield", [
+    { name: "Ann Whitfield", items: seeded },
+    { name: "Ben Okafor" },
+  ]);
 
-  const ben = await newPerson(browser, testInfo);
+  const ben = await personPage(browser, testInfo, benSeed);
   try {
-    await ben.goto(link);
-    await signInHere(ben, `ben-${run}@example.test`, "Ben Okafor");
-    await ben.getByRole("button", { name: "Join the family" }).click();
-    await expect(
-      ben.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
-    ).toBeVisible();
     await openAnnsList(ben);
     await expect(tiles(ben)).toHaveCount(MIXED.length);
     await ben.evaluate(() => document.fonts.ready);

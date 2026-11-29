@@ -6,6 +6,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
+import { openAs, seedFamily } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // Link autofill (#51): paste a product link in the wish editor and the name, price and picture fill
@@ -23,25 +24,10 @@ test.afterAll(async () => {
   await shop.close();
 });
 
-function runId(testInfo: TestInfo) {
-  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/** A new fake user with a family, on their empty My list. */
+/** A new fake user with a family (seeded, e2e/seed.ts), on their empty My list. */
 async function ownerOnMyList(page: Page, testInfo: TestInfo, name: string) {
-  await page.goto("/");
-  const signIn = page.getByRole("form", { name: "Test sign-in" });
-  await signIn
-    .getByLabel("Test email")
-    .fill(`${name.toLowerCase()}-${runId(testInfo)}@example.test`);
-  await signIn.getByLabel("Test name").fill(name);
-  await signIn.getByRole("button", { name: "Sign in as test user" }).click();
-  await page.getByLabel("Family name").fill(`${name} test`);
-  await page.getByRole("button", { name: "Create family" }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: `The ${name} test family` }),
-  ).toBeVisible();
-  await page.goto("/my-list");
+  const [owner] = await seedFamily(testInfo, `${name} test`, [{ name }]);
+  await openAs(page, owner, "/my-list");
   await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
 }
 
