@@ -24,6 +24,7 @@
   --color-line: #d6dbe7; /* hairlines, input borders */
   --color-berry: #a3262d; /* the one accent: stars, active tab, focus, selection, errors */
   --color-berry-wash: #f7e7e8; /* behind an error or notice in berry */
+  --color-on-berry: #ffffff; /* selected text, on berry */
   --color-pine: #1f5a41; /* success text only */
   --color-primary: #141a36; /* primary button fill */
   --color-on-primary: #ffffff;
@@ -149,6 +150,7 @@
     --color-line: #2b3259;
     --color-berry: #f08f92;
     --color-berry-wash: #3a1b2a;
+    --color-on-berry: #11162f;
     --color-pine: #8fd0ad;
     --color-primary: #eef1f9;
     --color-on-primary: #11162f;

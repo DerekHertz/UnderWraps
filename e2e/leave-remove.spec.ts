@@ -5,6 +5,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { expectRingsOnPanel } from "./focus-ring";
 import { personPage, seedFamily, type Adult } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
@@ -380,6 +381,11 @@ test("the creator removes a member from their page; others don't see Remove", as
   const sheet = ann.getByRole("dialog");
   await expect(sheet.getByRole("heading", { name: "Remove Ben from the family?" })).toBeVisible();
   await shoot(ann, testInfo, "remove-confirm");
+  // The sheet opens from the cloth band, but its own controls ring in berry on the light sheet.
+  await expectRingsOnPanel(ann, sheet, [
+    sheet.getByRole("button", { name: "Keep Ben" }),
+    sheet.getByRole("button", { name: "Remove", exact: true }),
+  ]);
   await sheet.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(ann).toHaveURL(`${TEST_AUTH_URL}/`);
   await expect(members(ann)).toHaveText([/Ann/, /Dev/]);

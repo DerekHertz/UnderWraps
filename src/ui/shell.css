@@ -12,8 +12,9 @@
   z-index: 10;
   color: var(--color-white);
 }
-.appbar :focus-visible {
-  outline-color: var(--color-white);
+/* The focus ring on the cloth and the sky (globals.css :focus-visible). */
+.appbar {
+  --ring: var(--color-white);
 }
 .appbar-in {
   display: flex;
@@ -130,8 +131,10 @@ body:has(.tabs) {
   color: var(--color-white);
   background: var(--dye, var(--color-night));
 }
-.band :focus-visible {
-  outline-color: var(--color-white);
+/* White rings on the cloth and the sky; a light panel or sheet inside the band puts berry back
+   (globals.css), so a control drawn on white never gets a white ring. */
+.band {
+  --ring: var(--color-white);
 }
 /* The night sky: family home, sign-in and the welcome screens. */
 .band-sky {

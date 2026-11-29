@@ -93,6 +93,29 @@ test("the opened wish is a bottom sheet on a phone and a 460px panel on the righ
   }
 });
 
+test("a wish without a picture shows its title in the opened wish, clear of the cloth", async ({
+  page,
+}) => {
+  // No picture: the opened wish shows a strip of cloth instead, and nothing may lie over the title.
+  await page.route("**/dev/img/**", (route) => route.abort());
+  await page.goto(LIST);
+  await bundle(page).click();
+  const dialog = page.getByRole("dialog", { name: "Fellow Stagg EKG Kettle" });
+  await expect(dialog.locator(".opened-photo-none")).toBeVisible();
+  await page.waitForTimeout(500); // let it finish sliding in
+  const title = dialog.getByRole("heading", { level: 2, name: "Fellow Stagg EKG Kettle" });
+  const covered = await title.evaluate((h) => {
+    const r = h.getBoundingClientRect();
+    return [0.1, 0.5, 0.9].flatMap((x) =>
+      [0.2, 0.8].map((y) => {
+        const hit = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
+        return hit && h.contains(hit) ? null : (hit?.className ?? "nothing");
+      }),
+    );
+  });
+  expect(covered.filter(Boolean)).toEqual([]);
+});
+
 test("focus is trapped in the opened wish and returns to the bundle on Esc", async ({ page }) => {
   await page.goto(LIST);
   const opener = bundle(page, "Le Creuset");

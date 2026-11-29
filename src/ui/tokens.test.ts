@@ -85,6 +85,7 @@ const TEXT_PAIRS: Array<[text: string, background: string, use: string]> = [
   ["white", "night-ink", "your state chip"],
   ["white", "night", "titles on the night sky"],
   ["white", "sky-low", "the lightest point of the night sky"],
+  ["on-berry", "berry", "selected text (globals.css ::selection)"],
 ];
 
 describe("design tokens", () => {
@@ -269,6 +270,100 @@ describe("state chips on every dye", () => {
       expect(read(`color-${bg}`)).toMatch(/^#[0-9a-f]{6}$/i);
       const ground = overlay(read(`color-${bg}`), read(under), 1);
       expect(contrastRatio(read(`color-${ink}`), ground)).toBeGreaterThanOrEqual(4.5);
+    });
+  });
+});
+
+describe("text selection", () => {
+  it("globals.css selects text in on-berry on berry, the pair checked above", () => {
+    const globals = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+    const rule = globals.match(/::selection\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("background: var(--color-berry)");
+    expect(rule).toContain("color: var(--color-on-berry)");
+  });
+});
+
+/**
+ * Faded white text on the welcome screens' night sky (sign-in, start your family, the invite):
+ * `opacity-NN` on a line of text there, composited over every stop of the sky in both modes.
+ */
+describe("faded text on the night sky", () => {
+  const files = ["../app/sign-in/page.tsx", "../app/page.tsx", "./WelcomeLayout.tsx"];
+  const faded = files.flatMap((file) =>
+    [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\bopacity-(\d+)\b/g)].map(
+      (m) => [file, Number(m[1]) / 100] as const,
+    ),
+  );
+
+  it("finds the faded lines", () => {
+    expect(faded.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(
+    faded.flatMap(([file, alpha]) =>
+      ["night", "sky-top", "sky-mid", "sky-low"].flatMap((sky) =>
+        (["light", "dark"] as const).map((mode) => [file, alpha, sky, mode] as const),
+      ),
+    ),
+  )("%s: white at %s on %s (%s mode) meets AA 4.5:1", (_file, alpha, sky, mode) => {
+    const ground = (mode === "light" ? token : darkToken)(`color-${sky}`);
+    const text = overlay(token("color-white"), ground, alpha);
+    expect(contrastRatio(text, ground)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+/**
+ * Focus rings (WCAG 2.2 SC 1.4.11 and 2.4.7): every ring is at least 3:1 against what it is drawn
+ * on. Berry on the page, panels and the segmented track, wherever they are; white on the cloth
+ * headers and the sky (`--ring` on shell.css `.band` and `.appbar`); and the opened wish's Close, which
+ * floats on the cloth or the photo, in berry framed by the surface colour on both sides.
+ */
+describe("focus rings", () => {
+  const globals = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const shell = readFileSync(new URL("./shell.css", import.meta.url), "utf8");
+  const bundle = readFileSync(new URL("./bundle/bundle.css", import.meta.url), "utf8");
+
+  it("the rings are the colours checked here", () => {
+    expect(globals).toMatch(
+      /:focus-visible\s*\{\s*outline: 3px solid var\(--ring, var\(--color-berry\)\);/,
+    );
+    expect(shell).toMatch(/\.band\s*\{\s*--ring: var\(--color-white\);/);
+    expect(shell).toMatch(/\.appbar\s*\{\s*--ring: var\(--color-white\);/);
+    // Every light surface puts the berry ring back, even inside a band.
+    const light = globals.match(/:where\(([^)]*)\)\s*\{\s*--ring: var\(--color-berry\);/)?.[1];
+    for (const surface of [".sheet", ".sheet-ground", ".bg-surface", ".bg-ground", ".bg-sunk"]) {
+      expect(light?.split(/,\s*/)).toContain(surface);
+    }
+    const close = bundle.match(/\.opened-x:focus-visible\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(close).toContain("outline: 3px solid var(--color-berry)");
+    expect(close).toMatch(/0 0 0 7px var\(--color-surface\)/);
+  });
+
+  describe.each([
+    ["light", token],
+    ["dark", darkToken],
+  ] as const)("%s mode", (_mode, read) => {
+    it.each(["ground", "surface", "sunk"])("berry ring on %s: 3:1", (under) => {
+      expect(contrastRatio(read("color-berry"), read(`color-${under}`))).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each([
+      ...DYE_NAMES.flatMap((dye) => {
+        const bg = read(`color-dye-${dye}`);
+        const { top, mid, bottom } = headerWash(dye);
+        return [
+          [`${dye} middle`, overlay(bg, read(`color-dye-${dye}-tint`), mid / 100)],
+          [`${dye} top`, overlay(bg, "#000000", top / 100)],
+          [`${dye} bottom`, overlay(bg, "#000000", bottom / 100)],
+        ];
+      }),
+      ...["night", "sky-top", "sky-mid", "sky-low"].map((sky) => [sky, read(`color-${sky}`)]),
+    ])("white ring on the %s header: 3:1", (_name, ground) => {
+      expect(contrastRatio(read("color-white"), ground)).toBeGreaterThanOrEqual(3);
+    });
+
+    it("the opened wish's Close: berry against its surface-coloured frame, 3:1", () => {
+      expect(contrastRatio(read("color-berry"), read("color-surface"))).toBeGreaterThanOrEqual(3);
     });
   });
 });
