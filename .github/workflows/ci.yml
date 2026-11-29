@@ -88,15 +88,6 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
-      # Turbopack's build cache for the `next build` below. Only the turbopack folder: the rest of
-      # .next/cache holds the build's generated keys (.rscinfo, .previewinfo), which we never
-      # archive. Any older cache with the same lockfile is a valid warm start.
-      - uses: actions/cache@v6
-        with:
-          path: ${{ github.workspace }}/.next/cache/turbopack
-          key: ${{ runner.os }}-turbopack-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'public/**', 'next.config.ts', 'tsconfig.json') }}
-          restore-keys: |
-            ${{ runner.os }}-turbopack-${{ hashFiles('pnpm-lock.yaml') }}-
       # Playwright's webServer runs `next build && next start` (see playwright.config.ts).
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v7
