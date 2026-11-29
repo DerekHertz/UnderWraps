@@ -4,6 +4,7 @@ import { MY_LIST_IMPORT_PATH } from "@/drafts/paths";
 import { kidListPage } from "@/items/editor";
 import { MY_LIST_PATH } from "@/lists/paths";
 import { memberPage } from "@/lists/queries";
+import { collectSpans, serverTimingHeader, timingEnabled, type Span } from "@/perf/timing";
 
 const MEMBER_PAGE = /^\/members\/([^/]+)$/;
 /** A kid's editor and import screen: for the adult who manages the kid (kidListPage). */
@@ -24,11 +25,25 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL(signInRedirectPath(pathname, search), request.url));
   }
   const member = MEMBER_PAGE.exec(pathname);
-  if (member) return memberPageResponse(request, member[1]);
+  if (member) return withTimings(() => memberPageResponse(request, member[1]));
   const kid = KID_PAGE.exec(pathname);
-  if (kid)
-    return kidPageResponse(request, kid[1], kid[2] === "edit" ? MY_LIST_PATH : MY_LIST_IMPORT_PATH);
+  if (kid) {
+    const ownPath = kid[2] === "edit" ? MY_LIST_PATH : MY_LIST_IMPORT_PATH;
+    return withTimings(() => kidPageResponse(request, kid[1], ownPath));
+  }
   return NextResponse.next();
+}
+
+/**
+ * The response `decide` makes, with what it spent on the session and membership reads as a
+ * Server-Timing header when timing is on (src/perf/timing.ts).
+ */
+async function withTimings(decide: () => Promise<NextResponse>): Promise<NextResponse> {
+  if (!timingEnabled()) return decide();
+  const spans: Span[] = [];
+  const response = await collectSpans(spans, decide);
+  response.headers.set("Server-Timing", serverTimingHeader(spans));
+  return response;
 }
 
 /**

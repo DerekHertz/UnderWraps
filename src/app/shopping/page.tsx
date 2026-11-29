@@ -7,6 +7,7 @@ import { memberPath } from "@/lists/paths";
 import { Card } from "@/ui/Card";
 import { joinNames } from "@/ui/claim";
 import { EmptyState } from "@/ui/EmptyState";
+import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { formatPrice, shortName } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
 import { PersonBundle } from "@/ui/cloth/PersonBundle";
@@ -29,6 +30,7 @@ export default function ShoppingPage() {
         <SignedInHeader current="shopping" />
       </Suspense>
       <SlimBand />
+      <FreshOnReturn />
       <main className="mx-auto grid w-full max-w-[760px] content-start gap-4 px-4 pt-2 pb-16 laptop:pt-6 laptop:pb-24">
         <Link
           href="/"

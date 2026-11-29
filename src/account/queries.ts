@@ -1,10 +1,11 @@
 import "server-only";
 import { redirect } from "next/navigation";
-import { getCurrentMember, getCurrentUser } from "@/auth/current";
+import { getCurrentUser } from "@/auth/current";
 import { signInRedirectPath } from "@/auth/paths";
 import { getDb } from "@/db";
 import type { MemberId } from "@/db/ids";
-import { getMyFamily } from "@/family/queries";
+import { getMyFamily, getMyMember } from "@/family/queries";
+import { timed } from "@/perf/timing";
 import { leavePreview, type BlockingKid, type FamilySummary } from "@/family/store";
 import { ACCOUNT_PATH } from "./paths";
 
@@ -24,15 +25,16 @@ export type Account = {
 export async function getAccount(): Promise<Account> {
   const user = await getCurrentUser();
   if (!user) redirect(signInRedirectPath(ACCOUNT_PATH, ""));
-  const family = await getMyFamily();
-  const me = family && (await getCurrentMember(family.id));
+  const [family, me] = await Promise.all([getMyFamily(), getMyMember()]);
   if (!family || !me) return { email: user.email, family: null };
   return {
     email: user.email,
     family: {
       ...family,
       me: { id: me.id, displayName: me.displayName },
-      leave: await leavePreview(await getDb(), family.id, me.id),
+      leave: await timed("leave-preview", async () =>
+        leavePreview(await getDb(), family.id, me.id),
+      ),
     },
   };
 }

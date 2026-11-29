@@ -93,12 +93,15 @@ export async function getListView(
   viewer: Viewer,
   memberId: MemberId,
 ): Promise<ListView | null> {
-  const [owner] = await membersIn(db, viewer.familyId, memberId);
-  if (!owner) return null;
-  const [wishes, claims] = await Promise.all([
-    wishesOf(db, viewer.familyId, owner.id),
-    claimsVisibleTo(db, viewer.id, owner.id),
+  // All three at once. Each is scoped to the viewer's family on its own (wishesOf by family id,
+  // claimsVisibleTo through the viewer's membership), and nothing is returned unless the member is
+  // in that family, so reading before that check never hands anything across families.
+  const [[owner], wishes, claims] = await Promise.all([
+    membersIn(db, viewer.familyId, memberId),
+    wishesOf(db, viewer.familyId, memberId),
+    claimsVisibleTo(db, viewer.id, memberId),
   ]);
+  if (!owner) return null;
   return redactForViewer({ owner, items: wishes, claims }, viewer);
 }
 

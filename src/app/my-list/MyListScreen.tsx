@@ -2,10 +2,8 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getCurrentUser } from "@/auth/current";
 import { signInRedirectPath } from "@/auth/paths";
-import { getDb } from "@/db";
-import { countDrafts } from "@/drafts/store";
 import { getMyFamily } from "@/family/queries";
-import { getMyListEditor, requireEditor, requireListOfMember } from "@/items/editor";
+import { getMyListPage } from "@/items/editor";
 import type { SharedLink } from "@/links/extract";
 import { MY_LIST_PATH } from "@/lists/paths";
 import { Skeleton } from "@/ui/Skeleton";
@@ -54,9 +52,6 @@ async function MyList({
   const back = await returnTo;
   if (!(await getCurrentUser())) redirect(signInRedirectPath(back, ""));
   if (!(await getMyFamily())) redirect("/");
-  const { items } = await getMyListEditor(back);
-  const editor = await requireEditor();
-  const list = await requireListOfMember(editor, editor.id);
-  const draftsWaiting = await countDrafts(await getDb(), list);
+  const { items, draftsWaiting } = await getMyListPage(back);
   return <MyListEditor items={items} draftsWaiting={draftsWaiting} share={await share} />;
 }

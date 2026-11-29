@@ -6,6 +6,7 @@ import type { ItemClaim, ViewerListItem } from "@/lists/listView";
 import { getMemberList } from "@/lists/queries";
 import { claimedBy, claimedByMe, OPEN, type MemberViewer } from "@/ui/claim";
 import { EmptyState } from "@/ui/EmptyState";
+import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { GiftPile } from "@/ui/GiftPile";
 import { Icon } from "@/ui/icons";
 import { PersonBundle } from "@/ui/cloth/PersonBundle";
@@ -26,6 +27,7 @@ export default function MemberListPage({ params }: PageProps<"/members/[memberId
         <SignedInHeader current="family" />
       </Suspense>
       <SlimBand />
+      <FreshOnReturn />
       {/* overflow-x-clip: an untied gift in the outer column lays its cloth past the screen edge.
           Unclipped, a phone widens the page to fit it and the detail sheet, with its claim
           button, slides partly off screen. */}

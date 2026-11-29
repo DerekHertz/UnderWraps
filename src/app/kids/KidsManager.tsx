@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useFormStatus } from "react-dom";
 import { addKidAction, removeKidAction, renameKidAction, type KidNameState } from "@/kids/actions";
-import { KID_NAME_MAX } from "@/kids/input";
+import { KID_NAME_MAX } from "@/kids/limits";
 import { kidListPath } from "@/kids/paths";
 import type { ManagedKid } from "@/kids/store";
 import { Button, buttonClasses } from "@/ui/Button";

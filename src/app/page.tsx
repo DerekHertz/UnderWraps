@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { getCurrentUser } from "@/auth/current";
 import { SIGN_IN_PATH } from "@/auth/paths";
 import { getMyFamily } from "@/family/queries";
+import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { Band, SnowSheet } from "@/ui/shell/Band";
 import { Skeleton } from "@/ui/Skeleton";
 import { WelcomeLayout } from "@/ui/WelcomeLayout";
@@ -16,6 +17,7 @@ export default function Home() {
       <Suspense>
         <SignedInHeader current="family" />
       </Suspense>
+      <FreshOnReturn />
       <Suspense fallback={<HomeLoading />}>
         <HomeForViewer />
       </Suspense>

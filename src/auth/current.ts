@@ -5,6 +5,7 @@ import { cache } from "react";
 import { getDb } from "@/db";
 import type { FamilyId, MemberId } from "@/db/ids";
 import { members } from "@/db/schema";
+import { timed } from "@/perf/timing";
 import { auth } from "./index";
 
 /** The signed-in person, as Google described them. */
@@ -30,7 +31,7 @@ export type AdultMember = { id: MemberId; familyId: FamilyId; kind: "adult" };
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   // A session is checked against the clock and the database, so it can never be prerendered.
   await connection();
-  const user = (await auth())?.user;
+  const user = (await timed("auth", () => auth()))?.user;
   if (!user?.id) return null;
   return {
     id: user.id,

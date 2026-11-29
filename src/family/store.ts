@@ -49,6 +49,24 @@ export async function familyOfUser(db: Db, userId: string): Promise<FamilySummar
   return row ?? null;
 }
 
+/**
+ * The user's family and their member row in it, in one read: familyOfUser() and that family's
+ * member row for the user, which is the same row (one membership per family and user).
+ */
+export async function membershipOfUser(
+  db: Db,
+  userId: string,
+): Promise<{ family: FamilySummary; member: typeof members.$inferSelect } | null> {
+  const [row] = await db
+    .select({ family: { id: families.id, name: families.name }, member: members })
+    .from(members)
+    .innerJoin(families, eq(families.id, members.familyId))
+    .where(eq(members.userId, userId))
+    .orderBy(asc(members.createdAt), asc(members.id))
+    .limit(1);
+  return row ?? null;
+}
+
 /** The family, or null once it has been deleted. */
 export async function familyById(db: Db, familyId: FamilyId): Promise<FamilySummary | null> {
   const [row] = await db
@@ -58,17 +76,13 @@ export async function familyById(db: Db, familyId: FamilyId): Promise<FamilySumm
   return row ?? null;
 }
 
-/** Whether `memberId` is a member (adult or kid) of `familyId`. */
-export async function isFamilyMember(
-  db: Db,
-  familyId: FamilyId,
-  memberId: MemberId,
-): Promise<boolean> {
+/** The family `memberId` belongs to, or null when there is no such member. */
+export async function familyIdOfMember(db: Db, memberId: MemberId): Promise<FamilyId | null> {
   const [row] = await db
-    .select({ id: members.id })
+    .select({ familyId: members.familyId })
     .from(members)
-    .where(and(eq(members.familyId, familyId), eq(members.id, memberId)));
-  return row !== undefined;
+    .where(eq(members.id, memberId));
+  return row?.familyId ?? null;
 }
 
 /** The family's working invite token, or null (e.g. its creator has since left). */
