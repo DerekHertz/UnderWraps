@@ -1,8 +1,16 @@
-# Gift App — Coordinator HANDOFF
+# Under Wraps — Coordinator HANDOFF
 
-Snapshot: Friday, Nov 27, 2026, 6:34 PM PT (America/Los_Angeles). Repo: DerekHertz/gift-app.
+Snapshot: Sunday, Nov 29, 2026 (America/Los_Angeles). Repo: **DerekHertz/UnderWraps**. It was renamed from gift-app, and GitHub redirects the old name. The local checkout is still `C:\Users\Derek\source\repos\gift-app`.
 
-main HEAD: 15e2d27, the squash merge of #63. M1 and M2 are complete (milestone M2 closed). M3 (family agent) is designed in #60 and waits on Derek's decisions. Branch protection on main is off. **Live: https://gift-app-tan.vercel.app** (Vercel project `gift-app`, Neon project `quiet-wave-51522143`).
+main HEAD: 3894628, the merge of #86.
+- M1 and M2 are complete.
+- The brand milestone "Brand: Under Wraps" is complete except #87, a small focus-ring fix.
+- M3 (family agent) is designed in #60 and waits on Derek's decisions.
+- Branch protection on main is off.
+
+**Live: https://underwraps-family.vercel.app.** Derek moved the domain on Nov 28; the old gift-app-tan.vercel.app is retired. The Vercel project is named `underwraps` and the Neon project is `quiet-wave-51522143`.
+
+**GitHub Actions minutes are out until Dec 2.** Until then a Codex full local run stands in for CI; see Merge policy. On Dec 2, re-run CI on main and confirm it passes with the trimmed workflow from #82.
 
 ## Goal
 
@@ -16,11 +24,26 @@ Next.js 16 App Router, TypeScript strict, Tailwind 4, pnpm, Node ^22.13.0 (.nvmr
 
 Required CI checks (workflow CI, exact job names): Lint, Typecheck, Unit tests (postgres:17 service, `TEST_POSTGRES_URL`), E2E (Playwright, Chromium).
 
-Advisory CI job, not required: `Verify (non-required)` runs `pnpm verify` and uploads `verification-artifacts` (#42). It does not gate merges; making it required is Derek's call once it's stable.
+Advisory CI job, not required: `Verify (non-required)` runs `pnpm verify` and uploads `verification-artifacts` (#42). Since #82 it runs only on pushes to main.
+
+Also since #82:
+- Draft PRs skip CI until they're marked ready.
+- Playwright browsers are cached.
+- There are no path filters.
+
+The E2E job took about 16–17 minutes against its 20-minute limit after #79. If it creeps up, the next step is sharding, which needs Derek's OK.
 
 ## Design
 
-Final direction: A + furoshiki. Present Pile palette (cobalt, butter, tomato on oat), compact family home, hanging tags, furoshiki cloth presents that untie on open, switchable Christmas layer. Source of truth: #1 Design brief. Approved mockups live on branch `design/mockups-r3` (c417efb) in `mockups/final-a-furoshiki/`. Leave #1 open as the design reference.
+**"Their Cloth"**, approved by Derek on Nov 28, 2026. The full system is in DESIGN.md (source of truth) and PRODUCT.md.
+- Fonts: Kaisei Opti for names and titles, Albert Sans for UI.
+- Colors: snow ground, night ink, berry as the only accent, and nine dye cloths. Each person gets one cloth from `clothFor(memberId)`.
+- Wishes are furoshiki bundles. Givers see the wrap state; owners always see the Open form.
+- Opening a wish unties it into a bottom sheet on phones and a 460px panel on desktop.
+- The phone tab bar shows below 900px, desktop nav links at 900px and up.
+- The winter layer sits behind one switch.
+
+Mockups are in `mockups/under-wraps-r2/`, and the single icon source is `src/brand/icon.svg` (`pnpm brand:icons`). Draft PR #69 (r1 directions without the furoshiki) stays unmerged as a parts bin. #1 is the original brief and stays open for history.
 
 ## Done so far
 
@@ -64,10 +87,50 @@ Picked by Derek Nov 25 after first production use. Every merge had Codex APPROVE
 - #61 merged Nov 27 as 8b3fc87. Bulk import with per-draft approval (server-side `wish_drafts`), separate batch rate limit (100/h, all-or-nothing), `/add?url=`, Android share target manifest, iPhone Shortcut steps at `/help/share`. Migration 0008. Closed #59.
 - #63 merged Nov 27 as 15e2d27. M2 polish: not-found page, kid editor stale-bookmark 404, long names wrap, leave-kept notice, busy sheets keep focus, docs-drift test. Closed #56.
 
+### Brand: Under Wraps (Nov 27–29)
+
+- #68: the name "Under Wraps" (`APP_NAME` in `src/config/app.ts`) and the icon plumbing. Closed #65.
+- #70: the "Their Cloth" DESIGN.md, mockups and bundle icon.
+- #72: the Their Cloth foundation (tokens, type, cloths, primitives, app shell, family home rows with giver-only "still open" counts). Closed #66.
+- #76: wish bundles, the untie, and the giver and owner list screens. The owner bundle can't take claim fields, and `ownerMarkup.test.tsx` checks the owner markup is byte-identical. Closed #71.
+- #80: shopping, kids and help/share restyle.
+- #81: add-wish sheet and batch import restyle.
+- #83: the opened wish's group block. Contributors are shown in their own cloths, computed on the server, with no member ids sent to the client. Closed #77.
+- #78: instant navigation. Changes:
+  - loading skeletons with a named `role=status`;
+  - request-scoped `cache()` and parallel reads;
+  - a family-scoped single-SQL member lookup;
+  - `FreshOnReturn`, which refreshes once after Back/Forward through `onRouterTransitionStart` in `src/instrumentation-client.ts`;
+  - a 30 s pool idle timeout;
+  - no server caches; a source scan forbids them.
+
+  Member pages got about 2× faster. Closed #75.
+- #79: E2E seeds families directly through the test-only `POST /test/seed-family`. It accepts `@example.test` addresses only, JSON only, and same-origin requests only, and returns 404 in production. CI E2E went from 18m25s to about 11.5 min at the time. Closed #73.
+- #82: CI trim (see Stack).
+- #74: README and PRODUCT.md point at the new domain.
+- #84: the Impeccable audit (17/20; 4 P1s fixed: the no-picture title, the Close ring, dark selection, and `--ring` by surface). Closed #67.
+- #86: the P2 fixes Derek picked (edit focus, "Name's list" tab titles, the sign-in h1, the quiet Remove button, the Settings band, rail and odd-row layout, the Close hover). Closed #85.
+
 ## Open work and next tickets
 
-1. #60 M3 design: family agent (Fable architect review). **Waiting on Derek's decisions** (ship AI extraction, provider, consent, kid names, caps, Anthropic key with spend limit, previews off). Then file tickets A–F under milestone "M3: Family agent"; A (fixture corpus, $0 intake wins) and D (routing without AI) need no AI and can start first.
-2. #12 Deploy. Sign-in works on PC. To close: Derek signs in on phone and laptop and posts screenshots on #12 (docs/deploy.md step 8).
+1. #87: the help page's inline-link focus outline crosses neighbouring text at 390px. Small, unassigned.
+2. #60 M3 design: family agent (Fable architect review). **Waiting on Derek's decisions:**
+   - ship AI extraction;
+   - provider;
+   - consent;
+   - kid names;
+   - caps;
+   - an Anthropic key with a spend limit;
+   - previews off.
+
+   Then file tickets A–F under milestone "M3: Family agent". A (fixture corpus, $0 intake wins) and D (routing without AI) need no AI and can start first.
+3. #12 Deploy. Sign-in works on PC. To close it, Derek signs in on phone and laptop and posts screenshots on #12 (docs/deploy.md step 8).
+4. Derek's own items:
+   - rename the Google OAuth consent screen to Under Wraps and upload the logo;
+   - add underwraps-family.vercel.app to the OAuth client (done, since sign-in works);
+   - optionally buy a custom domain via Cloudflare Registrar, DNS-only to Vercel.
+5. Dec 2: Actions minutes reset. Re-run CI on main, confirm the #82 workflow behaves, and drop the local-proof rule.
+6. Optional: the Impeccable skill has v4.12.0 available (`npx impeccable update`). That's a PC change, so it needs Derek's OK.
 
 Also open, not build tickets:
 
@@ -79,9 +142,12 @@ GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board
 ## Process
 
 - Claude implements in T3 Code on Derek's PC: claude-opus-5-5 effort high for features, claude-sonnet-5-5 effort high for chores, claude-haiku-5-5 effort low for watchers.
-- Codex reviews with gpt-6.2-astra, reasoningEffort high. (gpt-6.2-sol crashed ChatGPT sharing.) Since Nov 24 ~5:50 PM PT (Derek's call), reviews run through the `codex` CLI, not T3 Codex delegates. Use a dedicated worktree `C:\Users\Derek\source\repos\gift-app-review`, detached at the PR head with `pnpm install --frozen-lockfile` done. Run `codex exec -m gpt-6.2-astra -c model_reasoning_effort=high -c features.multi_agent=false --dangerously-bypass-approvals-and-sandbox -o <out.md> - < <brief.md>` in the background. Full access is approved by Derek for that worktree only; the workspace-write sandbox rejected every command on Windows. The brief forbids commits, pushes and GitHub posts. The coordinator posts the final message as the one VERDICT comment.
-- Review worktrees: `gift-app-review`, `gift-app-review2`, `gift-app-review3` (one Codex review each in parallel). Reset each to the PR head and reinstall before a review.
-- Max 3 parallel Claude threads. Codex threads do not count.
+- Codex reviews with gpt-6.2-astra, reasoningEffort high (gpt-6.2-sol crashed ChatGPT sharing). **Since Nov 29 (Derek's call), reviews run as T3 Codex threads:** `delegate_task` with target `{providerInstanceId: "codex", model: "gpt-6.2-astra", options: {reasoningEffort: "high"}}`.
+  - The brief names the review worktree as the working directory and forbids commits, pushes and GitHub posts.
+  - The coordinator posts the result as the one VERDICT comment.
+  - Fallback if T3 Codex 400s and killing the stale app-server (Derek's OK) doesn't fix it: `codex exec -m gpt-6.2-astra -c model_reasoning_effort=high -c features.multi_agent=false --dangerously-bypass-approvals-and-sandbox -o <out.md> - < <brief.md>` in the background, in the worktree.
+- Review worktrees are `gift-app-review` and `gift-app-review2`. Before each review, reset to the PR head (`git checkout --detach <sha>`) and reinstall if the lockfile changed. Briefs list ports other sessions use, so servers don't collide.
+- Up to about 5 parallel Claude implementer threads worked (a `/pstack:swarm` run on Nov 28). Machine load then made local suites slow; keep it at 3–5. Codex threads don't count toward the limit.
 - Small scope updates to a running implementer go by `t3_thread_send` (steer); reviews and fix rounds are always fresh delegates.
 - Each PR: Claude opens the PR with a proof comment (tests shown failing on a broken variant, then passing). Codex posts exactly one comment starting `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`, with blockers backed by failing runs.
 - Fix rounds go to a fresh thread with the original brief plus all findings. Branch `fix/N-rX` from `origin/<pr-branch>`, push with `git push origin HEAD:<pr-branch>`. Reusing an existing branch name fails in T3.
@@ -104,14 +170,19 @@ GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board
 - **Family lock (since #58).** Every write inside a family locks its `families` row first through `src/family/lock.ts`: ordinary writes (claims, wishes, drafts, renames) `FOR SHARE`; membership changes (join, leave, remove, kids, manager links, invite reset) `FOR NO KEY UPDATE`; family deletion `FOR UPDATE`. Then recheck with plain reads, then write. Wish and draft writes use `withEditableList`; claim writes `asFamilyAdult`. A test-only trigger rejects family-table writes without the right lock and `src/family/lock.test.ts` scans for new writers. Per-row lock ordering was tried for three rounds and kept deadlocking via cascades; don't go back to it.
 - Parallel PRs that add migrations collide on the number. Whoever merges second: merge main, delete its own migration + snapshot, restore main's journal, `pnpm db:generate`, carry any hand-written backfill over verbatim, then Prettier the drizzle/meta files (CI's format check failed once on raw generated JSON).
 - A T3 server restart cancels background shell tasks but not a running `codex exec`; check the review log's mtime and wait on the output file instead of restarting.
+- Never cache `.next/cache` (or `.next/cache/turbopack`) in CI. Turbopack's `.sst` tables embed the build's `encryption.key` and preview-mode keys (found in #82 review).
+- The coordinator doesn't write feature code. The auto-mode permission classifier blocked a coordinator edit to `MyListEditor.tsx`. Even one-line fixes go to an implementer.
+- Stacked PRs: retarget them to `main` (`gh pr edit N --base main`) right after the base merges. Then check `git merge-tree` against main before merging.
+- When a delegate's turn ends mid-run ("waiting for that run to finish"), resume it with `t3_thread_send` and tell it to finish and push.
+- Layout-shift checks must cover more than 390 and 1440. #78 found shifts at 360, 590 and 899px. The member band reserves a minimum title height with a font floor of 24 px on phones and 36 px on desktop; see DESIGN.md.
 
 ## Merge policy
 
-Merge only with an APPROVED review (the `VERDICT: APPROVED` comment, covering the current head or a follow-up check of later merge-only commits) and all four CI checks green on the current head. Never merge with failing or missing checks.
+Merge only with an APPROVED review: the `VERDICT: APPROVED` comment, covering the current head or a follow-up check of later merge-only commits. All four CI checks must also be green on the current head. Never merge with failing or missing checks.
 
-Always wait for Derek's explicit OK on: auth, payments, data deletion, secrets, CI or branch-protection changes, deploys, PC changes, and anything touching family members' personal data.
+**Until Dec 2, 2026 (Actions minutes out; Derek's call on Nov 29):** a Codex full local run on the PR head counts as green CI. It covers lint, format, typecheck, build, all unit tests on throwaway Postgres 15, the full e2e at `--workers=2` in batches, and `pnpm verify`. Codex posts the totals in its VERDICT.
 
-There is no outstanding standing merge OK. One exception was granted: the docs PR that first adds this file merges on green CI.
+**Standing merge OK (Derek, Nov 28):** the coordinator merges approved, green PRs without asking. Exception: a PR touching a risky category still waits for Derek's explicit OK. The risky categories are auth, payments, data deletion, secrets, CI or branch-protection changes, deploy config, PC changes, and family members' personal data (schema or data changes, not UI that only reads it). After each merge, run `pnpm smoke:prod https://underwraps-family.vercel.app` once Vercel's deploy succeeds.
 
 ## Scope guard
 
@@ -127,4 +198,7 @@ Never store API keys or secrets in the repo, and never print them.
 
 ## In progress right now
 
-Nothing. M2 is closed; M3 waits on Derek's #60 decisions. No Claude threads, Codex reviews or watched PRs are running.
+Nothing.
+- The brand milestone is done except #87.
+- M3 waits on Derek's #60 decisions.
+- No Claude threads, Codex reviews or watched PRs are running.
