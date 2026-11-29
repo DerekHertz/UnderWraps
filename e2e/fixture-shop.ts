@@ -8,6 +8,13 @@ import { FIXTURE_HOST } from "../src/links/fixture-host";
 
 export { FIXTURE_HOST };
 
+/**
+ * The fixture shop under the longest single name DNS allows: a 63-letter label with nowhere to
+ * break, for layouts that print the shop's name. Test mode lets the app reach it like FIXTURE_HOST
+ * (src/links/test-fixture.ts); its pages still point their pictures at FIXTURE_HOST.
+ */
+export const LONG_FIXTURE_HOST = `${"longshopname".repeat(6).slice(0, 63)}.${FIXTURE_HOST}`;
+
 /** Chromium flag: load FIXTURE_HOST images from the local fixture server. */
 export const HOST_RESOLVER_ARG = `--host-resolver-rules=MAP ${FIXTURE_HOST} 127.0.0.1`;
 

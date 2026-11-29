@@ -275,6 +275,7 @@ export function MyListEditor({
         onClose={() => open && close(open.id)}
         labelledBy={sheetTitle}
         variant="panel"
+        className="sheet-wish"
       >
         {open?.kind === "remove" ? (
           <RemoveConfirm
@@ -292,6 +293,7 @@ export function MyListEditor({
             notice={open.kind === "add" ? open.notice : undefined}
             kid={kid}
             words={words}
+            cloth={cloth}
             titleId={sheetTitle}
             onDone={() => close(open.id)}
             onRemove={

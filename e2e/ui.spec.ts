@@ -117,6 +117,22 @@ test("focus is trapped in the opened wish and returns to the bundle on Esc", asy
   await expect(wish(page, "Le Creuset")).toHaveAttribute("data-state", "tied");
 });
 
+test("Shift+Tab from the new-wish sheet's Close goes round to its last link, past the preview", async ({
+  page,
+}) => {
+  await page.goto(OWNER);
+  await page.getByTestId("add-wish").click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: "Add a wish" })).toBeVisible();
+  const close = sheet.getByRole("button", { name: "Close", exact: true });
+  const last = sheet.getByRole("link", { name: "Paste several links at once" });
+  await close.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+});
+
 test("a focused bundle shows a visible ring and every bundle is at least 44px", async ({
   page,
 }) => {

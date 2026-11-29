@@ -50,7 +50,7 @@ async function fillWish(page: Page, wish: Wish) {
   await sheet.getByLabel("Product link").fill(wish.url);
   await sheet.getByLabel("What is it?").fill(wish.title);
   await sheet.getByLabel("Price").fill(wish.price ?? "");
-  await sheet.getByLabel(/Note for your family/).fill(wish.note ?? "");
+  await sheet.getByLabel(/Note for givers/).fill(wish.note ?? "");
 }
 
 async function addWish(page: Page, wish: Wish) {

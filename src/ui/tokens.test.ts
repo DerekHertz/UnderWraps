@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DYES, DYE_NAMES, headerWash, overlay } from "./cloth/cloth";
 import { contrastRatio } from "./contrast";
+import { FIELD, FIELD_INPUT } from "./Field";
 import { OPEN_AFTER_MS, REDUCED_MS, SHEET_MS, UNTIE_MS } from "./motion";
 
 // Read the real theme file, so the test checks what ships, not a copy of it.
@@ -95,6 +96,22 @@ describe("design tokens", () => {
   it.each(TEXT_PAIRS)("%s on %s meets AA 4.5:1 in dark mode (%s)", (text, background) => {
     const ratio = contrastRatio(darkToken(`color-${text}`), darkToken(`color-${background}`));
     expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // A placeholder ("https://", "0.00") is text too. Left to the browser it is the input's ink at
+  // half strength, 3.3:1 on white; each input style names its colour, checked here on the surface.
+  it.each([
+    ["FIELD", FIELD],
+    ["FIELD_INPUT", FIELD_INPUT],
+  ])("%s's placeholder meets AA 4.5:1 on the surface in light and dark mode", (_, classes) => {
+    const color = classes.match(/(?:^|\s)placeholder:text-([\w-]+)/)?.[1];
+    expect(color, "the placeholder colour").toBeDefined();
+    expect(contrastRatio(token(`color-${color}`), token("color-surface"))).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(
+      contrastRatio(darkToken(`color-${color}`), darkToken("color-surface")),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it("holds DESIGN.md's colours", () => {
