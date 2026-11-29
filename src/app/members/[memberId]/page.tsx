@@ -51,7 +51,18 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
   const kid = owner.kind === "kid";
   return (
     <>
-      <Band cloth={ownerCloth} back={{ href: "/", label: "Family" }}>
+      <Band
+        cloth={ownerCloth}
+        back={{ href: "/", label: "Family" }}
+        action={
+          removal && (
+            <RemoveMember
+              member={{ id: owner.id, displayName: owner.displayName, itemCount: items.length }}
+              blockedBy={removal.blockedBy}
+            />
+          )
+        }
+      >
         <div className="band-row">
           <div className="min-w-0">
             <h1 className="wrap-anywhere">{owner.displayName}</h1>
@@ -62,12 +73,6 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
               {yours > 0 && <> · you’re getting {yours}</>}
             </p>
           </div>
-          {removal && (
-            <RemoveMember
-              member={{ id: owner.id, displayName: owner.displayName, itemCount: items.length }}
-              blockedBy={removal.blockedBy}
-            />
-          )}
         </div>
       </Band>
       <SnowSheet>

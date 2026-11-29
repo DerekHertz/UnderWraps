@@ -206,7 +206,7 @@ Cloth colours. Each has a lighter pattern-line tint drawn from the same hue (see
 
 ## Layout
 
-One shell on every page: a cloth header band holding the brand bar, a back link and the page title, then a snow sheet that overlaps the band by 28px with 26px top corners.
+One shell on every page: a cloth header band holding the brand bar, a back link and the page title, then a snow sheet that overlaps the band by 28px with 26px top corners. A control that only some viewers get (the creator's Remove from family) sits across from the back link, in its row, so the title and the pile start at the same place for everyone and the loading skeleton matches them all.
 
 - **Phone (below 900px):** 18px gutters. A fixed four-item tab bar (Family, My list, Shopping, Account) 76px tall. The wish pile is two columns with 36px between rows, leaving room for knots.
 - **Desktop (900px and up):** content caps at 1200px with 40px gutters. The tab bar is replaced by links in the brand bar. The pile becomes `repeat(auto-fill, minmax(212px, 1fr))`. The family home gains a 340px sticky right rail. An opened wish is a 460px panel from the right, not a bottom sheet.

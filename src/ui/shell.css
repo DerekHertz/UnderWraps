@@ -196,8 +196,16 @@ body:has(.tabs) {
   gap: 18px 24px;
   margin-top: 22px;
 }
-.band-back + .band-row {
+.band-back + .band-row,
+.band-top + .band-row {
   margin-top: 0;
+}
+/* The back link with a control across from it, in the back link's own 46px. */
+.band-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 /* A page whose title lives in its own content (transitional screens): just the bar on the sky. */

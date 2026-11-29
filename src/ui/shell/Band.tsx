@@ -13,6 +13,7 @@ import { Icon } from "../icons";
 export function Band({
   cloth,
   back,
+  action,
   className,
   children,
 }: {
@@ -20,6 +21,11 @@ export function Band({
   cloth?: Cloth;
   /** The back link, or (in a loading skeleton) a placeholder of its size. */
   back?: { href: string; label: string } | ReactNode;
+  /**
+   * A control across from the back link, at most its 44px tall (the creator's Remove from family).
+   * It sits in the back link's row, so the title below is where it would be without it.
+   */
+  action?: ReactNode;
   className?: string;
   children?: ReactNode;
 }) {
@@ -46,7 +52,14 @@ export function Band({
         <div aria-hidden="true" className="snow xmas" />
       )}
       <div className="band-in">
-        {backLink}
+        {action ? (
+          <div className="band-top">
+            {backLink}
+            {action}
+          </div>
+        ) : (
+          backLink
+        )}
         {children}
       </div>
     </div>

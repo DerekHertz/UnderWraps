@@ -77,30 +77,52 @@ async function box(page: Page, selector: string) {
   return found!;
 }
 
-test("a member's list loads in the room it will take: the filter and the pile stay put", async ({
+/**
+ * `viewer` opens `owner`'s list, then the same page with JavaScript off, which stays on its loading
+ * skeleton: where the filter and the pile start in each.
+ */
+async function pileRows(viewer: Page, owner: string, browser: Browser, testInfo: TestInfo) {
+  await viewer.goto("/");
+  await viewer.getByRole("link", { name: new RegExp(`^${owner}`) }).click();
+  await expect(viewer.getByRole("heading", { level: 1, name: owner, exact: true })).toBeVisible();
+  const listPath = new URL(viewer.url()).pathname;
+  const loaded = {
+    filter: (await box(viewer, "main .pile-toolbar")).y,
+    pile: (await box(viewer, "main .pile")).y,
+  };
+  const loadingPage = await withoutScripts(viewer, browser, testInfo);
+  await loadingPage.goto(listPath);
+  await expect(loadingPage.getByRole("status", { name: "Loading their list" })).toBeAttached();
+  const loading = {
+    filter: (await box(loadingPage, "main .pile-toolbar")).y,
+    pile: (await box(loadingPage, `main [data-skeleton="pile"]`)).y,
+  };
+  await loadingPage.context().close();
+  return { loaded, loading };
+}
+
+test("a member's list loads in the room it will take, for any viewer: the pile stays put", async ({
   page: ann,
   browser,
 }, testInfo) => {
   test.setTimeout(180_000);
   const ben = await benInAnnsFamily(ann, browser, testInfo);
-  await ben.getByRole("link", { name: /^Ann Lindqvist/ }).click();
-  await expect(
-    ben.getByRole("heading", { level: 1, name: "Ann Lindqvist", exact: true }),
-  ).toBeVisible();
-  const listPath = new URL(ben.url()).pathname;
-  const loadedToolbar = await box(ben, "main .pile-toolbar");
-  const loadedPile = await box(ben, "main .pile");
+  await ben.goto("/test/seed-list");
+  await ben.getByLabel("Seed JSON").fill(JSON.stringify({ items: WISHES }));
+  await ben.getByRole("button", { name: "Seed" }).click();
+  await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
 
-  const loading = await withoutScripts(ben, browser, testInfo);
-  await loading.goto(listPath);
-  await expect(loading.getByRole("status", { name: "Loading their list" })).toBeAttached();
-  const loadingToolbar = await box(loading, "main .pile-toolbar");
-  const loadingPile = await box(loading, `main [data-skeleton="pile"]`);
+  // Ben, a regular member, on Ann's list; Ann, who started the family, on Ben's, where she also
+  // gets Remove from family.
+  const regular = await pileRows(ben, "Ann Lindqvist", browser, testInfo);
+  await ann.goto("/");
+  const creator = await pileRows(ann, "Ben Okafor", browser, testInfo);
+  await expect(ann.getByRole("button", { name: "Remove from family" })).toBeVisible();
 
-  expect(loadingToolbar.y, "filter top").toBe(loadedToolbar.y);
-  expect(loadingToolbar.height, "filter height").toBe(loadedToolbar.height);
-  expect(loadingPile.y, "pile top").toBe(loadedPile.y);
-  await loading.context().close();
+  expect({ regular: regular.loading, creator: creator.loading }, "skeleton → loaded").toEqual({
+    regular: regular.loaded,
+    creator: creator.loaded,
+  });
   await ben.context().close();
 });
 
