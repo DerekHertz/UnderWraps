@@ -34,15 +34,26 @@
   font-size: var(--text-caption);
   color: var(--color-ink-soft);
 }
-/* A note that names a person (a member's list): it holds two lines on a phone, in its loading
-   skeleton too, so a longer name than the skeleton's "Ann" doesn't move the pile. privacyNote
-   (src/lists/labels.ts) keeps the name short enough for them. */
+/* A note that names a person (a member's list), laid out the same in its loading skeleton, so
+   neither the filter's width nor a longer name than the skeleton's "Ann" moves the pile. On a phone
+   it takes a row of its own under the filter and holds two lines there; privacyNote
+   (src/lists/labels.ts) keeps the name short enough for them. On a desktop it takes the rest of the
+   filter's row, never a row of its own, and wraps inside it: the narrowest that rest gets (900px,
+   beside the filter's widest 420px) holds any note in two lines, under the filter's 52px. */
 .secret-name {
   overflow-wrap: anywhere;
 }
 @variant max-laptop {
   .secret-name {
+    flex-basis: 100%;
     min-height: 2lh;
+  }
+}
+@variant laptop {
+  .secret-name {
+    flex: 1 1 0%;
+    justify-content: flex-end;
+    min-width: 0;
   }
 }
 /*

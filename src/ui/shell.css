@@ -186,8 +186,10 @@ body:has(.tabs) {
 /* A person's name as the title (the member page, and its skeleton): a box at least two display lines
    tall on a phone and one on a desktop, the name set at the foot of it. A name too long for them is
    set smaller, to the width nameFit (src/ui/shell/nameFit.ts) works out for it, but never below
-   --name-floor: past that it wraps onto more lines and the box grows, as it does under a reader's
-   own text spacing. */
+   --name-floor. On a narrow phone a typical long name ("Maximilian Featherstonehaugh-Ellsworth")
+   takes three lines at the floor, so the box is also at least --floor-lines lines at the floor,
+   whichever is taller. Past those a name wraps onto more lines and the box grows, as it does under
+   a reader's own text spacing. */
 .band-name-box {
   flex: 1 1 0%;
   container-type: inline-size;
@@ -195,11 +197,19 @@ body:has(.tabs) {
 .band .band-name {
   --name-lines: 2;
   --name-floor: 24px;
+  --floor-lines: 3;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-end;
-  min-height: calc(var(--name-lines) * var(--text-h1) * var(--text-h1--line-height));
+  /* Up to a whole pixel: each line's box snaps to the layout's 1/64px grid, and two of them can
+     come out a fraction taller than the exact sum. */
+  min-height: round(
+    up,
+    max(var(--name-lines) * var(--text-h1), var(--floor-lines) * var(--name-floor)) *
+      var(--text-h1--line-height),
+    1px
+  );
   font-size: max(var(--name-floor), min(var(--text-h1), 100cqi / var(--name-em-2, 1)));
   line-height: var(--text-h1--line-height);
 }
@@ -272,6 +282,7 @@ body:has(.tabs) {
   .band .band-name {
     --name-lines: 1;
     --name-floor: 36px;
+    --floor-lines: 1;
     font-size: max(var(--name-floor), min(var(--text-h1), 100cqi / var(--name-em-1, 1)));
   }
   .snow-sheet {

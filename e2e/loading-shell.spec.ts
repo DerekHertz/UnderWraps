@@ -35,8 +35,10 @@ async function signInHere(page: Page, email: string, name: string) {
   await form.getByRole("button", { name: "Sign in as test user" }).click();
 }
 
-function contextOptions(testInfo: TestInfo) {
-  const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = testInfo.project.use;
+/** A new browser context like the project's, at `page`'s viewport (a test may resize it). */
+function contextOptions(testInfo: TestInfo, page: Page) {
+  const { isMobile, hasTouch, userAgent, deviceScaleFactor } = testInfo.project.use;
+  const viewport = page.viewportSize() ?? testInfo.project.use.viewport;
   return { baseURL: TEST_AUTH_URL, viewport, isMobile, hasTouch, userAgent, deviceScaleFactor };
 }
 
@@ -51,6 +53,11 @@ const COMPOUND = "Jean-Christophe-Emmanuel Montgomery-Williams de la Roche Saint
 const WIDEST = "W".repeat(80);
 /** The smallest a name is set as the title (`--name-floor`, shell.css). */
 const NAME_FLOOR = { phone: 24, laptop: 36 } as const;
+/**
+ * The widths each project checks the pile at: a phone's from the narrowest to the last before the
+ * laptop breakpoint (900px, theme.css), and a laptop's from the breakpoint up.
+ */
+const WIDTHS = { phone: [320, 360, 390, 590, 899], laptop: [900, 1440] } as const;
 
 /** Ann starts the family with her wishes; Ben joins through her invite link. Returns Ben. */
 async function benInAnnsFamily(ann: Page, browser: Browser, testInfo: TestInfo, names = SHORT) {
@@ -66,7 +73,7 @@ async function benInAnnsFamily(ann: Page, browser: Browser, testInfo: TestInfo, 
   await expect(ann).toHaveURL(`${TEST_AUTH_URL}/`);
   await ann.goto("/settings");
   const link = await ann.getByLabel("Invite link", { exact: true }).inputValue();
-  const ben = await (await browser.newContext(contextOptions(testInfo))).newPage();
+  const ben = await (await browser.newContext(contextOptions(testInfo, ann))).newPage();
   await ben.goto(link);
   await signInHere(ben, `ben-${run}@example.test`, names.ben);
   await ben.getByRole("button", { name: "Join the family" }).click();
@@ -77,7 +84,7 @@ async function benInAnnsFamily(ann: Page, browser: Browser, testInfo: TestInfo, 
 /** `ben`'s session in a browser with JavaScript off: each page stays on its first fallback. */
 async function withoutScripts(ben: Page, browser: Browser, testInfo: TestInfo) {
   const context = await browser.newContext({
-    ...contextOptions(testInfo),
+    ...contextOptions(testInfo, ben),
     javaScriptEnabled: false,
     storageState: await ben.context().storageState(),
   });
@@ -197,18 +204,24 @@ for (const [names, kind] of [
   }, testInfo) => {
     test.setTimeout(180_000);
     const ben = await bothWithWishes(ann, browser, testInfo, names);
+    const { height } = ann.viewportSize()!;
 
-    // Ben, a regular member, on Ann's list; Ann, who started the family, on Ben's, where she also
-    // gets Remove from family.
-    const regular = await pileRows(ben, names.ann, browser, testInfo);
-    await ann.goto("/");
-    const creator = await pileRows(ann, names.ben, browser, testInfo);
-    await expect(ann.getByRole("button", { name: "Remove from family" })).toBeVisible();
+    // At each width: Ben, a regular member, on Ann's list; Ann, who started the family, on Ben's,
+    // where she also gets Remove from family.
+    const loading: Record<string, unknown> = {};
+    const loaded: Record<string, unknown> = {};
+    for (const width of WIDTHS[testInfo.project.name as keyof typeof WIDTHS]) {
+      await ben.setViewportSize({ width, height });
+      await ann.setViewportSize({ width, height });
+      const regular = await pileRows(ben, names.ann, browser, testInfo);
+      await ann.goto("/");
+      const creator = await pileRows(ann, names.ben, browser, testInfo);
+      await expect(ann.getByRole("button", { name: "Remove from family" })).toBeVisible();
+      loading[`${width}px`] = { regular: regular.loading, creator: creator.loading };
+      loaded[`${width}px`] = { regular: regular.loaded, creator: creator.loaded };
+    }
 
-    expect({ regular: regular.loading, creator: creator.loading }, "skeleton → loaded").toEqual({
-      regular: regular.loaded,
-      creator: creator.loaded,
-    });
+    expect(loading, "skeleton → loaded, at each width").toEqual(loaded);
     await ben.context().close();
   });
 }
@@ -251,7 +264,6 @@ test("a reader's own text spacing grows the title box under Remove from family, 
   page: ann,
   browser,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "phone", "a phone's title takes the most lines");
   test.setTimeout(180_000);
   const names = { ann: SHORT.ann, ben: WRAPPING.ann };
   const ben = await benInAnnsFamily(ann, browser, testInfo, names);
