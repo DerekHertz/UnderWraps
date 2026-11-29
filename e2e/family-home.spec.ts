@@ -8,7 +8,7 @@ import {
 } from "@playwright/test";
 import { wrapSignals } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
-import { personPage, seedFamily, signInAs, type Adult } from "./seed";
+import { openAs, personPage, seedFamily, signInAs, type Adult } from "./seed";
 import { PORT, TEST_AUTH_URL } from "./servers";
 
 // The family home and a member's list, as fake users of one family (test sign-in, next dev). Lists
@@ -415,4 +415,95 @@ test("your own member page opens My list, however the id is spelled", async ({
     await expect(ben, id).toHaveURL(`${TEST_AUTH_URL}/my-list`);
   }
   await ben.context().close();
+});
+
+test("a giver's tab names whose list it is; the owner's and the kid editor's name nobody", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.slow();
+  const [annSeed, benSeed] = await seedFamily(testInfo, "Whitfield", [
+    { name: "Ann Whitfield", items: BEN_WISHES.slice(0, 1), kids: [{ name: "Maya" }] },
+    { name: "Ben Okafor", items: BEN_WISHES.slice(1, 2) },
+  ]);
+  const [maya] = annSeed.kidIds;
+  await signInAs(ann.context(), annSeed);
+  const ben = await personPage(browser, testInfo, benSeed);
+
+  // A giver's view of someone else's list (#85): history and tabs can tell people apart.
+  await ann.goto(`/members/${benSeed.memberId}`);
+  await expect(ann).toHaveTitle("Ben Okafor's list · Under Wraps");
+  await ben.goto(`/members/${annSeed.memberId}`);
+  await expect(ben).toHaveTitle("Ann Whitfield's list · Under Wraps");
+  await ben.goto(`/members/${maya}`);
+  await expect(ben).toHaveTitle("Maya's list · Under Wraps");
+  await ann.goto(`/members/${maya}`);
+  await expect(ann).toHaveTitle("Maya's list · Under Wraps");
+
+  // The owner's own pages, and the kid editor, keep fixed titles: nothing in a tab can hint at a
+  // claim on a list its owner is looking at.
+  await ann.goto(`/members/${annSeed.memberId}`);
+  await expect(ann).toHaveURL(`${TEST_AUTH_URL}/my-list`);
+  await expect(ann).toHaveTitle("My list · Under Wraps");
+  await ann.goto(`/members/${maya}/edit`);
+  await expect(ann.getByRole("heading", { level: 1, name: "Maya's list" })).toBeVisible();
+  await expect(ann).toHaveTitle("Edit a kid's list · Under Wraps");
+  await ben.context().close();
+});
+
+test("desktop rail: your own row keeps its count and name on one line", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "laptop", "the desktop rail");
+  const [opal] = await seedFamily(testInfo, "Marigold", [
+    { name: "Opal Marigold", items: BEN_WISHES.slice(0, 3) },
+  ]);
+  await openAs(page, opal);
+  const row = page.locator('[data-member="me"]');
+  await expect(row).toContainText("3 wishes · Opal Marigold");
+  // The row at 1440 (#85): Add a wish sits under it, so the line beside the bundle has the rail's
+  // width and the link is the bundle's height, not three lines of wrapped name.
+  await page.evaluate(() => document.fonts.ready);
+  const measure = () =>
+    row.evaluate((li) => {
+      const range = document.createRange();
+      range.selectNodeContents(li.querySelector("small")!);
+      const tops = [...range.getClientRects()]
+        .filter((rect) => rect.width > 0)
+        .map((rect) => Math.round(rect.top));
+      return {
+        lines: new Set(tops).size,
+        link: li.querySelector("a")!.getBoundingClientRect().height,
+      };
+    });
+  await expect.poll(measure).toEqual({ lines: 1, link: 56 });
+  await expect(row.getByRole("link", { name: "Add a wish" })).toBeVisible();
+  await shoot(page, testInfo, "home-rail");
+});
+
+test("desktop people panel: an odd row out takes the whole last row", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "laptop", "the two-column panel");
+  const [ann] = await seedFamily(testInfo, "Whitfield", [
+    { name: "Ann Whitfield" },
+    { name: "Ben Okafor" },
+    { name: "Cleo Park" },
+    { name: "Dev Shah" },
+  ]);
+  await openAs(page, ann);
+  const panel = page.getByRole("list", { name: "Family members: grown-ups" });
+  await expect(panel.getByRole("listitem")).toHaveCount(3);
+  // Three people in two columns (#85): no empty half-cell, and no divider beside one.
+  const last = await panel.evaluate((ul) => {
+    const li = ul.lastElementChild!;
+    return {
+      panel: ul.getBoundingClientRect().width,
+      row: li.getBoundingClientRect().width,
+      divider: getComputedStyle(li).borderRightWidth,
+    };
+  });
+  expect(last.row).toBeCloseTo(last.panel, 0);
+  expect(last.divider).toBe("0px");
+  await shoot(page, testInfo, "home-odd-panel");
 });

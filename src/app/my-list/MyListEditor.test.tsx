@@ -170,3 +170,21 @@ describe("MyListEditor untie", () => {
     expect(screen.getByRole("dialog").querySelector("h2")!.textContent).toBe("Edit wish");
   });
 });
+
+describe("where the sheet puts focus first (#85)", () => {
+  beforeEach(() => setReducedMotion(true));
+
+  it("editing a wish starts at What is it?, not at the end of its link", async () => {
+    render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
+    await user().click(bundle(SWEATER.title));
+    expect(screen.getByRole("dialog").querySelector("h2")!.textContent).toBe("Edit wish");
+    expect(document.activeElement).toBe(screen.getByLabelText("What is it?"));
+  });
+
+  it("adding a wish still starts at its link", async () => {
+    render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
+    await user().click(screen.getByRole("button", { name: "Add a wish" }));
+    expect(screen.getByRole("dialog").querySelector("h2")!.textContent).toBe("Add a wish");
+    expect(document.activeElement).toBe(screen.getByLabelText("Paste a product link"));
+  });
+});

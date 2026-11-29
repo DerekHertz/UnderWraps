@@ -3,9 +3,12 @@ import { cx } from "./cx";
 
 /**
  * primary: night ink, one per view. quiet: a 1.5px line, fills with sunk on hover. on-cloth: white
- * on a cloth header or the night sky. plain: no border, for icon actions and dismissals.
+ * on a cloth header or the night sky. quiet-on-cloth: a white 1.5px line and white text on a cloth,
+ * for an action that shouldn't be the loudest thing there (Remove from family). plain: no border,
+ * for icon actions and dismissals; plain-on-cloth is the same in white on a cloth.
  */
-export type ButtonVariant = "primary" | "quiet" | "on-cloth" | "plain";
+export type ButtonVariant =
+  "primary" | "quiet" | "on-cloth" | "quiet-on-cloth" | "plain" | "plain-on-cloth";
 export type ButtonSize = "md" | "sm";
 
 // 11px corners, never a pill (DESIGN.md "Buttons"). A press scales to 0.98.
@@ -19,7 +22,12 @@ const VARIANTS: Record<ButtonVariant, string> = {
   quiet:
     "border-line bg-transparent text-ink hover:bg-sunk disabled:text-ink-soft disabled:hover:bg-transparent",
   "on-cloth": "border-white bg-white text-night-ink hover:bg-snow disabled:opacity-70",
+  // On a cloth, hover darkens: a white wash would drop white under 4.5:1 on the lightest dyes
+  // (DESIGN.md "Navigation").
+  "quiet-on-cloth":
+    "border-white bg-transparent text-white hover:bg-cloth-shade disabled:opacity-70 disabled:hover:bg-transparent",
   plain: "border-transparent bg-transparent text-ink hover:bg-sunk disabled:text-ink-soft",
+  "plain-on-cloth": "border-transparent bg-transparent text-white hover:bg-cloth-shade",
 };
 
 const SIZES: Record<ButtonSize, string> = {

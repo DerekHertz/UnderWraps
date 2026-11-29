@@ -1,5 +1,6 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
 import { z } from "zod";
 import { getCurrentUser } from "@/auth/current";
 import { SIGN_IN_PATH } from "@/auth/paths";
@@ -101,9 +102,10 @@ async function decideMemberPage(rawMemberId: string, checkFamily: boolean): Prom
 
 /**
  * `/members/[memberId]`: that member's list, where memberPage() says the session may see it. It is
- * never the viewer's own (that goes to /my-list), so it always carries each wish's claim.
+ * never the viewer's own (that goes to /my-list), so it always carries each wish's claim. Read once
+ * per render: the page's tab title (generateMetadata) and the page share it.
  */
-export async function getMemberList(rawMemberId: string): Promise<{
+export const getMemberList = cache(async function getMemberList(rawMemberId: string): Promise<{
   viewerId: MemberId;
   /** With whose cloth each claimed wish is tied in. */
   list: GiverListView;
@@ -128,4 +130,4 @@ export async function getMemberList(rawMemberId: string): Promise<{
   const removable = view.owner.kind === "adult" && creator;
   const removal = removable ? { blockedBy: await kidsOnlyManagedBy(db, view.owner.id) } : null;
   return { viewerId: page.viewer.id, list: view, removal };
-}
+});

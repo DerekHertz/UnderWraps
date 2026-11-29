@@ -4,13 +4,11 @@ import { signInAsTestUser, signInWithGoogle } from "@/auth/actions";
 import { getCurrentUser } from "@/auth/current";
 import { safeCallbackPath } from "@/auth/paths";
 import { isTestAuthEnabled, processAuthEnv } from "@/auth/test-mode";
-import { APP_NAME } from "@/config/app";
 import { buttonClasses } from "@/ui/Button";
-import { Mark } from "@/ui/cloth/Mark";
 import { cx } from "@/ui/cx";
 import { FIELD, LABEL } from "@/ui/Field";
 import { GoogleMark } from "@/ui/GoogleMark";
-import { WelcomeLayout } from "@/ui/WelcomeLayout";
+import { BrandLockup, WELCOME_TITLE, WelcomeLayout } from "@/ui/WelcomeLayout";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -26,13 +24,12 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   if (await getCurrentUser()) redirect(callbackPath);
   return (
     <WelcomeLayout>
-      <h1 className="m-0 inline-flex items-center gap-2.5 font-display text-[24px] leading-none font-bold tracking-[0.005em]">
-        <Mark size={36} />
-        {APP_NAME}
-      </h1>
-      <p className="mt-[26px] max-w-[15em] font-display text-[clamp(30px,4.2vw,50px)] leading-[1.08] font-bold tracking-[-0.012em] text-balance">
+      {/* The pitch is the page's heading; the wordmark is a lockup, as on the other welcome
+          screens. It isn't a link here: every way into the app comes back to this page. */}
+      <BrandLockup link={false} />
+      <h1 className={WELCOME_TITLE}>
         Everyone&rsquo;s wishes in one place. Who&rsquo;s getting what stays under wraps.
-      </p>
+      </h1>
       <SignInForms
         callbackPath={callbackPath}
         failed={params.error !== undefined}

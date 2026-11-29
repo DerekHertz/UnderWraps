@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { managedBy, privacyNote, storeOf, wishCount } from "@/lists/labels";
+import { listTitle, managedBy, privacyNote, storeOf, wishCount } from "@/lists/labels";
 import type { ItemClaim } from "@/lists/listView";
 import { getMemberList } from "@/lists/queries";
 import { GiverBundle } from "@/ui/bundle/GiverBundle";
@@ -19,7 +19,16 @@ import { SignedInHeader } from "../../SignedInHeader";
 import { ClaimControl } from "./ClaimControl";
 import { RemoveMember } from "./RemoveMember";
 
-export const metadata: Metadata = { title: "Family list" };
+/**
+ * The tab names whose list it is (#85), so history and tabs can tell people apart. This page is
+ * only ever a giver's view (your own id goes to /my-list), so the owner's name gives nothing away.
+ */
+export async function generateMetadata({
+  params,
+}: PageProps<"/members/[memberId]">): Promise<Metadata> {
+  const { list } = await getMemberList((await params).memberId);
+  return { title: listTitle(list.owner.displayName) };
+}
 
 /**
  * A family member's list as a giver sees it (mockups/under-wraps-r2/giver.html): their name on their

@@ -126,8 +126,12 @@ export async function FamilyHome({ familyId }: { familyId: FamilyId }) {
   );
 }
 
+/**
+ * People's rows in one white panel, divided by hairlines; two columns on desktop. An odd row out
+ * at the end takes the whole last row (#85), so there's no empty half-cell or a divider beside one.
+ */
 const PEOPLE =
-  "grid overflow-hidden rounded-panel bg-surface shadow-panel laptop:grid-cols-2 [&>li]:border-b [&>li]:border-line [&>li:last-child]:border-b-0 laptop:[&>li:nth-child(odd)]:border-r laptop:[&>li:nth-last-child(2):nth-child(odd)]:border-b-0";
+  "grid overflow-hidden rounded-panel bg-surface shadow-panel laptop:grid-cols-2 [&>li]:border-b [&>li]:border-line [&>li:last-child]:border-b-0 laptop:[&>li:nth-child(odd)]:border-r laptop:[&>li:nth-last-child(2):nth-child(odd)]:border-b-0 laptop:[&>li:last-child:nth-child(odd)]:col-span-2 laptop:[&>li:last-child:nth-child(odd)]:border-r-0";
 
 function SectionHeading({
   id,
@@ -212,13 +216,17 @@ function PersonRow({
   );
 }
 
-/** Your own row: your list and how many wishes are on it. Nothing about who is getting what. */
+/**
+ * Your own row: your list and how many wishes are on it. Nothing about who is getting what. In the
+ * desktop rail, Add a wish goes under it at full width (#85), as My shopping list does above, so
+ * the count and your name keep to one line.
+ */
 function MyRow({ me }: { me: MemberCard }) {
   return (
     <ul aria-label="Family members: you" className="order-2 mt-3 laptop:mt-0">
       <li
         data-member="me"
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-panel bg-surface py-2.5 pr-3 pl-2.5 shadow-panel"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-panel bg-surface py-2.5 pr-3 pl-2.5 shadow-panel laptop:grid-cols-1 laptop:p-4"
       >
         <Link
           href={MY_LIST_PATH}
@@ -232,7 +240,7 @@ function MyRow({ me }: { me: MemberCard }) {
             {wishCount(me.itemCount)} · {me.displayName}
           </small>
         </Link>
-        <Link href={ADD_PATH} className={buttonClasses("quiet", "sm")}>
+        <Link href={ADD_PATH} className={cx(buttonClasses("quiet", "sm"), "laptop:w-full")}>
           <Icon name="plus" size={18} />
           <span>Add a wish</span>
         </Link>
