@@ -14,6 +14,7 @@ import type { Kid } from "@/kids/store";
 import { extractLinks, IMPORT_MAX, PASTE_MAX, type ExtractedLinks } from "@/links/extract";
 import { Button, buttonClasses } from "@/ui/Button";
 import { Card } from "@/ui/Card";
+import { FIELD, LABEL } from "@/ui/Field";
 import { cx } from "@/ui/cx";
 import { Icon } from "@/ui/icons";
 import { ItemForm } from "../ItemForm";
@@ -69,11 +70,17 @@ function linkLabel(url: string): string {
   return label.length > 60 ? `${label.slice(0, 57)}…` : label;
 }
 
+/** "everlane.com" from a link: where a draft came from. */
+function shopOf(url: string): string {
+  return new URL(url).hostname.replace(/^www\./, "");
+}
+
 /**
  * Bulk import (#59): paste links, and each becomes a draft wish, looked up a few at a time. Each
  * draft is the single-wish editor (name, price, picture, note, top wish) with Add and Discard;
  * nothing goes on the list until it is added. Drafts live on the server, so they wait across
- * reloads and visits until someone adds or discards them.
+ * reloads and visits until someone adds or discards them. The page's title and lead are in the
+ * band above (ImportScreen).
  */
 export function ImportWishes({
   drafts,
@@ -182,54 +189,53 @@ export function ImportWishes({
 
   return (
     <>
-      <section className="mt-2 mb-6">
-        <h1 className="break-words">Add wishes from links</h1>
-        <p className="mt-1 max-w-[52ch] text-lead text-ink-soft">
-          Paste links from anywhere: a doc, a note, a chat. Each one is looked up, then you check it
-          over and add it to {words.whose} list.
-        </p>
-      </section>
-
-      <Card className="grid gap-3 p-4 laptop:p-6">
+      <Card className="grid max-w-[720px] gap-3 p-[18px] laptop:p-6">
         <form onSubmit={startImport} className="grid gap-3" aria-label="Paste links">
-          <label htmlFor={paste} className="text-label font-bold">
-            Links
-          </label>
-          <textarea
-            id={paste}
-            value={text}
-            onChange={(event) => setText(event.currentTarget.value)}
-            rows={5}
-            maxLength={PASTE_MAX}
-            placeholder={"https://…\nhttps://…"}
-            className="w-full rounded-control border-2 border-line bg-surface px-3 py-2.5 text-ink outline-none focus:border-ink"
-          />
-          <p className="text-label text-ink-soft" data-testid="link-count">
-            {found.links.length === 0
-              ? `Up to ${IMPORT_MAX} links at a time.`
-              : `${plural(found.links.length, "link")} found.`}
-            {skipped && ` Left out ${skipped}.`}
-          </p>
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-            <Link
-              href={SHARE_HELP_PATH}
-              className="inline-flex min-h-11 items-center gap-1 font-bold text-ink underline-offset-2"
+          <div className="grid gap-1.5">
+            <label htmlFor={paste} className={LABEL}>
+              Links
+            </label>
+            <textarea
+              id={paste}
+              value={text}
+              onChange={(event) => setText(event.currentTarget.value)}
+              rows={5}
+              maxLength={PASTE_MAX}
+              placeholder={"https://…\nhttps://…"}
+              aria-describedby={`${paste}-count`}
+              className={cx(FIELD, "resize-y leading-[1.45]")}
+            />
+            <p
+              id={`${paste}-count`}
+              className="text-caption text-ink-soft"
+              data-testid="link-count"
             >
-              Send links from your phone&apos;s share button
-            </Link>
+              {found.links.length === 0
+                ? `Up to ${IMPORT_MAX} links at a time.`
+                : `${plural(found.links.length, "link")} found.`}
+              {skipped && ` Left out ${skipped}.`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
             <button
               type="submit"
               disabled={importing || found.links.length === 0}
-              className={buttonClasses("primary")}
+              className={cx(buttonClasses("primary"), "flex-[1_1_200px] sm:flex-none")}
             >
               <Icon name="link" />
               <span>Look them up</span>
             </button>
+            <Link
+              href={SHARE_HELP_PATH}
+              className="inline-flex min-h-11 items-center text-caption font-semibold text-ink underline"
+            >
+              Send links from your phone&apos;s share button
+            </Link>
           </div>
           <p
             role="status"
             data-testid="import-status"
-            className="text-label font-bold empty:hidden"
+            className="text-label font-semibold empty:hidden"
           >
             {message}
           </p>
@@ -237,13 +243,16 @@ export function ImportWishes({
       </Card>
 
       {drafts.length > 0 ? (
-        <section className="mt-8" aria-labelledby="drafts-heading">
+        <section className="mt-[30px] laptop:mt-10" aria-labelledby="drafts-heading">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
             <div>
-              <h2 id="drafts-heading" className="font-display text-section">
+              <h2
+                id="drafts-heading"
+                className="font-display text-section font-bold tracking-[-0.005em]"
+              >
                 Waiting for you ({drafts.length})
               </h2>
-              <p className="mt-1 text-ink-soft">
+              <p className="mt-1 text-aside text-ink-soft">
                 Nothing goes on {words.whose} list until you add it. Drafts wait here if you leave.
               </p>
             </div>
@@ -269,7 +278,7 @@ export function ImportWishes({
               </button>
             </p>
           )}
-          <p role="status" data-testid="drafts-status" className="mb-3 font-bold empty:hidden">
+          <p role="status" data-testid="drafts-status" className="mb-3 font-semibold empty:hidden">
             {doneMessage}
           </p>
           <ul
@@ -303,9 +312,9 @@ export function ImportWishes({
         </section>
       ) : (
         doneMessage && (
-          <p role="status" className="mt-8 font-bold">
+          <p role="status" className="mt-8 font-semibold">
             {doneMessage}{" "}
-            <Link href={listHref} className="text-ink">
+            <Link href={listHref} className="inline-flex min-h-11 items-center text-ink underline">
               See {words.whose} list
             </Link>
           </p>
@@ -327,11 +336,11 @@ function WaitingDraft({
 }) {
   const titleId = useId();
   return (
-    <Card className="grid gap-2 p-4" aria-labelledby={titleId} role="group">
-      <h3 id={titleId} className="text-lead font-bold wrap-anywhere">
+    <Card className="grid gap-2 p-4 sm:px-6 sm:py-5" aria-labelledby={titleId} role="group">
+      <h3 id={titleId} className="text-label font-semibold wrap-anywhere">
         {linkLabel(draft.url)}
       </h3>
-      <p className="text-label text-ink-soft" data-testid="draft-lookup" data-state="pending">
+      <p className="text-aside text-ink-soft" data-testid="draft-lookup" data-state="pending">
         {looking ? "Looking up that link…" : "Waiting to be looked up…"}
       </p>
       <div>
@@ -360,10 +369,13 @@ function DraftCard({
 }) {
   const titleId = useId();
   return (
-    <Card className={cx("h-full")}>
-      <h3 id={titleId} className="px-4 pt-4 text-lead font-bold wrap-anywhere sm:px-6">
-        {draft.title ?? linkLabel(draft.url)}
-      </h3>
+    <Card className="h-full">
+      <div className="px-4 pt-4 sm:px-6 sm:pt-5">
+        <h3 id={titleId} className="line-clamp-2 text-label font-semibold wrap-anywhere">
+          {draft.title ?? linkLabel(draft.url)}
+        </h3>
+        <p className="text-caption text-ink-soft">From {shopOf(draft.url)}</p>
+      </div>
       <ItemForm
         item={null}
         kid={kid}

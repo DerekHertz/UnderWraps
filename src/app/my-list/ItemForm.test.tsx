@@ -37,7 +37,7 @@ function renderForm(item: FormProps["item"] = null, extra: Partial<FormProps> = 
   render(<ItemForm item={item} words={listWords()} titleId="t" onDone={() => {}} {...extra} />);
   const field = (label: RegExp) => screen.getByLabelText<HTMLInputElement>(label);
   return {
-    link: field(/Product link/),
+    link: field(/product link/i),
     title: field(/What is it/),
     price: field(/Price/),
     image: field(/Picture link/),
@@ -56,7 +56,11 @@ describe("link autofill", () => {
     previewLink.mockResolvedValue(MUG);
     const form = renderForm();
     await paste(form.link, LINK);
-    await vi.waitFor(() => expect(form.status().textContent).toMatch(/Filled in from the link/));
+    await vi.waitFor(() =>
+      expect(form.status().textContent).toMatch(
+        /Found it on shop\.example\.test\. Fix anything that looks off\./,
+      ),
+    );
     expect(previewLink).toHaveBeenCalledWith(LINK);
     expect(form.title.value).toBe("Enamel trail mug");
     expect(form.price.value).toBe("24.99");
@@ -96,7 +100,11 @@ describe("link autofill", () => {
     expect([form.title.value, form.price.value, form.image.value]).toEqual(["", "", ""]);
 
     await user.tab();
-    await vi.waitFor(() => expect(form.status().textContent).toMatch(/Filled in from the link/));
+    await vi.waitFor(() =>
+      expect(form.status().textContent).toMatch(
+        /Found it on shop\.example\.test\. Fix anything that looks off\./,
+      ),
+    );
     expect(previewLink).toHaveBeenLastCalledWith(KITE);
     expect([form.title.value, form.price.value, form.image.value]).toEqual([
       "Delta kite",
@@ -157,7 +165,11 @@ describe("a shared link (#59)", () => {
     previewLink.mockResolvedValue(MUG);
     const form = renderForm(null, { startLink: LINK });
     expect(form.link.value).toBe(LINK);
-    await vi.waitFor(() => expect(form.status().textContent).toMatch(/Filled in from the link/));
+    await vi.waitFor(() =>
+      expect(form.status().textContent).toMatch(
+        /Found it on shop\.example\.test\. Fix anything that looks off\./,
+      ),
+    );
     expect(previewLink).toHaveBeenCalledTimes(1);
     expect(previewLink).toHaveBeenCalledWith(LINK);
     expect([form.title.value, form.price.value, form.image.value]).toEqual([
@@ -166,7 +178,7 @@ describe("a shared link (#59)", () => {
       MUG.imageUrl,
     ]);
     // The note and "Top wish" are there to fill in before saving.
-    expect(screen.getByLabelText(/Note for your family/)).toBeTruthy();
+    expect(screen.getByLabelText(/Note for givers/)).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "Top wish" })).toBeTruthy();
   });
 
@@ -198,14 +210,16 @@ describe("an imported draft (#59)", () => {
       "24.99",
       MUG.imageUrl,
     ]);
-    expect(form.status().textContent).toBe("Filled in from the link. Check it over.");
+    expect(form.status().textContent).toBe(
+      "Found it on shop.example.test. Fix anything that looks off.",
+    );
     const user = userEvent.setup();
     // Leaving the already-looked-up link doesn't look it up again.
     await user.click(form.link);
     await user.tab();
     expect(previewLink).not.toHaveBeenCalled();
 
-    await user.type(screen.getByLabelText(/Note for your family/), "Blue, please");
+    await user.type(screen.getByLabelText(/Note for givers/), "Blue, please");
     await user.click(screen.getByRole("checkbox", { name: "Top wish" }));
     await user.click(screen.getByRole("button", { name: "Add to my list" }));
     await vi.waitFor(() => expect(onDone).toHaveBeenCalled());

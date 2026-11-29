@@ -23,7 +23,7 @@ Preconditions: Ben is a family member with an empty list; the fixture shop (`e2e
 - **Paste.** `getByRole("textbox", { name: "Links", exact: true })` (not `getByLabel("Links")`: the form is named "Paste links"). `link-count` reads `3 links found. Left out 1 repeat.`; choose `Look them up`.
 - **Drafts.** `getByRole("list", { name: "Drafts" }).getByRole("form", { name: <product title> })` once looked up (named by the draft's heading). Before that a draft is a group named by its link.
 - **Add / Discard.** In a draft form, `Add to my list` or `Discard`; the form goes. `Add all N` takes the drafts on screen; the status reads `Added N wishes to my list.`
-- **Share.** `goto("/add?" + new URLSearchParams({ url: "", text }))`; the dialog's `Product link` holds the link and the status line reads `Filled in from the link. Check it over.`; the address becomes `/my-list`.
+- **Share.** `goto("/add?" + new URLSearchParams({ url: "", text }))`; the dialog's `Paste a product link` holds the link and the status line reads `Found it on shop.fixture.test. Fix anything that looks off.`; the address becomes `/my-list`.
 
 ## Gotchas
 

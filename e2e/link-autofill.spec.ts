@@ -5,7 +5,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
+import { FIXTURE_HOST, MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
 import { bundleOf } from "./bundles";
 import { TEST_AUTH_URL } from "./servers";
 
@@ -82,7 +82,7 @@ async function expectPicture(scope: Locator) {
     .toBeGreaterThan(0);
 }
 
-const FILLED = "Filled in from the link. Check it over.";
+const FILLED = `Found it on ${FIXTURE_HOST}. Fix anything that looks off.`;
 
 test("pasting a product link fills in the name, price and picture", async ({ page }, testInfo) => {
   test.slow();

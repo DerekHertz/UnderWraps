@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getCurrentUser } from "@/auth/current";
@@ -7,28 +6,36 @@ import type { MemberId } from "@/db/ids";
 import { kidImportPath, MY_LIST_IMPORT_PATH } from "@/drafts/paths";
 import { getImportScreen } from "@/drafts/queries";
 import { getMyFamily } from "@/family/queries";
+import { requireEditor } from "@/items/editor";
 import { kidListPath } from "@/kids/paths";
 import { MY_LIST_PATH } from "@/lists/paths";
-import { Icon } from "@/ui/icons";
+import { clothFor } from "@/ui/cloth/cloth";
+import { Band, SnowSheet } from "@/ui/shell/Band";
 import { Skeleton } from "@/ui/Skeleton";
 import { SignedInHeader } from "../../SignedInHeader";
-import { SlimBand } from "@/ui/shell/Band";
 import { ImportWishes } from "./ImportWishes";
 
 /**
- * The import screen (#59) for your own list (`kidId` null) or a kid's you manage. Who may open a
- * kid's is decided before rendering starts, in src/proxy.ts (kidListPage), so a stale bookmark
- * gets a real 404; the page checks again for itself.
+ * The import screen (#59) for your own list (`kidId` null) or a kid's you manage, in the list
+ * owner's cloth like the list itself (mockups/under-wraps-r2/add.html). Who may open a kid's is
+ * decided before rendering starts, in src/proxy.ts (kidListPage), so a stale bookmark gets a real
+ * 404; the page checks again for itself.
  */
-export function ImportScreen({ kidId }: { kidId: Promise<MemberId | null> }) {
+export function ImportScreen({
+  kidId,
+  current,
+}: {
+  kidId: Promise<MemberId | null>;
+  /** The brand bar's current destination: My list for your own. */
+  current?: "my-list";
+}) {
   return (
     <>
       <Suspense>
-        <SignedInHeader returnTo={returnTo(kidId)} />
+        <SignedInHeader current={current} returnTo={returnTo(kidId)} />
       </Suspense>
-      <SlimBand />
-      <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
-        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-panel" />}>
+      <main>
+        <Suspense fallback={<ImportLoading />}>
           <Import kidId={kidId} />
         </Suspense>
       </main>
@@ -42,6 +49,8 @@ async function returnTo(kidId: Promise<MemberId | null>): Promise<string> {
   return kid === null ? MY_LIST_IMPORT_PATH : kidImportPath(kid);
 }
 
+const TITLE = "Add wishes from links";
+
 async function Import({ kidId: kidIdPromise }: { kidId: Promise<MemberId | null> }) {
   const kidId = await kidIdPromise;
   if (kidId === null) {
@@ -49,17 +58,38 @@ async function Import({ kidId: kidIdPromise }: { kidId: Promise<MemberId | null>
     if (!(await getMyFamily())) redirect("/");
   }
   const { kid, drafts } = await getImportScreen(kidId);
+  const ownerId = kid ? kid.id : (await requireEditor(MY_LIST_IMPORT_PATH)).id;
   const listHref = kid ? kidListPath(kid.id) : MY_LIST_PATH;
+  const whose = kid ? `${kid.displayName}'s` : "your";
   return (
     <>
-      <Link
-        href={listHref}
-        className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-soft no-underline"
+      <Band
+        cloth={clothFor(ownerId)}
+        back={{ href: listHref, label: kid ? `${kid.displayName}'s list` : "My list" }}
       >
-        <Icon name="back" />
-        <span>{kid ? `${kid.displayName}'s list` : "My list"}</span>
-      </Link>
-      <ImportWishes drafts={drafts} kid={kid ?? undefined} listHref={listHref} />
+        <h1 className="wrap-anywhere">{TITLE}</h1>
+        <p className="band-sub max-w-[56ch]">
+          Paste links from anywhere: a doc, a note, a chat. Each one is looked up, then you check it
+          over and add it to {whose} list.
+        </p>
+      </Band>
+      <SnowSheet>
+        <ImportWishes drafts={drafts} kid={kid ?? undefined} listHref={listHref} />
+      </SnowSheet>
+    </>
+  );
+}
+
+/** While the screen loads: the band (its cloth isn't known yet) and the paste panel's space. */
+function ImportLoading() {
+  return (
+    <>
+      <Band>
+        <h1>{TITLE}</h1>
+      </Band>
+      <SnowSheet>
+        <Skeleton className="h-64 w-full max-w-[720px] rounded-panel" />
+      </SnowSheet>
     </>
   );
 }

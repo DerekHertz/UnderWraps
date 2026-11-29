@@ -5,7 +5,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { KITE, LAMP, MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
+import { FIXTURE_HOST, KITE, LAMP, MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
 import { openToEdit } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
 import { TEST_AUTH_URL } from "./servers";
@@ -121,7 +121,7 @@ Also the mug again: ${link(MUG)} and socks, no link`;
   // Edit the mug (name, note, top wish) and add it.
   const mug = draft(MUG.title);
   await mug.getByLabel("What is it?").fill(`${MUG.title}, blue`);
-  await mug.getByLabel(/Note for your family/).fill("The blue one, please");
+  await mug.getByLabel(/Note for givers/).fill("The blue one, please");
   await mug.getByRole("checkbox", { name: "Top wish" }).check();
   await mug.getByRole("button", { name: "Add to my list" }).click();
   await expect(mug).toBeHidden();
@@ -151,7 +151,7 @@ Also the mug again: ${link(MUG)} and socks, no link`;
   await shoot(page, testInfo, "import-saved");
   // The note went with it: the wish opens to edit with it filled in.
   const saved = await openToEdit(page, `${MUG.title}, blue`);
-  await expect(saved.getByLabel(/Note for your family/)).toHaveValue("The blue one, please");
+  await expect(saved.getByLabel(/Note for givers/)).toHaveValue("The blue one, please");
   await saved.getByRole("button", { name: "Cancel" }).click();
   await expect(saved).toBeHidden();
 
@@ -197,14 +197,14 @@ test("/add?url= opens a new wish with the link looked up; add a note and a top w
   await expect(sheet.getByRole("heading", { name: "Add a wish" })).toBeVisible();
   await expect(sheet.getByLabel("Product link")).toHaveValue(link(MUG));
   await expect(sheet.getByTestId("link-lookup")).toHaveText(
-    "Filled in from the link. Check it over.",
+    `Found it on ${FIXTURE_HOST}. Fix anything that looks off.`,
   );
   await expect(sheet.getByLabel("What is it?")).toHaveValue(MUG.title);
   await expect(sheet.getByLabel("Price")).toHaveValue(MUG.price);
   await expectPicture(sheet);
   // The address is plain My list again, so a reload doesn't open the sheet twice.
   await expect(page).toHaveURL(`${TEST_AUTH_URL}/my-list`);
-  await sheet.getByLabel(/Note for your family/).fill("Any colour");
+  await sheet.getByLabel(/Note for givers/).fill("Any colour");
   await sheet.getByRole("checkbox", { name: "Top wish" }).check();
   await shoot(page, testInfo, "share-add-filled");
 
@@ -216,7 +216,7 @@ test("/add?url= opens a new wish with the link looked up; add a note and a top w
   await page.reload();
   await expect(page.getByRole("dialog")).toBeHidden();
   const added = await openToEdit(page, MUG.title);
-  await expect(added.getByLabel(/Note for your family/)).toHaveValue("Any colour");
+  await expect(added.getByLabel(/Note for givers/)).toHaveValue("Any colour");
 });
 
 test("a text-only share (many Android apps) uses the first link in the text", async ({

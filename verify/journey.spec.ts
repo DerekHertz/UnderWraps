@@ -6,7 +6,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { KITE, LAMP, MUG, startFixtureShop } from "../e2e/fixture-shop";
+import { FIXTURE_HOST, KITE, LAMP, MUG, startFixtureShop } from "../e2e/fixture-shop";
 import { bundleOf, chipOf, openToEdit, wishItem, wrapSignals } from "../e2e/bundles";
 import { recordResponses } from "../e2e/responses";
 import { recorder } from "./steps";
@@ -224,7 +224,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await sheet.getByLabel("Product link").focus();
         await ann.keyboard.press("ControlOrMeta+V");
         await expect(sheet.getByRole("status")).toHaveText(
-          "Filled in from the link. Check it over.",
+          `Found it on ${FIXTURE_HOST}. Fix anything that looks off.`,
         );
         await expect(sheet.getByLabel("What is it?")).toHaveValue(MUG.title);
         await expect(sheet.getByLabel("Price")).toHaveValue(MUG.price);
@@ -578,7 +578,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
       ben,
       async () => {
         const mug = draft(MUG.title);
-        await mug.getByLabel(/Note for your family/).fill("The blue one");
+        await mug.getByLabel(/Note for givers/).fill("The blue one");
         await mug.getByRole("checkbox", { name: "Top wish" }).check();
         await mug.getByRole("button", { name: "Add to my list" }).click();
         await expect(mug).toBeHidden();
@@ -593,7 +593,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await expect(cards.nth(1)).toContainText(LAMP.shown);
         // The note went with it: the bundle opens to edit with it filled in.
         const saved = await openToEdit(ben, MUG.title);
-        await expect(saved.getByLabel(/Note for your family/)).toHaveValue("The blue one");
+        await expect(saved.getByLabel(/Note for givers/)).toHaveValue("The blue one");
         await saved.getByRole("button", { name: "Cancel" }).click();
         await expect(saved).toBeHidden();
       },
