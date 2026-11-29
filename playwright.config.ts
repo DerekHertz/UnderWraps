@@ -21,6 +21,8 @@ function disposableDb(name: string) {
 
 export default defineConfig({
   testDir: "./e2e",
+  // Compiles the test sign-in server's routes before the first test (e2e/warm-up.ts).
+  globalSetup: "./e2e/warm-up.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

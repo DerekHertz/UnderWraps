@@ -33,12 +33,19 @@ export function seedEmail(name: string, run: string) {
 }
 
 /** Creates `family` with `adults` (the first creates it, the rest join, in order). */
-export async function seedFamily(
-  testInfo: TestInfo,
-  family: string,
-  adults: Adult[],
-): Promise<SeededAdult[]> {
+export function seedFamily(testInfo: TestInfo, family: string, adults: Adult[]) {
   const run = runId(testInfo);
+  return postSeed(
+    family,
+    adults.map((a) => ({ ...a, email: a.email ?? seedEmail(a.name, run) })),
+  );
+}
+
+/** seedFamily, with every address given: for setup outside a test (e2e/warm-up.ts). */
+export async function postSeed(
+  family: string,
+  adults: (Adult & { email: string })[],
+): Promise<SeededAdult[]> {
   // The proxy sends any /test/* request without a session cookie to sign-in, and checks only that
   // the cookie is there. This one names no session: the route doesn't read it.
   const api = await request.newContext({
@@ -47,10 +54,7 @@ export async function seedFamily(
   });
   try {
     const response = await api.post("/test/seed-family", {
-      data: {
-        family,
-        adults: adults.map((a) => ({ ...a, email: a.email ?? seedEmail(a.name, run) })),
-      },
+      data: { family, adults },
       maxRedirects: 0,
     });
     if (!response.ok()) {

@@ -69,7 +69,14 @@ export async function seedFamily(
   const adults: SeededAdult[] = [];
   for (const [i, adult] of input.adults.entries()) {
     const { userId, memberId } = joined[i];
-    const { kidIds } = await seedList(db, { id: memberId, familyId }, adult);
+    const me = { id: memberId, familyId };
+    await seedList(db, me, { items: adult.items, kids: [] });
+    // One kid per transaction, as the kid form adds them: each gets its own created_at, and lists
+    // of kids come out in the order given.
+    const kidIds: MemberId[] = [];
+    for (const kid of adult.kids) {
+      kidIds.push(...(await seedList(db, me, { items: [], kids: [kid] })).kidIds);
+    }
     const expires = new Date(Date.now() + SESSION_SECONDS * 1000);
     adults.push({ memberId, kidIds, sessionToken: await createTestSession(db, userId, expires) });
   }
