@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { Cloth } from "../cloth/cloth";
 import { formatPrice } from "../gift";
 import { Icon } from "../icons";
@@ -62,9 +62,18 @@ export function GiverBundle({
     const button = buttonRef.current;
     if (!button) return;
     button.focus();
-    if (document.activeElement === button) return;
-    button.closest("[data-show]")?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+    if (document.activeElement !== button) focusFilter(button);
   }, [opened]);
+
+  // A claim's answer can arrive after its sheet was closed and focus came back here. If it moves the
+  // wish out of the filter, the bundle hides with focus on it, and the browser would drop focus to
+  // the page. Before it does (this runs in the same commit), hand focus to the filter. Focus the
+  // user has moved anywhere else stays put.
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    if (!button || document.activeElement !== button || button.checkVisibility()) return;
+    focusFilter(button);
+  }, [wrap.form]);
 
   function open() {
     if (stage) return;
@@ -99,6 +108,11 @@ export function GiverBundle({
       </Sheet>
     </Bundle>
   );
+}
+
+/** The filter's chosen option (PileFilter), for when this bundle is hidden (bundle.css). */
+function focusFilter(button: HTMLElement) {
+  button.closest("[data-show]")?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
 }
 
 /** The opened wish (mockups/under-wraps-r2 giver.html `.opened`), in the bundle's own cloth. */

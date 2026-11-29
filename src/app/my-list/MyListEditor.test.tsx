@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ItemId } from "@/db/ids";
 import type { EditorItem } from "@/items/store";
@@ -77,6 +78,26 @@ describe("MyListEditor untie", () => {
     expect(screen.getByLabelText<HTMLInputElement>("What is it?").value).toBe(MUG.title);
     expect(stateOf(SWEATER.title)).toBe("tied");
     expect(stateOf(MUG.title)).toBe("untied");
+  });
+
+  it("an untie the route was hidden during doesn't resume when it comes back", async () => {
+    // Next keeps a route it navigated away from in a hidden <Activity> (Cache Components) and shows
+    // it again on Back, with its state.
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />
+      </Activity>
+    );
+    const { rerender } = render(page("visible"));
+    await user().click(bundle(SWEATER.title));
+    expect(stateOf(SWEATER.title)).toBe("untying");
+
+    rerender(page("hidden"));
+    await pastUntie();
+    rerender(page("visible"));
+    await pastUntie();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(stateOf(SWEATER.title)).toBe("tied");
   });
 
   it("opens at once under reduced motion", async () => {

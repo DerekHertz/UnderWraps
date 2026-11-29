@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { installDialogPolyfill, setReducedMotion } from "@/test/dom";
 import { claimedBy, claimedByMe, type Claim } from "../claim";
@@ -98,6 +99,21 @@ describe("GiverBundle", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(bundle());
+    expect(item().dataset.state).toBe("tied");
+  });
+
+  it("an untie the route was hidden during doesn't resume when it comes back", async () => {
+    // Next keeps a route it navigated away from in a hidden <Activity> and shows it again on Back.
+    const page = (mode: "visible" | "hidden") => <Activity mode={mode}>{giver()}</Activity>;
+    const { rerender } = render(page("visible"));
+    await user().click(bundle());
+    expect(item().dataset.state).toBe("untying");
+
+    rerender(page("hidden"));
+    await new Promise((resolve) => setTimeout(resolve, OPEN_AFTER_MS + 150));
+    rerender(page("visible"));
+    await new Promise((resolve) => setTimeout(resolve, OPEN_AFTER_MS + 150));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(item().dataset.state).toBe("tied");
   });
 

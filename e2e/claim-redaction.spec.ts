@@ -333,6 +333,90 @@ test("a claim that moves a wish out of the filter leaves nothing inert", async (
   await cal.context().close();
 });
 
+/**
+ * Holds the response to the next server action `page` posts to the page it's on: the server
+ * finishes it, but the page gets the answer only after `release()`. `held` settles once it's held.
+ */
+async function holdNextAction(page: Page) {
+  const path = new URL(page.url()).pathname;
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let markHeld!: () => void;
+  const held = new Promise<void>((resolve) => (markHeld = resolve));
+  let taken = false;
+  await page.route(
+    (url) => url.pathname === path,
+    async (route) => {
+      const request = route.request();
+      if (taken || request.method() !== "POST" || !(await request.headerValue("next-action"))) {
+        return route.fallback();
+      }
+      taken = true;
+      const response = await route.fetch();
+      markHeld();
+      await released;
+      await route.fulfill({ response });
+    },
+  );
+  return { held, release };
+}
+
+test("a claim answered after its sheet closed hands focus to the filter", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const { ben, cal } = await whitfields(ann, browser, testInfo);
+  const [v60, socks] = [ANN_WISHES[0].title, ANN_WISHES[1].title];
+  const show = ben.getByRole("group", { name: "Show" });
+  const openFilter = show.getByRole("button", { name: /^Open \d/ });
+  const wrapsFilter = show.getByRole("button", { name: /^Under wraps \d/ });
+
+  // Open: claim, then Close before the answer. Focus goes back to the bundle, still shown.
+  await openList(ben, "Ann Whitfield");
+  await openFilter.click();
+  let detail = await openGift(ben, v60);
+  let answer = await holdNextAction(ben);
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  await answer.held;
+  await closeGift(ben);
+  await expect(bundleOf(ben, v60)).toBeFocused();
+  // The answer hides the wish under focus: focus moves to the filter, not the page.
+  answer.release();
+  await expect(openFilter).toHaveText(/^Open 2/);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  await expect(openFilter).toBeFocused();
+
+  // Under wraps: unclaim, then Esc before the answer.
+  await wrapsFilter.click();
+  detail = await openGift(ben, v60);
+  answer = await holdNextAction(ben);
+  await detail.getByRole("button", { name: "Unclaim" }).click();
+  await answer.held;
+  await ben.keyboard.press("Escape");
+  await expect(ben.getByRole("dialog")).toBeHidden();
+  await expect(bundleOf(ben, v60)).toBeFocused();
+  answer.release();
+  await expect(wrapsFilter).toHaveText(/^Under wraps 0/);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  await expect(wrapsFilter).toBeFocused();
+
+  // Focus the user moved on stays where they put it.
+  await openFilter.click();
+  detail = await openGift(ben, v60);
+  answer = await holdNextAction(ben);
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  await answer.held;
+  await closeGift(ben);
+  await bundleOf(ben, socks).focus();
+  answer.release();
+  await expect(openFilter).toHaveText(/^Open 2/);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  await expect(bundleOf(ben, socks)).toBeFocused();
+  await ben.context().close();
+  await cal.context().close();
+});
+
 test("manager sees claim on kid list", async ({ page: ann, browser }, testInfo) => {
   test.setTimeout(180_000);
   const { ben, cal } = await whitfields(ann, browser, testInfo);
