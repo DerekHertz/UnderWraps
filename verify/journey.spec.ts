@@ -421,7 +421,9 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         const detail = await openGift(ann, MAYA_WISHES[0].title);
         await detail.getByRole("button", { name: "Chip in" }).click();
         await expect(detail.getByText("Group gift · 2 in · you're in")).toBeVisible();
-        await expect(detail.getByText("In on it: Ben Okafor and Ann Whitfield")).toBeVisible();
+        await expect(
+          detail.getByRole("list", { name: /^Group gift/ }).getByRole("listitem"),
+        ).toHaveText(["Ben Okafor", "You"]);
       },
       { blocking: false },
     );

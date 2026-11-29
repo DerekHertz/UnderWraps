@@ -141,7 +141,7 @@ export default function DevUiPage() {
           >
             <Pile label="Bundle states, giver" cloth={OWNER.cloth}>
               {["kettle", "oven", "kindle", "book"].map((id) => {
-                const { wish, claim, claimer } = demo(id);
+                const { wish, claim, claimer, people } = demo(id);
                 return (
                   <GiverBundle
                     key={id}
@@ -149,7 +149,7 @@ export default function DevUiPage() {
                     wrap={giverWrap(claim, claimer?.cloth ?? OWNER.cloth)}
                     ownerCloth={OWNER.cloth}
                     ownerName={OWNER.name}
-                    actions={<ClaimSlot claim={claim} ownerName={OWNER.name} />}
+                    actions={<ClaimSlot claim={claim} people={people} ownerName={OWNER.name} />}
                   />
                 );
               })}

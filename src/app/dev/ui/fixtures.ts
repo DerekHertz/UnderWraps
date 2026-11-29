@@ -5,7 +5,7 @@
  */
 import type { GiverWish } from "@/ui/bundle/GiverBundle";
 import type { OwnerWish } from "@/ui/bundle/OwnerBundle";
-import { claimedBy, claimedByMe, type Claim } from "@/ui/claim";
+import { claimedBy, claimedByMe, type Claim, type GroupPerson } from "@/ui/claim";
 import type { Cloth } from "@/ui/cloth/cloth";
 
 type Person = { name: string; cloth: Cloth };
@@ -15,6 +15,8 @@ export const PEOPLE = {
   ruth: { name: "Ruth Castellano", cloth: { pattern: "seigaiha", dye: "beni" } },
   marcus: { name: "Marcus Ortiz", cloth: { pattern: "uroko", dye: "matsu" } },
   priya: { name: "Priya Shah", cloth: { pattern: "kanoko", dye: "fuji" } },
+  daniel: { name: "Daniel Castellano", cloth: { pattern: "shima", dye: "karashi" } },
+  elena: { name: "Elena Ortiz", cloth: { pattern: "shippo", dye: "azuki" } },
 } satisfies Record<string, Person>;
 
 /** The brand bar's viewer: Maya. `clothKey` is a stand-in id; her cloth here is PEOPLE.maya's. */
@@ -28,7 +30,8 @@ const wish = (w: Omit<GiverWish, "priority" | "note"> & Partial<GiverWish>): Giv
   ...w,
 });
 
-export type DemoWish = { wish: GiverWish; claim: Claim; claimer?: Person };
+/** `people`: who is in a group gift Maya is in, for its opened wish's group block. */
+export type DemoWish = { wish: GiverWish; claim: Claim; claimer?: Person; people?: GroupPerson[] };
 
 /** Ruth's list as Maya sees it: open, chip-in, claimed and bought (mockup giver.html). */
 export const RUTH_WISHES: DemoWish[] = [
@@ -52,6 +55,11 @@ export const RUTH_WISHES: DemoWish[] = [
       },
     }).claim,
     claimer: PEOPLE.maya,
+    people: [
+      { ...PEOPLE.maya, you: true },
+      { ...PEOPLE.daniel, you: false },
+      { ...PEOPLE.elena, you: false },
+    ],
   },
   {
     wish: wish({

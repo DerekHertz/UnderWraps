@@ -19,7 +19,7 @@ The person who claims a gift is its organizer. They mark it bought and can open 
 ## Driving it with Playwright (`verify/journey.spec.ts`)
 
 - **Organizer.** In the detail, `Mark bought` then `Open to chip-in`; the detail shows `Bought by you` and `Group gift · 1 in`.
-- **Contributor.** On the tile, `Group gift · 1 in`; in the detail, `Chip in`, then `Group gift · 2 in · you're in` and `In on it: Ben Okafor and Ann Whitfield`.
+- **Contributor.** On the tile, `Group gift · 1 in`; in the detail, `Chip in`, then the group block: heading `Group gift · 2 in · you're in` over a list of the same name, one item per person (organizer first, the viewer as `You`), each with a 34px bundle in their own cloth: `Ben Okafor`, `You`. Only people in the group get the block; others see the `Group gift · N in` chip.
 - **Shopping list.** Rows are `listitem`s inside the list named `Gifts for <person>`; the bought switch is the button named `Bought` with `aria-pressed`. The totals are the region named `Totals`: `You're getting 1 gift`, `for 1 person · 1 bought · $22 spent`, `Plus 1 group gift`. A contributor's totals read `You're in on 1 group gift`.
 
 ## Gotchas

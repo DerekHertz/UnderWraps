@@ -48,14 +48,14 @@ export default function DevGiverListPage() {
             }
           >
             <Pile label={`${OWNER.name}'s wishes`} cloth={OWNER.cloth}>
-              {RUTH_WISHES.map(({ wish, claim, claimer }) => (
+              {RUTH_WISHES.map(({ wish, claim, claimer, people }) => (
                 <GiverBundle
                   key={wish.id}
                   wish={wish}
                   wrap={giverWrap(claim, claimer?.cloth ?? OWNER.cloth)}
                   ownerCloth={OWNER.cloth}
                   ownerName={OWNER.name}
-                  actions={<ClaimSlot claim={claim} ownerName={OWNER.name} />}
+                  actions={<ClaimSlot claim={claim} people={people} ownerName={OWNER.name} />}
                 />
               ))}
             </Pile>

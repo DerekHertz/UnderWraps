@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { SHOPPING_PATH } from "@/claims/paths";
 import { Button } from "./Button";
-import { joinNames, type Claim } from "./claim";
+import { GroupBlock } from "./bundle/GroupBlock";
+import type { Claim, ClaimGroup, GroupPerson } from "./claim";
 import { shortName } from "./gift";
 import { Icon } from "./icons";
 import { ClaimTag, GroupTag } from "./Tag";
@@ -23,11 +24,13 @@ export type ClaimHandlers = {
 /**
  * The claim control in a gift's detail, for anyone but the list's owner: "I'll get this" on an open
  * wish; on yours, the organizer's switches (bought, open to chip-in, unclaim); on someone else's,
- * who has it, and Chip in or Leave on a group gift. Without handlers (the /dev gallery) the buttons
- * do nothing.
+ * who has it, and Chip in or Leave on a group gift. A group gift you're in shows who else is (its
+ * group block); `people` is only ever given to the people in it. Without handlers (the /dev gallery)
+ * the buttons do nothing.
  */
 export function ClaimSlot({
   claim,
+  people = null,
   ownerName,
   pending = false,
   notice,
@@ -35,6 +38,8 @@ export function ClaimSlot({
   ...on
 }: {
   claim: Claim;
+  /** Everyone in this group gift, when you are one of them (redaction.ts `groupPeopleFor`). */
+  people?: GroupPerson[] | null;
   ownerName: string;
   /** A change is on its way: the buttons wait. */
   pending?: boolean;
@@ -64,8 +69,8 @@ export function ClaimSlot({
     case "mine":
       return (
         <>
-          <Tags claim={claim} />
-          {claim.group?.names && <InIt names={claim.group.names} />}
+          <Tags claim={claim} people={people} />
+          {claim.group && people && <GroupBlock group={claim.group} people={people} />}
           {confirm ? (
             <ConfirmUnclaim confirm={confirm} pending={pending} {...on} />
           ) : (
@@ -100,10 +105,14 @@ export function ClaimSlot({
       const group = claim.group;
       return (
         <>
-          <Tags claim={claim} words={`${name} ${claim.bought ? "bought it" : "is getting this"}`} />
+          <Tags
+            claim={claim}
+            people={people}
+            words={`${name} ${claim.bought ? "bought it" : "is getting this"}`}
+          />
           {group?.imIn ? (
             <>
-              {group.names && <InIt names={group.names} />}
+              {people && <GroupBlock group={group} people={people} />}
               <Button variant="plain" onClick={on.onLeave} disabled={pending}>
                 Leave group gift
               </Button>
@@ -134,23 +143,24 @@ export function ClaimSlot({
   }
 }
 
-function Tags({ claim, words }: { claim: Exclude<Claim, { status: "open" }>; words?: string }) {
+/** Who has it, and a group gift's count unless its group block (`people`) says that below. */
+function Tags({
+  claim,
+  people,
+  words,
+}: {
+  claim: Exclude<Claim, { status: "open" }>;
+  people: GroupPerson[] | null;
+  words?: string;
+}) {
+  const group: ClaimGroup | null = people ? null : claim.group;
   return (
     <div className="flex flex-wrap gap-1.5 self-start">
       <ClaimTag claim={claim} size="lg">
         {words}
       </ClaimTag>
-      {claim.group && <GroupTag group={claim.group} size="lg" />}
+      {group && <GroupTag group={group} size="lg" />}
     </div>
-  );
-}
-
-/** "In on it: Ann, Ben and Cal", for the people in a group gift. */
-function InIt({ names }: { names: string[] }) {
-  return (
-    <p className="text-label text-ink-soft">
-      In on it: <b className="text-ink">{joinNames(names.map(shortName))}</b>
-    </p>
   );
 }
 

@@ -44,7 +44,7 @@ export default function MemberListPage({ params }: PageProps<"/members/[memberId
 
 async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "params">) {
   const { viewerId, list, removal } = await getMemberList((await params).memberId);
-  const { owner, items, wrapCloths } = list;
+  const { owner, items, wrapCloths, groupPeople } = list;
   const ownerCloth = clothFor(owner.id);
   const open = items.filter((item) => !item.claim).length;
   const yours = items.filter((item) => item.claim?.byMe || item.claim?.group?.imIn).length;
@@ -117,6 +117,7 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
                         itemId={item.id}
                         claimId={item.claim?.id ?? null}
                         claim={claim}
+                        people={groupPeople[item.id] ?? null}
                         ownerName={owner.displayName}
                       />
                     }
