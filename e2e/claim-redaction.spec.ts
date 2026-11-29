@@ -284,6 +284,55 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   await cal.context().close();
 });
 
+// #76 review: the opened wish's modal <dialog> lives in its bundle's list item, and the filter hides
+// items. A claim (or unclaim) that moves the wish out of the filter must not hide the dialog while
+// it is still modal, which would leave the whole page inert behind nothing.
+test("a claim that moves a wish out of the filter leaves nothing inert", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const { ben, cal } = await whitfields(ann, browser, testInfo);
+  const [v60, socks] = [ANN_WISHES[0].title, ANN_WISHES[1].title];
+  const show = ben.getByRole("group", { name: "Show" });
+  const openFilter = show.getByRole("button", { name: /^Open \d/ });
+  const wrapsFilter = show.getByRole("button", { name: /^Under wraps \d/ });
+  const modal = ben.locator(":modal");
+
+  await openList(ben, "Ann Whitfield");
+  await openFilter.click();
+  const detail = await openGift(ben, v60);
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  // The sheet stays to say what happened, though the wish no longer matches Open.
+  await expect(detail.getByText("Claimed by you")).toBeVisible();
+  await expect(ben.locator("dialog:modal")).toBeVisible();
+  await expect(ben.locator("dialog:modal").getByRole("button", { name: "Unclaim" })).toBeVisible();
+  await closeGift(ben);
+  await expect(modal).toHaveCount(0);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  // Focus can't go back to a hidden bundle: it lands on the filter, visible.
+  await expect(openFilter).toBeFocused();
+  await expect(openFilter).toBeVisible();
+  // And the page answers: another wish opens and closes back to its bundle.
+  await openGift(ben, socks);
+  await closeGift(ben);
+  await expect(bundleOf(ben, socks)).toBeFocused();
+
+  // Under wraps: unclaiming moves it out the other way. Esc this time.
+  await wrapsFilter.click();
+  const again = await openGift(ben, v60);
+  await again.getByRole("button", { name: "Unclaim" }).click();
+  await expect(again.getByRole("button", { name: "I'll get this" })).toBeEnabled();
+  await expect(ben.locator("dialog:modal")).toBeVisible();
+  await ben.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  await expect(wrapsFilter).toBeFocused();
+  await expect(wrapsFilter).toBeVisible();
+  await ben.context().close();
+  await cal.context().close();
+});
+
 test("manager sees claim on kid list", async ({ page: ann, browser }, testInfo) => {
   test.setTimeout(180_000);
   const { ben, cal } = await whitfields(ann, browser, testInfo);

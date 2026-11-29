@@ -34,9 +34,14 @@
   font-size: var(--text-caption);
   color: var(--color-ink-soft);
 }
-/* A giver's filter (PileFilter): Open shows only open wishes, Under wraps everything else. */
-[data-show="open"] .wish:not([data-form="open"]),
-[data-show="wrapped"] .wish[data-form="open"] {
+/*
+ * A giver's filter (PileFilter): Open shows only open wishes, Under wraps everything else. A wish
+ * whose opened sheet is showing stays, even once a claim moves it out of the filter: the modal
+ * <dialog> lives in its item, and hiding the item would hide the dialog and leave the page inert.
+ * It goes when the sheet closes, and GiverBundle hands focus to the filter.
+ */
+[data-show="open"] .wish:not([data-form="open"]):not(:has(> dialog[open])),
+[data-show="wrapped"] .wish[data-form="open"]:not(:has(> dialog[open])) {
   display: none;
 }
 

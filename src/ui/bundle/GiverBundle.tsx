@@ -54,10 +54,16 @@ export function GiverBundle({
   useEffect(() => () => closeGift(key), [key]);
 
   // Runs after the Sheet's own effect has closed the <dialog>; while it is modal the pile is inert.
+  // A wish that left the pile's filter while it was open (claimed under Open, say) is hidden now,
+  // so focus goes to the filter's chosen option instead (bundle.css).
   useEffect(() => {
     if (opened || !returnFocus.current) return;
     returnFocus.current = false;
-    buttonRef.current?.focus();
+    const button = buttonRef.current;
+    if (!button) return;
+    button.focus();
+    if (document.activeElement === button) return;
+    button.closest("[data-show]")?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   }, [opened]);
 
   function open() {
