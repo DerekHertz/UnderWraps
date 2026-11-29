@@ -46,7 +46,9 @@ function nameOf(name: ts.Node): string | undefined {
  * over several lines are caught too.
  */
 function cacheRisks(file: string, source: string): string[] {
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  // The script kind comes from the file's extension: a .ts file parsed as TSX reads a generic arrow
+  // (`<T>(x: T) => x`) as a JSX tag, and everything after it is lost to parse errors.
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
   const flag = (node: ts.Node) => {
     const { line } = tree.getLineAndCharacterOfPosition(node.getStart(tree));
@@ -139,6 +141,14 @@ describe("the scan", () => {
     ["a segment revalidate setting", `export const revalidate = 60;`],
   ])("catches %s", (_what, source) => {
     expect(cacheRisks("sample.tsx", source)).toHaveLength(1);
+  });
+
+  it("reads a .ts file as TypeScript, so a generic arrow doesn't hide what follows it", () => {
+    const source = `const first = <T>(items: T[]) => items[0];
+export function load(url: string) {
+  return fetch(url, { next: { revalidate: 60 } });
+}`;
+    expect(cacheRisks("sample.ts", source)).toEqual(["sample.ts:3: next: { revalidate: 60 }"]);
   });
 
   it("lets prefetch={false} and other `next` options through", () => {
