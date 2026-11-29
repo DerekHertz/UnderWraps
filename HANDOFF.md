@@ -4,12 +4,13 @@ Snapshot: Sunday, Nov 29, 2026 (America/Los_Angeles). Repo: **DerekHertz/UnderWr
 
 main HEAD: 3894628, the merge of #86.
 
-- M1 and M2 are complete.
+- M2 is closed.
+- M1's MVP shipped, but the milestone stays open: #12 waits on Derek's sign-in screenshots, and #1 is kept open for history.
 - The brand milestone "Brand: Under Wraps" is complete except #87, a small focus-ring fix.
 - M3 (family agent) is designed in #60 and waits on Derek's decisions.
 - Branch protection on main is off.
 
-**Live: https://underwraps-family.vercel.app.** Derek moved the domain on Nov 28; the old gift-app-tan.vercel.app is retired. The Vercel project is named `underwraps` and the Neon project is `quiet-wave-51522143`.
+**Live: https://underwraps-family.vercel.app.** Derek moved the domain on Nov 28; the old gift-app-tan.vercel.app redirects (307) to it. The Vercel project is named `underwraps` and the Neon project is `quiet-wave-51522143`.
 
 **GitHub Actions minutes are out until Dec 2.** Until then a Codex full local run stands in for CI; see Merge policy. On Dec 2, re-run CI on main and confirm it passes with the trimmed workflow from #82.
 
@@ -109,7 +110,7 @@ Picked by Derek Nov 25 after first production use. Every merge had Codex APPROVE
 
   Member pages got about 2× faster. Closed #75.
 
-- #79: E2E seeds families directly through the test-only `POST /test/seed-family`. It accepts `@example.test` addresses only, JSON only, and same-origin requests only, and returns 404 in production. CI E2E went from 18m25s to about 11.5 min at the time. Closed #73.
+- #79: E2E seeds families directly through the test-only `POST /test/seed-family`. It accepts `@example.test` addresses and JSON bodies only. A request with an `Origin` header must be same-origin; one with no `Origin`, which is what the e2e helper sends, is allowed. In production, the handler returns 404, and a signed-out request is redirected to sign-in by the proxy before reaching it. CI E2E went from 18m25s to about 11.5 min at the time. Closed #73.
 - #82: CI trim (see Stack).
 - #74: README and PRODUCT.md point at the new domain.
 - #84: the Impeccable audit (17/20; 4 P1s fixed: the no-picture title, the Close ring, dark selection, and `--ring` by surface). Closed #67.
@@ -154,7 +155,7 @@ GitHub Projects: checked Nov 24 with a `project`-scoped token. No Projects board
 - Review worktrees are `gift-app-review` and `gift-app-review2`. Before each review, reset to the PR head (`git checkout --detach <sha>`) and reinstall if the lockfile changed. Briefs list ports other sessions use, so servers don't collide.
 - Up to about 5 parallel Claude implementer threads worked (a `/pstack:swarm` run on Nov 28). Machine load then made local suites slow; keep it at 3–5. Codex threads don't count toward the limit.
 - Small scope updates to a running implementer go by `t3_thread_send` (steer); reviews and fix rounds are always fresh delegates.
-- Each PR: Claude opens the PR with a proof comment (tests shown failing on a broken variant, then passing). Codex posts exactly one comment starting `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`, with blockers backed by failing runs.
+- Each PR: Claude opens the PR with a proof comment (tests shown failing on a broken variant, then passing). The Codex delegate returns a verdict starting `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`, with blockers backed by failing runs. The coordinator posts it as the PR's one VERDICT comment.
 - Fix rounds go to a fresh thread with the original brief plus all findings. Branch `fix/N-rX` from `origin/<pr-branch>`, push with `git push origin HEAD:<pr-branch>`. Reusing an existing branch name fails in T3.
 - After two failed fixes on the same premise, attack the premise (pstack principle-attack-the-premise) and cut scope.
 - Name pstack skills in briefs: architect, principle-prove-it-works, principle-fix-root-causes, principle-test-behavior-not-implementation, swarm for fuzzing bigger changes, blast-radius for risky PRs.
