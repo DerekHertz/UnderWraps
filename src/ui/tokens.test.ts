@@ -314,8 +314,8 @@ describe("faded text on the night sky", () => {
 
 /**
  * Focus rings (WCAG 2.2 SC 1.4.11 and 2.4.7): every ring is at least 3:1 against what it is drawn
- * on. Berry on the page, panels and the segmented track; white on the cloth headers and the sky
- * (shell.css `.band :focus-visible`, `.appbar :focus-visible`); and the opened wish's Close, which
+ * on. Berry on the page, panels and the segmented track, wherever they are; white on the cloth
+ * headers and the sky (`--ring` on shell.css `.band` and `.appbar`); and the opened wish's Close, which
  * floats on the cloth or the photo, in berry framed by the surface colour on both sides.
  */
 describe("focus rings", () => {
@@ -324,9 +324,16 @@ describe("focus rings", () => {
   const bundle = readFileSync(new URL("./bundle/bundle.css", import.meta.url), "utf8");
 
   it("the rings are the colours checked here", () => {
-    expect(globals).toMatch(/:focus-visible\s*\{\s*outline: 3px solid var\(--color-berry\);/);
-    expect(shell).toMatch(/\.band :focus-visible\s*\{\s*outline-color: var\(--color-white\);/);
-    expect(shell).toMatch(/\.appbar :focus-visible\s*\{\s*outline-color: var\(--color-white\);/);
+    expect(globals).toMatch(
+      /:focus-visible\s*\{\s*outline: 3px solid var\(--ring, var\(--color-berry\)\);/,
+    );
+    expect(shell).toMatch(/\.band\s*\{\s*--ring: var\(--color-white\);/);
+    expect(shell).toMatch(/\.appbar\s*\{\s*--ring: var\(--color-white\);/);
+    // Every light surface puts the berry ring back, even inside a band.
+    const light = globals.match(/:where\(([^)]*)\)\s*\{\s*--ring: var\(--color-berry\);/)?.[1];
+    for (const surface of [".sheet", ".sheet-ground", ".bg-surface", ".bg-ground", ".bg-sunk"]) {
+      expect(light?.split(/,\s*/)).toContain(surface);
+    }
     const close = bundle.match(/\.opened-x:focus-visible\s*\{([^}]*)\}/)?.[1] ?? "";
     expect(close).toContain("outline: 3px solid var(--color-berry)");
     expect(close).toMatch(/0 0 0 7px var\(--color-surface\)/);

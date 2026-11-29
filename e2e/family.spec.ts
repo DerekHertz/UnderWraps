@@ -5,6 +5,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { expectRingsOnPanel } from "./focus-ring";
 import { TEST_AUTH_URL } from "./servers";
 
 // Two fake users (test sign-in, next dev) create, share and join a family. The dev server compiles
@@ -173,4 +174,30 @@ test("a long family name wraps in the hint and keeps Create family on screen", a
   const button = await page.getByRole("button", { name: "Create family" }).boundingBox();
   expect(button!.x + button!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await shoot(page, testInfo, "create-family-long-name");
+});
+
+test("keyboard focus shows on Start your family's panel on the sky, light and dark", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  await page.goto("/");
+  await signInHere(page, `kit-${runId(testInfo)}@example.test`, "Kit Keys");
+  await expect(page.getByRole("heading", { level: 1, name: "Start your family" })).toBeVisible();
+  const create = page.getByRole("form", { name: "Create family" });
+  await expectRingsOnPanel(page, create, [
+    create.getByLabel("Family name"),
+    create.getByRole("button", { name: "Create family" }),
+  ]);
+});
+
+test("keyboard focus shows on the test sign-in panel on the sky, light and dark", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const signIn = page.getByRole("form", { name: "Test sign-in" });
+  await expectRingsOnPanel(page, signIn, [
+    signIn.getByLabel("Test email"),
+    signIn.getByLabel("Test name"),
+    signIn.getByRole("button", { name: "Sign in as test user" }),
+  ]);
 });

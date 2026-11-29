@@ -31,9 +31,16 @@
   textarea {
     caret-color: var(--color-berry);
   }
+  /* The ring takes the colour of the surface it sits on: --ring is white on the cloth and the sky
+     (shell.css .band, .appbar), and berry again on a light surface inside them (below). */
   :focus-visible {
-    outline: 3px solid var(--color-berry);
+    outline: 3px solid var(--ring, var(--color-berry));
     outline-offset: 3px;
+  }
+  /* A light surface (a panel, a sheet, the ground) puts the berry ring back for everything in it,
+     even inside a band: the nearest surface wins, so a band inside a sheet is white again. */
+  :where(.sheet, .sheet-ground, .bg-surface, .bg-ground, .bg-sunk) {
+    --ring: var(--color-berry);
   }
   a {
     text-underline-offset: 3px;
