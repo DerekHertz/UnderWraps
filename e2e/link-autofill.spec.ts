@@ -133,10 +133,17 @@ test("a link to a private address fills nothing and is never fetched", async ({
   await ownerOnMyList(page, testInfo, "Sam");
   const sheet = await openAdd(page);
   const before = shop.requests.length;
+  // The status line holds its space before any answer, so the answer never pushes the form's
+  // buttons down under a finger.
+  const status = sheet.getByTestId("link-lookup");
+  const statusHeight = async () => (await status.boundingBox())!.height;
+  const idleHeight = await statusHeight();
   await pasteLink(page, sheet, `http://127.0.0.1:${shop.port}/mug`);
   await expect(sheet.getByRole("status")).toHaveText(
     "Couldn't read details from that link. Fill them in yourself.",
   );
+  // The longest answer, even wrapped to two lines on a phone, fits the space held for it.
+  expect(await statusHeight()).toBe(idleHeight);
   await expect(sheet.getByLabel("What is it?")).toHaveValue("");
   expect(shop.requests.length).toBe(before);
 });

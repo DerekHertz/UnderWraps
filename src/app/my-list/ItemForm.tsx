@@ -274,9 +274,10 @@ export function ItemForm({
             role="status"
             data-testid="link-lookup"
             data-state={lookup}
-            // Its line is always held open, so the lookup's answer arriving never moves the form's
-            // buttons under a finger or a pointer (the panel is anchored at its top on desktop).
-            className="min-h-[1lh] text-label text-ink-soft"
+            // Two lines are always held open, enough for the longest answer at 375px, so the lookup's
+            // answer arriving never moves the form's buttons under a finger or a pointer (the panel
+            // is anchored at its top on desktop, where one line is enough).
+            className="min-h-[2lh] text-label text-ink-soft laptop:min-h-[1lh]"
           >
             {lookup !== "idle" && LOOKUP_MESSAGES[lookup]}
           </p>
