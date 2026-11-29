@@ -12,8 +12,8 @@ import type { MemberId } from "@/db/ids";
 import {
   familyById,
   isFamilyCreator,
-  familyIdOfMember,
   kidsOnlyManagedBy,
+  membershipOfUserWith,
   type BlockingKid,
   type FamilySummary,
 } from "@/family/store";
@@ -79,17 +79,23 @@ async function decideMemberPage(rawMemberId: string, checkFamily: boolean): Prom
   if (!memberId.success) return { to: "not-found" };
   const user = await getCurrentUser();
   if (!user) return { to: "sign-in" };
-  const db = await getDb();
-  // Side by side: the viewer's family, and the member's. Neither answer leaves this function
-  // unless they match.
-  const [membership, memberFamily] = await Promise.all([
-    membershipOf(user.id),
-    checkFamily ? timed("member-check", () => familyIdOfMember(db, memberId.data)) : null,
-  ]);
-  const viewer = membership?.member;
+  // The viewer's membership first. memberPage() looks for the member only inside the viewer's own
+  // family, in that same read, so someone with no family (or removed from it) is turned away by
+  // that read alone. The page reads the request's cached membership instead.
+  let viewer: Viewer | undefined;
+  let inFamily = true;
+  if (checkFamily) {
+    const found = await timed("member-check", async () =>
+      membershipOfUserWith(await getDb(), user.id, memberId.data),
+    );
+    viewer = found?.member;
+    inFamily = found?.memberInFamily ?? false;
+  } else {
+    viewer = (await membershipOf(user.id))?.member;
+  }
   if (!viewer) return { to: "not-found" };
   if (memberId.data === viewer.id) return { to: "my-list" };
-  if (checkFamily && memberFamily !== viewer.familyId) return { to: "not-found" };
+  if (!inFamily) return { to: "not-found" };
   return { to: "list", viewer, memberId: memberId.data };
 }
 

@@ -126,16 +126,12 @@ export async function kidListPage(rawMemberId: string): Promise<KidListPage> {
   if (!kidId.success) return { to: "not-found" };
   const user = await getCurrentUser();
   if (!user) return { to: "sign-in" };
-  const db = await getDb();
-  // Side by side: who you are in your family, and the list asked for. The list is only looked at
-  // once you are known.
-  const [membership, list] = await Promise.all([
-    membershipOf(user.id),
-    listOfMember(db, kidId.data),
-  ]);
-  const me = membership?.member;
+  // Who you are in your family first: without an adult membership the list asked for is never read.
+  const me = (await membershipOf(user.id))?.member;
   if (me?.kind !== "adult") return { to: "not-found" };
   if (kidId.data === me.id) return { to: "own" };
+  const db = await getDb();
+  const list = await listOfMember(db, kidId.data);
   const editor: AdultMember = { id: me.id, familyId: me.familyId, kind: "adult" };
   if (!list || !(await canEditList(db, editor, list))) return { to: "not-found" };
   return { to: "kid" };

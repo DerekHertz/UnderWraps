@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db";
 import { isTransactionConflict } from "@/db/errors";
 import type { FamilyId, InviteToken, MemberId } from "@/db/ids";
@@ -76,13 +77,35 @@ export async function familyById(db: Db, familyId: FamilyId): Promise<FamilySumm
   return row ?? null;
 }
 
-/** The family `memberId` belongs to, or null when there is no such member. */
-export async function familyIdOfMember(db: Db, memberId: MemberId): Promise<FamilyId | null> {
+/**
+ * membershipOfUser(), plus whether `memberId` is in that same family, in one read. The member is
+ * only looked for inside the user's own family (the join is scoped by it), so a user with no
+ * membership gets null whatever `memberId` names, and nothing about other families is read.
+ */
+export async function membershipOfUserWith(
+  db: Db,
+  userId: string,
+  memberId: MemberId,
+): Promise<{
+  family: FamilySummary;
+  member: typeof members.$inferSelect;
+  memberInFamily: boolean;
+} | null> {
+  const target = alias(members, "target");
   const [row] = await db
-    .select({ familyId: members.familyId })
+    .select({
+      family: { id: families.id, name: families.name },
+      member: members,
+      targetId: target.id,
+    })
     .from(members)
-    .where(eq(members.id, memberId));
-  return row?.familyId ?? null;
+    .innerJoin(families, eq(families.id, members.familyId))
+    .leftJoin(target, and(eq(target.familyId, members.familyId), eq(target.id, memberId)))
+    .where(eq(members.userId, userId))
+    .orderBy(asc(members.createdAt), asc(members.id))
+    .limit(1);
+  if (!row) return null;
+  return { family: row.family, member: row.member, memberInFamily: row.targetId !== null };
 }
 
 /** The family's working invite token, or null (e.g. its creator has since left). */
