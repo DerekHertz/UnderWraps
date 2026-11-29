@@ -25,6 +25,8 @@ function entry(over: Partial<ShoppingEntry>): ShoppingEntry {
     title: "Gift",
     url: "https://shop.example.test/gift",
     priceCents: 10_00,
+    imageUrl: null,
+    claimerId: crypto.randomUUID() as ShoppingEntry["claimerId"],
     role: "solo",
     bought: false,
     group: null,
@@ -131,6 +133,8 @@ describe("getShoppingList", () => {
         group: { open: true, organizerName: "Cal Whitfield", others: [] },
       },
     ]);
+    // Each is wrapped in its claimer's cloth: Ben's own, or Cal's for the group gift he organizes.
+    expect(all.map((e) => e.claimerId)).toEqual([ben.id, ben.id, ben.id, cal.id]);
     // Two solo gifts, both for Ann: one recipient, though Maya's group gift lists her too.
     expect(bens.totals).toEqual({
       claimed: 2,
