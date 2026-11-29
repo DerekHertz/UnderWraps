@@ -75,26 +75,27 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
           </EmptyState>
         ) : (
           // People are rows in one white panel (DESIGN.md "Panels and people"): each kid's bundle
-          // and name, then what you can do with their list.
+          // and name, then what you can do with their list. The actions sit under the name until
+          // the panel itself (not the window: the Add a kid rail shares it) has room for both.
           <ul
             aria-label="Kids I manage"
-            className="grid rounded-panel bg-surface shadow-panel [&>li+li]:border-t [&>li+li]:border-line"
+            className="@container grid rounded-panel bg-surface shadow-panel [&>li+li]:border-t [&>li+li]:border-line"
           >
             {kids.map((kid) => (
               <li
                 key={kid.id}
-                className="grid gap-x-4 gap-y-2 py-3 pr-3 pl-2.5 laptop:grid-cols-[minmax(0,1fr)_auto] laptop:items-center laptop:pr-[18px] laptop:pl-3.5"
+                className="grid gap-x-4 gap-y-2 py-3 pr-3 pl-2.5 @min-[40rem]:grid-cols-[minmax(0,1fr)_fit-content(60%)] @min-[40rem]:items-center laptop:pr-[18px] laptop:pl-3.5"
               >
                 <div className="flex min-h-14 min-w-0 items-center gap-3">
                   <PersonBundle memberId={kid.id} size={56} />
                   <span className="grid min-w-0">
-                    <b className="text-[16px] font-semibold break-words">{kid.displayName}</b>
+                    <b className="text-[16px] font-semibold wrap-anywhere">{kid.displayName}</b>
                     <small className="text-aside text-ink-soft">
                       Kid · {wishCount(kid.itemCount)}
                     </small>
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 min-[480px]:pl-[68px] laptop:justify-end laptop:pl-0">
+                <div className="flex flex-wrap items-center gap-1.5 min-[480px]:pl-[68px] @min-[40rem]:justify-end @min-[40rem]:pl-0">
                   {/* A long name wraps inside the button rather than push the page sideways. */}
                   <Link
                     href={kidListPath(kid.id)}
@@ -104,7 +105,9 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
                     )}
                   >
                     <Icon name="edit" size={18} />
-                    <span className="min-w-0 break-words">Edit {kid.displayName}&apos;s list</span>
+                    <span className="min-w-0 wrap-anywhere">
+                      Edit {kid.displayName}&apos;s list
+                    </span>
                   </Link>
                   <Button
                     variant="plain"

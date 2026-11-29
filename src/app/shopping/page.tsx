@@ -185,11 +185,13 @@ function Entry({ entry }: { entry: ShoppingEntry }) {
       />
       <div className="grid min-w-0 content-start gap-1">
         <div className="flex items-start justify-between gap-3">
+          {/* Shrinks to the room the price leaves and breaks a long word; a short name is still a
+              44px target. */}
           <a
             href={entry.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-11 min-w-0 items-center font-semibold break-words text-ink underline-offset-3 hover:underline"
+            className="inline-flex min-h-11 min-w-11 items-center font-semibold wrap-anywhere text-ink underline-offset-3 hover:underline"
           >
             {entry.title}
           </a>
