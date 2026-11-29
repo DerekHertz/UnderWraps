@@ -100,6 +100,69 @@ describe("MyListEditor untie", () => {
     expect(stateOf(SWEATER.title)).toBe("tied");
   });
 
+  /** A link outside the editor; jsdom can't navigate, so its click goes nowhere. */
+  function linkOut(attrs: Record<string, string> = {}) {
+    const link = document.createElement("a");
+    link.href = "/my-list/import";
+    link.textContent = "Elsewhere";
+    for (const [name, value] of Object.entries(attrs)) link.setAttribute(name, value);
+    link.addEventListener("click", (event) => event.preventDefault());
+    document.body.append(link);
+    return link;
+  }
+
+  it("following a link mid-untie gives it up: the wish ties back up, no sheet opens", async () => {
+    const link = linkOut();
+    try {
+      render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
+      const u = user();
+      await u.click(bundle(SWEATER.title));
+      await u.click(link);
+      await pastUntie();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(stateOf(SWEATER.title)).toBe("tied");
+    } finally {
+      link.remove();
+    }
+  });
+
+  it.each([
+    ["Ctrl", "{Control>}", "{/Control}"],
+    ["Meta", "{Meta>}", "{/Meta}"],
+    ["Shift", "{Shift>}", "{/Shift}"],
+  ])(
+    "%s-clicking a link mid-untie opens it elsewhere: the wish still opens here",
+    async (_, hold, release) => {
+      const link = linkOut();
+      try {
+        render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
+        const u = user();
+        await u.click(bundle(SWEATER.title));
+        await u.keyboard(hold);
+        await u.click(link);
+        await u.keyboard(release);
+        const sheet = await screen.findByRole("dialog", {}, { timeout: OPEN_AFTER_MS + 400 });
+        expect(sheet.querySelector("h2")!.textContent).toBe("Edit wish");
+      } finally {
+        link.remove();
+      }
+    },
+  );
+
+  it('a target="_blank" link clicked mid-untie opens elsewhere: the wish still opens here', async () => {
+    const link = linkOut({ target: "_blank" });
+    try {
+      render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
+      const u = user();
+      await u.click(bundle(SWEATER.title));
+      await u.click(link);
+      const sheet = await screen.findByRole("dialog", {}, { timeout: OPEN_AFTER_MS + 400 });
+      expect(sheet.querySelector("h2")!.textContent).toBe("Edit wish");
+    } finally {
+      link.remove();
+    }
+  });
+
   it("opens at once under reduced motion", async () => {
     setReducedMotion(true);
     render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);

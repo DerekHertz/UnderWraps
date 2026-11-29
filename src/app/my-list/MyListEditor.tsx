@@ -97,10 +97,16 @@ export function MyListEditor({
   useEffect(() => {
     if (!untying) return;
     const timer = window.setTimeout(() => untied(untying), OPEN_AFTER_MS);
-    // Following a link (Add from links, the header) gives the untie up, so it can't open the
-    // editor while the next page loads.
+    // Following a link in this tab (Add from links, the header) gives the untie up, so it can't
+    // open the editor while the next page loads. A link opened elsewhere (a modified or non-primary
+    // click, a target other than _self, a download) leaves this page here, so the untie plays on.
     const leave = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest("a[href]")) setUntying(null);
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!link || event.button !== 0) return;
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const target = link.getAttribute("target");
+      if ((target && target !== "_self") || link.hasAttribute("download")) return;
+      setUntying(null);
     };
     document.addEventListener("click", leave, true);
     return () => {
