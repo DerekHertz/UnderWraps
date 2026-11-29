@@ -25,7 +25,7 @@
   }
   ::selection {
     background: var(--color-berry);
-    color: var(--color-white);
+    color: var(--color-on-berry);
   }
   input,
   textarea {
