@@ -2,8 +2,30 @@ name: CI
 
 on:
   pull_request:
+    # The defaults plus ready_for_review, so a draft gets its first run when it's marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Skip docs-only changes. `paths` with `!` rather than `paths-ignore`, because paths-ignore
+    # can't add files back: later patterns win, so the last lines re-include docs that tests read.
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!mockups/**"
+      - ".claude/skills/verify-gift-app/**" # scripts/verify-docs.test.ts, pnpm verify
+      - "README.md" # src/brand/name.test.ts
+      - "docs/**/*.md" # src/brand/name.test.ts
   push:
     branches: [main]
+    # Skip docs-only changes. `paths` with `!` rather than `paths-ignore`, because paths-ignore
+    # can't add files back: later patterns win, so the last lines re-include docs that tests read.
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!mockups/**"
+      - ".claude/skills/verify-gift-app/**" # scripts/verify-docs.test.ts, pnpm verify
+      - "README.md" # src/brand/name.test.ts
+      - "docs/**/*.md" # src/brand/name.test.ts
 
 permissions:
   contents: read
@@ -15,6 +37,8 @@ concurrency:
 jobs:
   lint:
     name: Lint
+    # Drafts don't run CI (no Actions minutes); marking one ready runs it.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -25,6 +49,8 @@ jobs:
 
   typecheck:
     name: Typecheck
+    # Drafts don't run CI (no Actions minutes); marking one ready runs it.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -34,6 +60,8 @@ jobs:
 
   unit:
     name: Unit tests
+    # Drafts don't run CI (no Actions minutes); marking one ready runs it.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Real Postgres for the multi-session tests PGlite can't run
@@ -59,12 +87,33 @@ jobs:
 
   e2e:
     name: E2E (Playwright, Chromium)
+    # Drafts don't run CI (no Actions minutes); marking one ready runs it.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - run: pnpm exec playwright install --with-deps chromium
+      # Browsers cached per Playwright version; on a hit only the OS packages are installed.
+      - id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+      # Turbopack's build cache (.next/cache/turbopack) for the `next build` below. Any older cache
+      # with the same lockfile is a valid warm start.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/.next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'public/**', 'next.config.ts', 'tsconfig.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-
       # Playwright's webServer runs `next build && next start` (see playwright.config.ts).
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v7
@@ -76,18 +125,31 @@ jobs:
             test-results/
           retention-days: 14
 
-  # Advisory: shows pass/fail on every PR but is NOT one of the four required checks in HANDOFF.md
+  # Advisory: runs on every push to main (not on PRs) and is NOT one of the four required checks in HANDOFF.md
   # (Lint, Typecheck, Unit tests, E2E). #11 broke silently once because nothing ran it (#41).
   # `pnpm verify` boots its own `next dev` on VERIFY_PORT (default 3200) with a disposable PGlite and
   # the test-only sign-in, so it needs no secrets and no DATABASE_URL.
   verify:
     name: Verify (non-required)
+    # Only on pushes to main, to save Actions minutes; run `pnpm verify` locally before a PR.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - run: pnpm exec playwright install --with-deps chromium
+      # Browsers cached per Playwright version; on a hit only the OS packages are installed.
+      - id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
       - run: pnpm verify
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
