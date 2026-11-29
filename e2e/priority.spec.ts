@@ -5,6 +5,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { chipOf, openToEdit } from "./bundles";
 import { TEST_AUTH_URL } from "./servers";
 
 // Top wishes (#53), as fake users of one family (test sign-in, next dev): the owner ticks "Top
@@ -57,8 +58,9 @@ function myWishes(page: Page) {
   return page.getByRole("list", { name: "My wishes" }).getByRole("listitem");
 }
 
+/** The bundles on a giver's pile, in order. */
 function tiles(page: Page) {
-  return page.locator("button.gift");
+  return page.locator("[data-wish] button.wrap");
 }
 
 async function openAnnsList(page: Page) {
@@ -67,7 +69,9 @@ async function openAnnsList(page: Page) {
     .getByRole("list", { name: "Family members" })
     .getByRole("link", { name: /^Ann Whitfield/ })
     .click();
-  await expect(page.getByRole("heading", { level: 1, name: "Ann Whitfield's list" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Ann Whitfield", exact: true }),
+  ).toBeVisible();
 }
 
 test("a top wish persists and shows first, tagged, to another member", async ({
@@ -97,16 +101,16 @@ test("a top wish persists and shows first, tagged, to another member", async ({
   await expect(myWishes(ann)).toHaveText([/Hario V60/, /Merino hiking socks/]);
 
   // Ann flags the socks: they move to the top of her list with the tag.
-  await ann.getByRole("button", { name: `Edit ${WISHES[1].title}` }).click();
+  await openToEdit(ann, WISHES[1].title);
   await sheet(ann).getByRole("checkbox", { name: "Top wish" }).check();
   await sheet(ann).getByRole("button", { name: "Save changes" }).click();
   await expect(sheet(ann)).toBeHidden();
-  await expect(myWishes(ann)).toHaveText([/^Top wish\s*Merino hiking socks/, /^Hario V60/]);
+  await expect(myWishes(ann)).toHaveText([/^Merino hiking socks\s*\$26\s*Top wish$/, /^Hario V60/]);
 
   // It's stored, not just on screen: a fresh load shows it, and the edit form opens ticked.
   await ann.reload();
-  await expect(myWishes(ann)).toHaveText([/^Top wish\s*Merino hiking socks/, /^Hario V60/]);
-  await ann.getByRole("button", { name: `Edit ${WISHES[1].title}` }).click();
+  await expect(myWishes(ann)).toHaveText([/^Merino hiking socks\s*\$26\s*Top wish$/, /^Hario V60/]);
+  await openToEdit(ann, WISHES[1].title);
   await expect(sheet(ann).getByRole("checkbox", { name: "Top wish" })).toBeChecked();
   await shoot(ann, testInfo, "top-wish-editor");
   await sheet(ann).getByRole("button", { name: "Cancel" }).click();
@@ -126,7 +130,9 @@ test("a top wish persists and shows first, tagged, to another member", async ({
 
     await openAnnsList(ben);
     await expect(tiles(ben)).toHaveCount(2);
-    await expect(tiles(ben).first()).toHaveAccessibleName(/^Top wish Merino hiking socks/);
+    await expect(tiles(ben).first()).toHaveAccessibleName(
+      /^Merino hiking socks, \$26\. Top wish\./,
+    );
     await expect(tiles(ben).nth(1)).toHaveAccessibleName(/^Hario V60/);
     await tiles(ben).first().click();
     const detail = sheet(ben);
@@ -139,29 +145,31 @@ test("a top wish persists and shows first, tagged, to another member", async ({
     await detail.getByRole("button", { name: "Close", exact: true }).click();
     await expect(detail).toBeHidden();
     await expect(tiles(ben).first()).toHaveAccessibleName(
-      /^Top wish Claimed by you Merino hiking socks/,
+      /^Merino hiking socks, \$26\. Top wish\. Yours\./,
     );
+    await expect(chipOf(ben, WISHES[1].title)).toHaveText("Yours");
     await shoot(ben, testInfo, "top-wish-pile");
 
     // Ann clears it; Ben's next look has no tag and the original order.
     await ann.goto("/my-list");
-    await ann.getByRole("button", { name: `Edit ${WISHES[1].title}` }).click();
+    await openToEdit(ann, WISHES[1].title);
     await sheet(ann).getByRole("checkbox", { name: "Top wish" }).uncheck();
     await sheet(ann).getByRole("button", { name: "Save changes" }).click();
     await expect(sheet(ann)).toBeHidden();
 
     await openAnnsList(ben);
     await expect(tiles(ben).first()).toHaveAccessibleName(/^Hario V60/);
-    await expect(tiles(ben).nth(1)).toHaveAccessibleName(/^Claimed by you Merino hiking socks/);
+    await expect(tiles(ben).nth(1)).toHaveAccessibleName(/^Merino hiking socks, \$26\. Yours\./);
     await expect(ben.getByText("Top wish")).toHaveCount(0);
   } finally {
     await ben.context().close();
   }
 });
 
-// What a family member sees, not just DOM order (#57 review): tile widths differ by price, and the
-// pile's grid must not backfill an ordinary wish into a gap a wide Top wish left behind. Six Top
-// wishes (one narrow, then five wide) leave a gap before the last Top wish at both 2 and 5 columns.
+// What a family member sees, not just DOM order (#57 review): the pile's grid must never place an
+// ordinary wish ahead of a Top wish on screen. (Before #71 tile widths differed by price, which
+// could leave gaps a dense grid would backfill; bundles are one size, and this still holds them to
+// reading order at both 2 columns and desktop's auto-fill.)
 const MIXED = [
   { title: "Hario V60 pour-over kit", priceCents: 34_00, priority: true },
   { title: "Wool throw quilt", priceCents: 120_00, priority: true },
@@ -207,15 +215,14 @@ test("every top wish comes first in reading order on the pile, whatever its size
     await expect(tiles(ben)).toHaveCount(MIXED.length);
     await ben.evaluate(() => document.fonts.ready);
 
-    // Each tile's grid cell (the <li>; the tilt is on the button inside), read top to bottom, then
-    // left to right.
-    const cells = await ben.locator(".pile > li").evaluateAll((lis) =>
+    // Each bundle's grid cell (its <li>), read top to bottom, then left to right.
+    const cells = await ben.locator("[data-wish]").evaluateAll((lis) =>
       lis.map((li) => {
         const box = li.getBoundingClientRect();
         return {
           top: Math.round(box.top),
           left: Math.round(box.left),
-          title: li.querySelector(".t-title")?.textContent ?? "",
+          title: li.querySelector("h2")?.textContent ?? "",
           topWish: /Top wish/.test(li.textContent ?? ""),
         };
       }),

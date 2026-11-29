@@ -15,7 +15,9 @@ const FOCUSABLE =
   'a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /**
- * A modal surface: a bottom sheet under 640px, a centred 480px dialog above (src/ui/sheet.css).
+ * A modal surface (src/ui/sheet.css). "dialog": a bottom sheet under 640px, a centred 480px dialog
+ * above. "panel", the opened wish (DESIGN.md "Layout"): a bottom sheet on a phone, a 460px panel
+ * from the right from 900px up; under reduced motion it simply appears.
  *
  * Built on <dialog>.showModal(), so the page behind is inert. Focus moves to the element marked
  * data-autofocus (or the first focusable), Tab wraps inside, and Esc or a tap on the scrim calls
@@ -31,11 +33,13 @@ export function Sheet({
   onClose,
   busy = false,
   labelledBy,
+  variant = "dialog",
   className,
   style,
   children,
 }: {
   open: boolean;
+  variant?: "dialog" | "panel";
   onClose: () => void;
   busy?: boolean;
   labelledBy: string;
@@ -109,7 +113,7 @@ export function Sheet({
       aria-busy={busy || undefined}
       // Somewhere for focus to rest when nothing inside can take it (while busy); not a Tab stop.
       tabIndex={-1}
-      className={cx("sheet", className)}
+      className={cx("sheet", variant === "panel" && "sheet-panel", className)}
       style={style}
       onCancel={(event) => {
         // Esc: keep React in charge of open/closed.

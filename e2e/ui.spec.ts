@@ -1,23 +1,27 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { APP_NAME } from "../src/config/app";
-import { UNWRAP_MS } from "../src/ui/motion";
+import { OPEN_AFTER_MS, UNTIE_MS } from "../src/ui/motion";
 
 const LIST = "/dev/ui/list";
+const OWNER = "/dev/ui/owner";
 const GALLERY = "/dev/ui";
 
-/** A tile on Aunt Dee's list, by the start of its accessible name. */
-const tile = (page: Page, title = "Sourdough class") =>
+/** A bundle on Ruth's list, by the start of its accessible name. */
+const bundle = (page: Page, title = "Fellow Stagg") =>
   page.getByRole("button", { name: new RegExp(`^${title}`) });
+/** The list item a bundle sits in, which carries its form and untie state. */
+const wish = (page: Page, title = "Fellow Stagg") =>
+  page.locator("[data-wish]").filter({ has: bundle(page, title) });
 
 /**
- * Click a tile and report, from inside the page, how long until the detail <dialog> opened and which
- * data-state values the tile passed through.
+ * Click a bundle and report, from inside the page, how long until the opened wish's <dialog>
+ * opened.
  */
-async function timeToDetail(page: Page, title: string) {
+async function timeToOpened(page: Page, title: string) {
   await page.evaluate(() => {
-    const w = window as unknown as { __detail: Promise<number>; __clickAt: number };
-    w.__detail = new Promise<number>((resolve) => {
+    const w = window as unknown as { __opened: Promise<number>; __clickAt: number };
+    w.__opened = new Promise<number>((resolve) => {
       const observer = new MutationObserver(() => {
         if (document.querySelector("dialog[open]")) {
           observer.disconnect();
@@ -35,12 +39,12 @@ async function timeToDetail(page: Page, title: string) {
       once: true,
     });
   });
-  await tile(page, title).click();
-  return page.evaluate(() => (window as unknown as { __detail: Promise<number> }).__detail);
+  await bundle(page, title).click();
+  return page.evaluate(() => (window as unknown as { __opened: Promise<number> }).__opened);
 }
 
 for (const season of ["xmas", "off"] as const) {
-  for (const path of [GALLERY, LIST]) {
+  for (const path of [GALLERY, LIST, OWNER]) {
     test(`${path} has zero serious/critical axe violations, festive ${season}`, async ({
       page,
     }) => {
@@ -60,32 +64,38 @@ for (const season of ["xmas", "off"] as const) {
   }
 }
 
-test("tile opens dialog on laptop and bottom sheet on phone", async ({ page }, testInfo) => {
+test("the opened wish is a bottom sheet on a phone and a 460px panel on the right on desktop", async ({
+  page,
+}, testInfo) => {
   await page.goto(LIST);
-  await tile(page).click();
-  const dialog = page.getByRole("dialog", { name: "Sourdough class at Hearth & Crumb" });
+  await bundle(page).click();
+  const dialog = page.getByRole("dialog", { name: "Fellow Stagg EKG Kettle" });
   await expect(dialog).toBeVisible();
-  await page.waitForTimeout(400); // let the sheet finish rising
-  // "View product" is a quiet button: a line-coloured outline, 11px corners, never a pill.
-  const viewProduct = dialog.getByRole("link", { name: "View product" });
-  await expect(viewProduct).toHaveCSS("border-top-color", "rgb(214, 219, 231)");
-  await expect(viewProduct).toHaveCSS("border-top-left-radius", "11px");
+  // The claim actions live in it.
+  await expect(dialog.getByRole("button", { name: "I'll get this" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "I'll get this" })).toHaveCSS(
+    "border-top-left-radius",
+    "11px",
+  );
+  await page.waitForTimeout(500); // let it finish sliding in
   const box = (await dialog.boundingBox())!;
   const viewport = page.viewportSize()!;
 
   if (testInfo.project.name === "phone") {
     expect(box.width).toBe(viewport.width);
     expect(Math.round(box.y + box.height)).toBe(viewport.height);
-  } else {
-    expect(box.width).toBe(480);
-    expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2);
     expect(box.y).toBeGreaterThan(0);
+  } else {
+    expect(box.width).toBe(460);
+    expect(Math.round(box.x + box.width)).toBe(viewport.width);
+    expect(box.y).toBe(0);
+    expect(Math.round(box.height)).toBe(viewport.height);
   }
 });
 
-test("focus is trapped in dialog and returns to the tile on Esc", async ({ page }) => {
+test("focus is trapped in the opened wish and returns to the bundle on Esc", async ({ page }) => {
   await page.goto(LIST);
-  const opener = tile(page);
+  const opener = bundle(page, "Le Creuset");
   await opener.focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
@@ -104,39 +114,123 @@ test("focus is trapped in dialog and returns to the tile on Esc", async ({ page 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
+  await expect(wish(page, "Le Creuset")).toHaveAttribute("data-state", "tied");
+});
+
+test("a focused bundle shows a visible ring and every bundle is at least 44px", async ({
+  page,
+}) => {
+  await page.goto(LIST);
+  await page.keyboard.press("Tab");
+  const first = bundle(page, "Le Creuset");
+  await first.focus();
+  await expect(first).toHaveCSS("outline-style", "solid");
+  await expect(first).toHaveCSS("outline-width", "3px");
+  for (const box of await page
+    .locator("[data-wish] .wrap")
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect()))) {
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
 });
 
 test.describe("with reducedMotion: 'reduce'", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("detail is visible within 200ms of click, and the tile never unties", async ({ page }) => {
+  test("the opened wish just appears, and the bundle never unties", async ({ page }) => {
     await page.goto(LIST);
-    const ms = await timeToDetail(page, "Sourdough class");
+    const ms = await timeToOpened(page, "Fellow Stagg");
     expect(ms).toBeLessThan(200);
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(tile(page)).toHaveAttribute("data-state", "wrapped");
-    // The sheet fades in over the 120ms reduced-motion token instead of sliding.
-    const animation = await page
-      .getByRole("dialog")
-      .evaluate(
-        (d) => getComputedStyle(d).animationName + " " + getComputedStyle(d).animationDuration,
-      );
-    expect(animation).toBe("sheet-fade 0.12s");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(wish(page)).toHaveAttribute("data-state", "tied");
+    expect(await dialog.evaluate((d) => getComputedStyle(d).animationName)).toBe("none");
   });
 });
 
-test("untie runs ~600ms then opens detail", async ({ page }) => {
+test("the untie folds the flaps away with clip-path over 0.5s, and the wish opens at 380ms", async ({
+  page,
+}) => {
   await page.goto(LIST);
-  const opened = timeToDetail(page, "Sourdough class");
-  await expect(tile(page)).toHaveAttribute("data-state", "untying");
+  const flap = wish(page, "Kindle").locator(".flap").first();
+  await expect(flap).toHaveCSS("transition-property", "clip-path");
+  await expect(flap).toHaveCSS("transition-duration", `${UNTIE_MS / 1000}s`);
+  const tied = await flap.evaluate((el) => getComputedStyle(el).clipPath);
+
+  const opened = timeToOpened(page, "Kindle");
+  await expect(wish(page, "Kindle")).toHaveAttribute("data-state", "untying");
   await expect(page.getByRole("dialog")).toBeHidden();
   const ms = await opened;
-  expect(ms).toBeGreaterThanOrEqual(580);
+  expect(ms).toBeGreaterThanOrEqual(OPEN_AFTER_MS - 20);
   expect(ms).toBeLessThan(1000);
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(tile(page)).toHaveAttribute("data-state", "untied");
-  // The rest of the pile steps back while one gift is open.
-  await expect(tile(page, "Hario V60")).toHaveCSS("opacity", "0.45");
+  await expect(wish(page, "Kindle")).toHaveAttribute("data-state", "untied");
+  await expect.poll(() => flap.evaluate((el) => getComputedStyle(el).clipPath)).not.toBe(tied);
+  // The knot has lifted away.
+  await expect(wish(page, "Kindle").locator(".knot")).toHaveCSS("opacity", "0");
+});
+
+test("every wrapped state carries a text chip; an open wish has none", async ({ page }) => {
+  await page.goto(LIST);
+  const expected: Record<string, [form: string, chip: string | null]> = {
+    "Le Creuset": ["chip-in", "You + 2 chipping in"],
+    "Fellow Stagg": ["open", null],
+    Kindle: ["claimed", "Marcus has it"],
+    Barefoot: ["bought", "Yours · bought"],
+    "Penguin Clothbound": ["bought", "Priya · bought"],
+  };
+  for (const [title, [form, chip]] of Object.entries(expected)) {
+    await expect(wish(page, title)).toHaveAttribute("data-form", form);
+    const chips = wish(page, title).locator("[data-chip]");
+    if (chip) await expect(chips).toHaveText(chip);
+    else await expect(chips).toHaveCount(0);
+  }
+});
+
+test("the owner's pile: every wish open, in one cloth, with no chip or flap", async ({ page }) => {
+  await page.goto(OWNER);
+  const wishes = page.getByRole("list", { name: "My wishes" }).locator("[data-wish]");
+  await expect(wishes).toHaveCount(7);
+  for (const form of await wishes.evaluateAll((els) => els.map((el) => el.dataset.form))) {
+    expect(form).toBe("open");
+  }
+  const cloths = await page
+    .locator("[data-wish] .wrap")
+    .evaluateAll((els) => [...new Set(els.map((el) => el.getAttribute("data-cloth")))]);
+  expect(cloths).toEqual(["shippo-ai"]);
+  await expect(page.locator("[data-chip], .flap, .cover")).toHaveCount(0);
+});
+
+test("the owner's bundle unties like any open wish, then opens to edit", async ({ page }) => {
+  await page.goto(OWNER);
+  await bundle(page, "Sony LinkBuds").click();
+  await expect(wish(page, "Sony LinkBuds")).toHaveAttribute("data-state", "untying");
+  const dialog = page.getByRole("dialog", { name: "Edit wish" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("What is it?")).toHaveValue("Sony LinkBuds S");
+  await expect(wish(page, "Sony LinkBuds")).toHaveAttribute("data-state", "untied");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(bundle(page, "Sony LinkBuds")).toBeFocused();
+  await expect(wish(page, "Sony LinkBuds")).toHaveAttribute("data-state", "tied");
+});
+
+test("the pile is 2 columns 36px apart on a phone and auto-fills 212px columns on desktop", async ({
+  page,
+}, testInfo) => {
+  await page.goto(LIST);
+  const pile = page.locator(".pile");
+  const columns = (await pile.evaluate((el) => getComputedStyle(el).gridTemplateColumns))
+    .split(" ")
+    .map(parseFloat);
+  await expect(pile).toHaveCSS("row-gap", testInfo.project.name === "phone" ? "36px" : "48px");
+  if (testInfo.project.name === "phone") {
+    expect(columns).toHaveLength(2);
+    expect(columns[0]).toBeCloseTo(columns[1], 0);
+  } else {
+    expect(columns.length).toBeGreaterThanOrEqual(4);
+    for (const width of columns) expect(width).toBeGreaterThanOrEqual(212);
+  }
 });
 
 test("the winter layer is one switch: off hides every .xmas element and the page still lays out at 390", async ({
@@ -165,64 +259,69 @@ test("the winter layer is one switch: off hides every .xmas element and the page
   );
   expect(overflow).toBe(0);
   // The base still renders: the pile, the bundles and the brand bar are all there.
-  await expect(page.getByRole("list", { name: "Tile states, viewer" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Bundle states, giver" })).toBeVisible();
   await expect(page.locator("svg.bundle").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: APP_NAME, exact: true })).toBeVisible();
 });
 
-test("two quick gift taps leave exactly one detail open, and closing it returns to the pile", async ({
+test("two quick taps leave exactly one wish open, and closing it returns to the pile", async ({
   page,
 }) => {
-  // Its name starts with the "Claimed by you" chip.
-  const creuset = () => page.getByRole("button", { name: /Le Creuset/ });
-  // The page's timers stand still, so Le Creuset's detail can't open before the second tap however
-  // slow the run. CSS animations still play.
+  // The page's timers stand still, so Le Creuset can't open before the second tap however slow
+  // the run. CSS transitions still play.
   await page.clock.install();
   await page.goto(LIST);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-  await creuset().click();
-  // Its cloth has fallen fully open: on laptop a corner now lies over Hario V60.
-  await creuset().evaluate((el) =>
-    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
-  );
-  await tile(page, "Hario V60").click();
+  await bundle(page, "Le Creuset").click();
+  await bundle(page, "Fellow Stagg").click();
 
-  await page.clock.runFor(UNWRAP_MS);
-  await expect(page.getByRole("dialog", { name: /Hario V60/ })).toBeVisible();
-  await page.clock.runFor(800); // past where Le Creuset's untie would have finished
+  await page.clock.runFor(OPEN_AFTER_MS);
+  await expect(page.getByRole("dialog", { name: /Fellow Stagg/ })).toBeVisible();
+  await page.clock.runFor(800); // past where Le Creuset's would have opened
   await expect(page.locator("dialog[open]")).toHaveCount(1);
-  await expect(creuset()).toHaveAttribute("data-state", "wrapped");
+  await expect(wish(page, "Le Creuset")).toHaveAttribute("data-state", "tied");
 
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
-  await expect(tile(page, "Hario V60")).toBeFocused();
-  await expect(tile(page, "Hario V60")).toHaveAttribute("data-state", "wrapped");
+  await expect(bundle(page, "Fellow Stagg")).toBeFocused();
+  await expect(wish(page, "Fellow Stagg")).toHaveAttribute("data-state", "tied");
 });
 
-test("a second tap on the opening gift keeps focus on it", async ({ page }, testInfo) => {
-  const creuset = () => page.getByRole("button", { name: /Le Creuset/ });
-  // A tap at the middle of the gift, as a finger (phone) or the mouse (laptop) would land it.
+test("a second tap on the untying bundle keeps focus on it", async ({ page }, testInfo) => {
+  // A tap at the middle of the bundle, as a finger (phone) or the mouse (laptop) would land it.
   async function tapCreuset() {
-    const box = (await creuset().boundingBox())!;
+    const box = (await bundle(page, "Le Creuset").boundingBox())!;
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     if (testInfo.project.use.hasTouch) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
   }
-  // Timers stand still, so the gift stays mid-untie for the second tap.
+  // Timers stand still, so the bundle stays mid-untie for the second tap.
   await page.clock.install();
   await page.goto(LIST);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   await tapCreuset();
-  await creuset().evaluate((el) =>
-    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
-  );
-  await expect(creuset()).toHaveAttribute("data-state", "untying");
+  await expect(wish(page, "Le Creuset")).toHaveAttribute("data-state", "untying");
   await tapCreuset();
-  await expect(creuset()).toBeFocused();
+  await expect(bundle(page, "Le Creuset")).toBeFocused();
 
-  await page.clock.runFor(UNWRAP_MS);
+  await page.clock.runFor(OPEN_AFTER_MS);
   await expect(page.getByRole("dialog", { name: /Le Creuset/ })).toBeVisible();
   await expect(page.locator("dialog[open]")).toHaveCount(1);
+});
+
+test("the filter shows open wishes or the ones under wraps", async ({ page }) => {
+  await page.goto(LIST);
+  const show = page.getByRole("group", { name: "Show" });
+  const visible = () => page.locator("[data-wish]").filter({ visible: true });
+  await expect(visible()).toHaveCount(7);
+  await show.getByRole("button", { name: "Open 3" }).click();
+  await expect(visible()).toHaveCount(3);
+  await show.getByRole("button", { name: "Under wraps 4" }).click();
+  await expect(visible()).toHaveCount(4);
+  await expect(show.getByRole("button", { name: "Under wraps 4" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 test("'My list' lands on the owner example", async ({ page }) => {
@@ -231,14 +330,8 @@ test("'My list' lands on the owner example", async ({ page }) => {
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "My list" })
     .click();
-  await expect(page).toHaveURL(/\/dev\/ui#owner$/);
-  const heading = page.getByRole("heading", { name: /^Owner view/ });
-  await expect(heading).toBeInViewport();
-  // Scrolled to it: the owner section starts at the top of the viewport.
-  await expect
-    .poll(() => page.locator("#owner").evaluate((el) => Math.round(el.getBoundingClientRect().top)))
-    .toBeLessThanOrEqual(1);
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/\/dev\/ui\/owner$/);
+  await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
 });
 
 test("the wordmark is a 44px touch target", async ({ page }) => {
@@ -248,10 +341,15 @@ test("the wordmark is a 44px touch target", async ({ page }) => {
   expect(box.width).toBeGreaterThanOrEqual(44);
 });
 
-test("/dev/ui/list has no horizontal scroll", async ({ page }) => {
-  await page.goto(LIST);
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(overflow).toBe(0);
-});
+for (const path of [LIST, OWNER]) {
+  test(`${path} has no horizontal scroll, at 375px too`, async ({ page }) => {
+    for (const width of [page.viewportSize()!.width, 375]) {
+      await page.setViewportSize({ width, height: page.viewportSize()!.height });
+      await page.goto(path);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, `at ${width}px`).toBe(0);
+    }
+  });
+}

@@ -1,42 +1,36 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
-import { managedBy, storeOf, wishCount } from "@/lists/labels";
-import type { ItemClaim, ViewerListItem } from "@/lists/listView";
+import { firstName, managedBy, storeOf, wishCount } from "@/lists/labels";
+import type { ItemClaim } from "@/lists/listView";
 import { getMemberList } from "@/lists/queries";
-import { claimedBy, claimedByMe, OPEN, type MemberViewer } from "@/ui/claim";
+import { GiverBundle } from "@/ui/bundle/GiverBundle";
+import { Pile } from "@/ui/bundle/Pile";
+import { PileFilter } from "@/ui/bundle/PileFilter";
+import { giverWrap } from "@/ui/bundle/wrap";
+import { claimedBy, claimedByMe, type Claim } from "@/ui/claim";
+import { clothFor } from "@/ui/cloth/cloth";
 import { EmptyState } from "@/ui/EmptyState";
-import { GiftPile } from "@/ui/GiftPile";
 import { Icon } from "@/ui/icons";
-import { PersonBundle } from "@/ui/cloth/PersonBundle";
-import { Skeleton, SkeletonTile } from "@/ui/Skeleton";
-import { WrappedTile, type GiftDisplay } from "@/ui/WrappedTile";
+import { Band, SnowSheet } from "@/ui/shell/Band";
+import { Skeleton } from "@/ui/Skeleton";
 import { SignedInHeader } from "../../SignedInHeader";
-import { SlimBand } from "@/ui/shell/Band";
 import { ClaimControl } from "./ClaimControl";
 import { RemoveMember } from "./RemoveMember";
 
 export const metadata: Metadata = { title: "Family list" };
 
-/** A family member's list: their wishes, wrapped up on the pile. */
+/**
+ * A family member's list as a giver sees it (mockups/under-wraps-r2/giver.html): their name on their
+ * cloth, then their wishes as bundles, each tied as tightly as it is spoken for, in the cloth of
+ * whoever has it. Your own id redirects to /my-list, so this page always has wrapping to show.
+ */
 export default function MemberListPage({ params }: PageProps<"/members/[memberId]">) {
   return (
     <>
       <Suspense>
         <SignedInHeader current="family" />
       </Suspense>
-      <SlimBand />
-      {/* overflow-x-clip: an untied gift in the outer column lays its cloth past the screen edge.
-          Unclipped, a phone widens the page to fit it and the detail sheet, with its claim
-          button, slides partly off screen. */}
-      <main className="mx-auto w-full max-w-[1240px] overflow-x-clip px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
-        <Link
-          href="/"
-          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-soft no-underline"
-        >
-          <Icon name="back" />
-          <span>Family</span>
-        </Link>
+      <main>
         <Suspense fallback={<ListLoading />}>
           <MemberList params={params} />
         </Suspense>
@@ -47,97 +41,111 @@ export default function MemberListPage({ params }: PageProps<"/members/[memberId
 
 async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "params">) {
   const { viewerId, list, removal } = await getMemberList((await params).memberId);
-  const { owner, items } = list;
+  const { owner, items, wrapCloths } = list;
+  const ownerCloth = clothFor(owner.id);
+  const first = firstName(owner.displayName);
+  const open = items.filter((item) => !item.claim).length;
+  const yours = items.filter((item) => item.claim?.byMe || item.claim?.group?.imIn).length;
   const kid = owner.kind === "kid";
   return (
     <>
-      <section className="mt-1 mb-[30px] flex items-center gap-4 laptop:mt-2 laptop:mb-11 laptop:gap-[22px]">
-        <PersonBundle memberId={owner.id} size={104} />
-        <div className="min-w-0">
-          <h1 className="break-words">{owner.displayName}&apos;s list</h1>
-          <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-lead text-ink-soft">
-            {kid && (
-              <span className="rounded-control bg-berry-wash px-[7px] text-meta font-bold text-berry">
-                Kid
-              </span>
-            )}
-            {kid && <span>{managedBy(owner.managers, viewerId)} ·</span>}
-            <span>{wishCount(items.length)}</span>
-          </p>
+      <Band cloth={ownerCloth} back={{ href: "/", label: "Family" }}>
+        <div className="band-row">
+          <div className="min-w-0">
+            <h1 className="wrap-anywhere">{owner.displayName}</h1>
+            <p className="band-sub">
+              {kid && <>Kid · {managedBy(owner.managers, viewerId)} · </>}
+              {wishCount(items.length)}
+              {items.length > 0 && <> · {open === 0 ? "all under wraps" : `${open} still open`}</>}
+              {yours > 0 && <> · you’re getting {yours}</>}
+            </p>
+          </div>
           {removal && (
-            <div className="mt-2">
-              <RemoveMember
-                member={{ id: owner.id, displayName: owner.displayName, itemCount: items.length }}
-                blockedBy={removal.blockedBy}
-              />
-            </div>
+            <RemoveMember
+              member={{ id: owner.id, displayName: owner.displayName, itemCount: items.length }}
+              blockedBy={removal.blockedBy}
+            />
           )}
         </div>
-      </section>
-      {items.length === 0 ? (
-        <EmptyState title={`${owner.displayName} hasn't added anything yet`} cloth="kasuri">
-          Their wishes will show up here as soon as they add some.
-        </EmptyState>
-      ) : (
-        <GiftPile label={`${owner.displayName}'s wishes`}>
-          {items.map((item) => (
-            <Tile key={item.id} item={item} ownerName={owner.displayName} />
-          ))}
-        </GiftPile>
-      )}
+      </Band>
+      <SnowSheet>
+        {items.length === 0 ? (
+          <EmptyState title={`${owner.displayName} hasn't added anything yet`} cloth="kasuri">
+            Their wishes will show up here as soon as they add some.
+          </EmptyState>
+        ) : (
+          <PileFilter
+            counts={{ all: items.length, open, wrapped: items.length - open }}
+            note={
+              <p className="secret">
+                <Icon name="lock" size={17} strokeWidth={1.7} />
+                {first} can’t see any of the wrapping.
+              </p>
+            }
+          >
+            <Pile label={`${owner.displayName}'s wishes`} cloth={ownerCloth}>
+              {items.map((item) => {
+                const claim = claimOf(item.claim);
+                const claimerCloth = wrapCloths[item.id] ?? ownerCloth;
+                return (
+                  <GiverBundle
+                    key={item.id}
+                    wish={{
+                      id: item.id,
+                      title: item.title,
+                      priceCents: item.priceCents,
+                      imageUrl: item.imageUrl,
+                      priority: item.priority,
+                      url: item.url,
+                      store: storeOf(item.url),
+                      note: item.note,
+                    }}
+                    wrap={giverWrap(claim, claimerCloth)}
+                    ownerCloth={ownerCloth}
+                    ownerName={owner.displayName}
+                    actions={
+                      <ClaimControl
+                        itemId={item.id}
+                        claimId={item.claim?.id ?? null}
+                        claim={claim}
+                        ownerName={owner.displayName}
+                      />
+                    }
+                  />
+                );
+              })}
+            </Pile>
+          </PileFilter>
+        )}
+      </SnowSheet>
     </>
   );
 }
 
-function Tile({ item, ownerName }: { item: ViewerListItem; ownerName: string }) {
-  const gift: GiftDisplay = {
-    id: item.id,
-    title: item.title,
-    priceCents: item.priceCents,
-    store: storeOf(item.url),
-    note: item.note ?? undefined,
-    url: item.url,
-    imageUrl: item.imageUrl ?? undefined,
-    priority: item.priority,
-  };
-  // Your own list redirects to /my-list, so this is always someone else's wish.
-  const viewer = tileViewer(item.claim);
-  return (
-    <WrappedTile
-      item={gift}
-      ownerName={ownerName}
-      viewer={viewer}
-      claimSlot={
-        <ClaimControl
-          itemId={item.id}
-          claimId={item.claim?.id ?? null}
-          claim={viewer.claim}
-          ownerName={ownerName}
-        />
-      }
-    />
-  );
-}
-
-function tileViewer(claim: ItemClaim | null): MemberViewer {
-  if (!claim) return OPEN;
+/** A wish's claim as the bundle and its controls read it. */
+function claimOf(claim: ItemClaim | null): Claim {
+  if (!claim) return { status: "open" };
   const { bought, group } = claim;
   return claim.byMe
-    ? claimedByMe({ bought, group })
-    : claimedBy(claim.claimerName, { bought, group });
+    ? claimedByMe({ bought, group }).claim
+    : claimedBy(claim.claimerName, { bought, group }).claim;
 }
 
 function ListLoading() {
   return (
     <>
-      <div className="mt-1 mb-[30px] flex items-center gap-4 laptop:mt-2 laptop:mb-11">
-        <Skeleton className="size-16 rounded-full" />
-        <Skeleton className="h-10 w-56" />
-      </div>
-      <GiftPile label="Loading">
-        <SkeletonTile />
-        <SkeletonTile />
-      </GiftPile>
+      <Band>
+        <div className="band-row">
+          <Skeleton className="h-12 w-64 opacity-40" />
+        </div>
+      </Band>
+      <SnowSheet>
+        <Skeleton className="h-12 w-full max-w-[420px]" />
+        <div className="pile">
+          <Skeleton className="aspect-square rounded-[18px_18px_26px_26px]" />
+          <Skeleton className="aspect-square rounded-[18px_18px_26px_26px]" />
+        </div>
+      </SnowSheet>
     </>
   );
 }

@@ -3,16 +3,16 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { Button, ButtonLink } from "@/ui/Button";
 import { Card } from "@/ui/Card";
-import { CLAIMED_BY_ME, claimedBy, claimedByMe, OPEN, OWNER } from "@/ui/claim";
+import { GiverBundle } from "@/ui/bundle/GiverBundle";
+import { Pile } from "@/ui/bundle/Pile";
+import { giverWrap } from "@/ui/bundle/wrap";
+import { CLAIMED_BY_ME, claimedBy, claimedByMe } from "@/ui/claim";
 import { EmptyState } from "@/ui/EmptyState";
-import { CLOTHS, clothFor, formatPrice } from "@/ui/gift";
-import { GiftPile } from "@/ui/GiftPile";
+import { CLOTHS } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
 import { PersonBundle } from "@/ui/cloth/PersonBundle";
 import { SeasonScript } from "@/ui/season/SeasonScript";
-import { SkeletonTile } from "@/ui/Skeleton";
 import { ClaimTag, GroupTag, NewBadge } from "@/ui/Tag";
-import { WrappedTile } from "@/ui/WrappedTile";
 import { ClaimSlot } from "@/ui/ClaimSlot";
 import { DYE_NAMES, PATTERN_NAMES, clothFor as personCloth } from "@/ui/cloth/cloth";
 import { FIELD, LABEL } from "@/ui/Field";
@@ -20,15 +20,15 @@ import { AppBar } from "@/ui/shell/AppBar";
 import { Band, SnowSheet } from "@/ui/shell/Band";
 import { StateChip } from "@/ui/StateChip";
 import { cx } from "@/ui/cx";
-import { DEE_WISHES, DEV_HREFS, MY_WISHES, OWNER_NAME, VIEWER } from "./fixtures";
+import { DEV_HREFS, OWNER, RUTH_WISHES, VIEWER } from "./fixtures";
 import { SegmentedDemo } from "./SegmentedDemo";
 
 export const metadata: Metadata = { title: "Design system · dev" };
 
-const wish = (id: string) => {
-  const found = DEE_WISHES.find((w) => w.item.id === id);
+const demo = (id: string) => {
+  const found = RUTH_WISHES.find((w) => w.wish.id === id);
   if (!found) throw new Error(`No fixture ${id}`);
-  return found.item;
+  return found;
 };
 
 /** Every component and state, with fake data, for screenshots and visual review. Not product. */
@@ -43,7 +43,7 @@ export default function DevUiPage() {
             <div>
               <h1>Design system</h1>
               <p className="band-sub max-w-[46ch]">
-                Tokens, primitives, the cloth system and the wish tile, with fake data. Add
+                Tokens, primitives, the cloth system and the wish bundle, with fake data. Add
                 ?season=off to see the page without the winter layer.
               </p>
             </div>
@@ -134,69 +134,40 @@ export default function DevUiPage() {
             </div>
           </Section>
 
-          <Section id="tiles" title="Gift tiles" note="viewer: open, claimed by you, someone else">
-            <GiftPile label="Tile states, viewer">
-              <WrappedTile
-                item={wish("d1")}
-                ownerName={OWNER_NAME}
-                viewer={CLAIMED_BY_ME}
-                claimSlot={<ClaimSlot claim={CLAIMED_BY_ME.claim} ownerName={OWNER_NAME} />}
-              />
-              <WrappedTile
-                item={wish("d2")}
-                ownerName={OWNER_NAME}
-                viewer={OPEN}
-                claimSlot={<ClaimSlot claim={OPEN.claim} ownerName={OWNER_NAME} />}
-              />
-              <WrappedTile
-                item={wish("d3")}
-                ownerName={OWNER_NAME}
-                viewer={claimedBy("Grandma Ruth")}
-                claimSlot={
-                  <ClaimSlot claim={claimedBy("Grandma Ruth").claim} ownerName={OWNER_NAME} />
-                }
-              />
-              <WrappedTile
-                item={wish("d6")}
-                ownerName={OWNER_NAME}
-                viewer={OPEN}
-                claimSlot={<ClaimSlot claim={OPEN.claim} ownerName={OWNER_NAME} />}
-              />
-            </GiftPile>
-          </Section>
-
-          <Section id="owner" title="Owner view" note="your own wishes: no claim info, ever">
-            <GiftPile label="Tile states, owner">
-              {MY_WISHES.map((item) => (
-                <WrappedTile key={item.id} item={item} ownerName="Jordan" viewer={OWNER} />
-              ))}
-            </GiftPile>
-            <ul
-              role="list"
-              className="mt-8 grid gap-3 laptop:grid-cols-2 laptop:gap-x-[22px] laptop:gap-y-[18px]"
-            >
-              {MY_WISHES.slice(0, 2).map((item) => (
-                <li key={item.id}>
-                  <OwnerCard
-                    cloth={clothFor(item.id)}
-                    title={item.title}
-                    store={item.store}
-                    note={item.note}
-                    price={item.priceCents === null ? null : formatPrice(item.priceCents)}
+          <Section
+            id="bundles"
+            title="Wish bundles"
+            note="a giver's view: open, chip-in, claimed, bought; every state has a chip"
+          >
+            <Pile label="Bundle states, giver" cloth={OWNER.cloth}>
+              {["kettle", "oven", "kindle", "book"].map((id) => {
+                const { wish, claim, claimer } = demo(id);
+                return (
+                  <GiverBundle
+                    key={id}
+                    wish={wish}
+                    wrap={giverWrap(claim, claimer?.cloth ?? OWNER.cloth)}
+                    ownerCloth={OWNER.cloth}
+                    ownerName={OWNER.name}
+                    actions={<ClaimSlot claim={claim} ownerName={OWNER.name} />}
                   />
-                </li>
-              ))}
-            </ul>
+                );
+              })}
+            </Pile>
+            <p className="mt-8 text-label text-ink-soft">
+              Whole screens from the same data:{" "}
+              <Link href="/dev/ui/list" className="font-bold text-ink">
+                Ruth&apos;s list
+              </Link>{" "}
+              as a giver, and{" "}
+              <Link href="/dev/ui/owner" className="font-bold text-ink">
+                My list
+              </Link>{" "}
+              as its owner, where every wish is open.
+            </p>
           </Section>
 
-          <Section id="loading" title="Loading" note="skeleton tiles">
-            <GiftPile label="Loading">
-              <SkeletonTile />
-              <SkeletonTile />
-            </GiftPile>
-          </Section>
-
-          <Section id="cloths" title="Wish cloths" note="until #71: six patterns, picked by id">
+          <Section id="cloths" title="Card cloths" note="the older patterns cards still wear">
             <ul role="list" className="grid grid-cols-3 gap-4 sm:grid-cols-6">
               {CLOTHS.map((cloth) => (
                 <li key={cloth} className="flex flex-col items-center gap-2">
@@ -301,14 +272,6 @@ export default function DevUiPage() {
               </EmptyState>
             </div>
           </Section>
-
-          <p className="mt-12 text-label text-ink-soft">
-            See a whole list built from the same data:{" "}
-            <Link href="/dev/ui/list" className="font-bold text-ink">
-              Aunt Dee&apos;s list
-            </Link>
-            .
-          </p>
         </SnowSheet>
       </main>
     </>
@@ -338,43 +301,5 @@ function Section({
       </h2>
       {children}
     </section>
-  );
-}
-
-/** The owner's own wish as a plain card with a cloth edge (the My list screen, #11). */
-function OwnerCard({
-  cloth,
-  title,
-  store,
-  note,
-  price,
-}: {
-  cloth: (typeof CLOTHS)[number];
-  title: string;
-  store?: string;
-  note?: string;
-  price: string | null;
-}) {
-  return (
-    <Card cloth={cloth}>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto]">
-        <div className="pt-3.5 pr-2 pb-1 pl-4">
-          <h3 className="text-lead leading-[1.3] font-bold">{title}</h3>
-          {store && <p className="text-aside text-ink-soft">{store}</p>}
-          {note && <p className="mt-1 text-label text-ink-soft italic">{note}</p>}
-        </div>
-        {price && <p className="pt-3.5 pr-4 pl-2 font-display text-section">{price}</p>}
-      </div>
-      <div className="flex gap-1 px-2 pb-1.5">
-        <Button variant="plain" size="sm">
-          <Icon name="edit" />
-          <span>Edit</span>
-        </Button>
-        <Button variant="plain" size="sm">
-          <Icon name="trash" />
-          <span>Remove</span>
-        </Button>
-      </div>
-    </Card>
   );
 }

@@ -29,6 +29,8 @@
   --color-on-primary: #ffffff;
   --color-shade: rgb(20 26 60); /* the colour of shadows on the page */
   --color-scrim: rgb(8 10 26 / 0.5);
+  --color-chip: #ffffff; /* someone else's state chip on a bundle */
+  --color-chip-ink: #141a36;
 
   /* Colour: fixed in both modes */
   --color-white: #ffffff; /* text on cloth and on the night sky */
@@ -124,13 +126,12 @@
 
   /* Motion */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); /* the untie, presses, the sheet */
-  --ease-fold: cubic-bezier(0.5, 0.05, 0.25, 1); /* cloth corners falling open */
-  --ease-pop: cubic-bezier(0.3, 1.5, 0.5, 1); /* small overshoots */
   --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --duration-unwrap: 600ms; /* full untie, then the sheet opens */
+  --duration-untie: 500ms; /* the knot lifts and the flaps fold away (clip-path) */
+  --duration-open-after: 380ms; /* the opened wish comes up this long after the tap */
   --duration-sheet: 280ms; /* sheet slides up / dialog fades and rises 16px */
   --duration-hover: 250ms;
-  --duration-reduced: 120ms; /* reduced-motion crossfade for the sheet */
+  --duration-reduced: 120ms; /* reduced-motion crossfade for a centred dialog */
 
   /* Layout: phone below 900px, desktop (brand-bar links, rail, 1200px cap) from 900px. */
   --breakpoint-laptop: 900px;
@@ -151,6 +152,8 @@
     --color-primary: #eef1f9;
     --color-on-primary: #11162f;
     --color-shade: rgb(0 0 0);
+    --color-chip: #eef1f9;
+    --color-chip-ink: #11162f;
     color-scheme: dark;
   }
 }

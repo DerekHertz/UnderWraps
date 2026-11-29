@@ -71,7 +71,7 @@ export function ClaimSlot({
           ) : (
             <>
               <Button
-                variant={claim.bought ? "plain" : "quiet"}
+                variant={claim.bought ? "quiet" : "primary"}
                 onClick={bind(on.onBought, !claim.bought)}
                 disabled={pending}
               >
@@ -79,7 +79,7 @@ export function ClaimSlot({
                 <span>{claim.bought ? "Not bought yet" : "Mark bought"}</span>
               </Button>
               <Button
-                variant="plain"
+                variant="quiet"
                 onClick={bind(on.onChipInOpen, !claim.group?.open)}
                 disabled={pending}
               >

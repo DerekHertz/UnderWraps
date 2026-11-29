@@ -6,6 +6,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { bundleOf, chipOf, openToEdit, wishItem, wrapSignals } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
 import { recordResponses } from "./responses";
 import { TEST_AUTH_URL } from "./servers";
@@ -99,17 +100,13 @@ async function openList(page: Page, name: string) {
     .getByRole("list", { name: "Family members" })
     .getByRole("link", { name: new RegExp(`^${name}`) })
     .click();
-  await expect(page.getByRole("heading", { level: 1, name: `${name}'s list` })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
   return page.url().slice(page.url().lastIndexOf("/") + 1);
 }
 
-function tile(page: Page, title: string) {
-  return page.locator("button.gift").filter({ hasText: title });
-}
-
-/** Unties `title` and returns its detail. */
+/** Unties `title` and returns the opened wish. */
 async function openGift(page: Page, title: string) {
-  await tile(page, title).click();
+  await bundleOf(page, title).click();
   const detail = page.getByRole("dialog");
   await expect(detail.getByRole("heading", { name: title })).toBeVisible();
   return detail;
@@ -178,13 +175,13 @@ test("owner payload has no claim data", async ({ page: ann, browser }, testInfo)
     .click();
   await expect(ann.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
   // A server action on My list: the edit re-renders the page into the action's response.
-  await ann.getByRole("button", { name: `Edit ${ANN_WISHES[1].title}` }).click();
-  const sheet = ann.getByRole("dialog");
+  const sheet = await openToEdit(ann, ANN_WISHES[1].title);
   await sheet.getByLabel("Price").fill("27");
   await sheet.getByRole("button", { name: "Save changes" }).click();
   await expect(sheet).toBeHidden();
   await expect(ann.getByText("$27")).toBeVisible();
-  await expect(ann.locator(".claim-tag")).toHaveCount(0);
+  await expect(ann.locator("[data-wish]")).toHaveCount(ANN_WISHES.length);
+  await expect(wrapSignals(ann)).toHaveCount(0);
   await shoot(ann, testInfo, "owner-view");
 
   // Ann's own list, however it was reached. (The family home also came down, and rightly names
@@ -213,8 +210,9 @@ test("owner payload has no claim data", async ({ page: ann, browser }, testInfo)
 
   // The claim is still there for everyone else.
   await cal.reload();
-  await expect(tile(cal, ANN_WISHES[0].title)).toContainText("Ben Okafor bought it");
-  await expect(tile(cal, ANN_WISHES[0].title)).toContainText("Group gift · 2 in · you're in");
+  // Ben's bought group gift, with Cal in it: fully wrapped, in Ben's cloth, with a chip that says so.
+  await expect(wishItem(cal, ANN_WISHES[0].title)).toHaveAttribute("data-form", "bought");
+  await expect(chipOf(cal, ANN_WISHES[0].title)).toHaveText("You + 1 · bought");
   await ben.context().close();
   await cal.context().close();
 });
@@ -235,14 +233,16 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   await expect(detail.getByRole("button", { name: "Unclaim" })).toBeVisible();
   await shoot(ben, testInfo, "claimed-by-me-detail");
   await closeGift(ben);
-  await expect(tile(ben, v60)).toContainText("Claimed by you");
-  await expect(tile(ben, ANN_WISHES[1].title).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(ben, v60)).toHaveText("Yours");
+  await expect(wishItem(ben, v60)).toHaveAttribute("data-form", "claimed");
+  await expect(chipOf(ben, ANN_WISHES[1].title)).toHaveCount(0);
   await shoot(ben, testInfo, "claimed-by-me");
 
   // Cal sees who has it, and can't take it. Nothing of Ben's own view reaches Cal.
   await openList(cal, "Ann Whitfield");
-  await expect(tile(cal, v60)).toContainText("Ben Okafor is getting it");
+  await expect(chipOf(cal, v60)).toHaveText("Ben has it");
   await expect(cal.getByText("Claimed by you")).toHaveCount(0);
+  await expect(cal.getByText("Yours", { exact: true })).toHaveCount(0);
   const calDetail = await openGift(cal, v60);
   await expect(calDetail.getByText("Ben Okafor is getting this")).toBeVisible();
   await expect(calDetail.getByRole("button", { name: "I'll get this" })).toBeDisabled();
@@ -253,16 +253,17 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   // A second tab of Ben's, left open on the list while he still has the claim.
   const staleTab = await ben.context().newPage();
   await openList(staleTab, "Ann Whitfield");
-  await expect(tile(staleTab, v60)).toContainText("Claimed by you");
+  await expect(chipOf(staleTab, v60)).toHaveText("Yours");
 
   // Ben changes his mind: the wish is open again for Cal.
   const again = await openGift(ben, v60);
   await again.getByRole("button", { name: "Unclaim" }).click();
   await expect(again.getByRole("button", { name: "I'll get this" })).toBeEnabled();
   await closeGift(ben);
-  await expect(tile(ben, v60).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(ben, v60)).toHaveCount(0);
+  await expect(wishItem(ben, v60)).toHaveAttribute("data-form", "open");
   await cal.reload();
-  await expect(tile(cal, v60).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(cal, v60)).toHaveCount(0);
 
   // The stale tab still offers Unclaim. Its claim is gone, so pressing it is a 404 that changes
   // nothing; reloading catches the tab up.
@@ -276,9 +277,9 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   await expectNotFoundPage(staleTab);
   await shoot(staleTab, testInfo, "stale-unclaim-detail");
   await staleTab.reload();
-  await expect(tile(staleTab, v60).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(staleTab, v60)).toHaveCount(0);
   await cal.reload();
-  await expect(tile(cal, v60).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(cal, v60)).toHaveCount(0);
   await ben.context().close();
   await cal.context().close();
 });
@@ -293,14 +294,14 @@ test("manager sees claim on kid list", async ({ page: ann, browser }, testInfo) 
   // Ann manages Maya: she sees Ben's claim, and may claim for her own kid.
   await openList(ann, "Maya");
   await expect(ann.getByText("Managed by you ·")).toBeVisible();
-  await expect(tile(ann, MAYA_WISHES[0].title)).toContainText("Ben Okafor is getting it");
+  await expect(chipOf(ann, MAYA_WISHES[0].title)).toHaveText("Ben has it");
   await claim(ann, MAYA_WISHES[1].title);
-  await expect(tile(ann, MAYA_WISHES[1].title)).toContainText("Claimed by you");
-  await expect(tile(ann, MAYA_WISHES[2].title).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(ann, MAYA_WISHES[1].title)).toHaveText("Yours");
+  await expect(chipOf(ann, MAYA_WISHES[2].title)).toHaveCount(0);
   await shoot(ann, testInfo, "manager-view");
 
   await openList(cal, "Maya");
-  await expect(tile(cal, MAYA_WISHES[1].title)).toContainText("Ann Whitfield is getting it");
+  await expect(chipOf(cal, MAYA_WISHES[1].title)).toHaveText("Ann has it");
   await ben.context().close();
   await cal.context().close();
 });
@@ -324,8 +325,8 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
 
   // Cal sees an open group gift and chips in.
   await openList(cal, "Ann Whitfield");
-  await expect(tile(cal, v60)).toContainText("Ben Okafor is getting it");
-  await expect(tile(cal, v60)).toContainText("Group gift · 1 in");
+  await expect(wishItem(cal, v60)).toHaveAttribute("data-form", "chip-in");
+  await expect(chipOf(cal, v60)).toHaveText("Ben · open to chip in");
   const joining = await openGift(cal, v60);
   await expect(joining.getByText("Ben Okafor is organizing.", { exact: false })).toBeVisible();
   await joining.getByRole("button", { name: "Chip in" }).click();
@@ -339,6 +340,8 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
   await ann.goto("/my-list");
   await expect(ann.getByText(v60)).toBeVisible();
   await expect(ann.locator(".claim-tag, .group-tag")).toHaveCount(0);
+  await expect(ann.locator("[data-wish]")).toHaveCount(ANN_WISHES.length);
+  await expect(wrapSignals(ann)).toHaveCount(0);
   await expect(ann.getByText(/bought|chip|group gift|getting it/i)).toHaveCount(0);
   await shoot(ann, testInfo, "group-owner-view");
 

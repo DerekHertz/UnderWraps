@@ -8,10 +8,10 @@ import { getMyFamily } from "@/family/queries";
 import { getMyListEditor, requireEditor, requireListOfMember } from "@/items/editor";
 import type { SharedLink } from "@/links/extract";
 import { MY_LIST_PATH } from "@/lists/paths";
-import { Skeleton } from "@/ui/Skeleton";
+import { clothFor } from "@/ui/cloth/cloth";
 import { SignedInHeader } from "../SignedInHeader";
-import { SlimBand } from "@/ui/shell/Band";
 import { MyListEditor } from "./MyListEditor";
+import { ListEditorLoading } from "./ListEditorLoading";
 
 /**
  * My list: at /my-list, or at /add with a shared link (#59), which opens the new-wish sheet on it.
@@ -30,9 +30,8 @@ export function MyListScreen({
       <Suspense>
         <SignedInHeader current="my-list" returnTo={returnTo} />
       </Suspense>
-      <SlimBand />
-      <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
-        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-panel" />}>
+      <main>
+        <Suspense fallback={<ListEditorLoading />}>
           <MyList share={share} returnTo={returnTo} />
         </Suspense>
       </main>
@@ -58,5 +57,12 @@ async function MyList({
   const editor = await requireEditor();
   const list = await requireListOfMember(editor, editor.id);
   const draftsWaiting = await countDrafts(await getDb(), list);
-  return <MyListEditor items={items} draftsWaiting={draftsWaiting} share={await share} />;
+  return (
+    <MyListEditor
+      items={items}
+      cloth={clothFor(editor.id)}
+      draftsWaiting={draftsWaiting}
+      share={await share}
+    />
+  );
 }

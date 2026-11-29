@@ -1,55 +1,66 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { AppBar } from "@/ui/shell/AppBar";
-import { SlimBand } from "@/ui/shell/Band";
-import { GiftPile } from "@/ui/GiftPile";
-import { Icon } from "@/ui/icons";
-import { PersonBundle } from "@/ui/cloth/PersonBundle";
-import { SeasonScript } from "@/ui/season/SeasonScript";
-import { WrappedTile } from "@/ui/WrappedTile";
+import { GiverBundle } from "@/ui/bundle/GiverBundle";
+import { Pile } from "@/ui/bundle/Pile";
+import { PileFilter } from "@/ui/bundle/PileFilter";
+import { giverWrap } from "@/ui/bundle/wrap";
 import { ClaimSlot } from "@/ui/ClaimSlot";
-import { DEE_WISHES, DEV_HREFS, OWNER_NAME, VIEWER } from "../fixtures";
+import { Icon } from "@/ui/icons";
+import { SeasonScript } from "@/ui/season/SeasonScript";
+import { AppBar } from "@/ui/shell/AppBar";
+import { Band, SnowSheet } from "@/ui/shell/Band";
+import { DEV_HREFS, OWNER, RUTH_WISHES, VIEWER } from "../fixtures";
 
-export const metadata: Metadata = { title: "Aunt Dee's list · dev" };
+export const metadata: Metadata = { title: "Ruth's list · dev" };
 
-/** A member's list built from the gallery's fake data, for side-by-side review with the mockup. */
-export default function DevMemberListPage() {
-  const open = DEE_WISHES.filter((w) => w.viewer.claim.status === "open").length;
-  const mine = DEE_WISHES.filter((w) => w.viewer.claim.status === "mine").length;
+/**
+ * Ruth's list as a giver sees it, from the gallery's fake data, for side-by-side review with
+ * mockups/under-wraps-r2/giver.html. The same components as /members/[memberId]; the claim buttons
+ * do nothing here.
+ */
+export default function DevGiverListPage() {
+  const open = RUTH_WISHES.filter((w) => w.claim.status === "open").length;
+  const mine = RUTH_WISHES.filter(
+    (w) => w.claim.status === "mine" || (w.claim.status === "other" && w.claim.group?.imIn),
+  ).length;
   return (
     <>
       <SeasonScript fallback="xmas" />
       <AppBar current="family" viewer={VIEWER} hrefs={DEV_HREFS} />
-      <SlimBand />
-      <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
-        <Link
-          href="/dev/ui"
-          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-soft no-underline"
-        >
-          <Icon name="back" />
-          <span>Family</span>
-        </Link>
-        <section className="mt-1 mb-[30px] flex items-center gap-4 laptop:mt-2 laptop:mb-11 laptop:gap-[22px]">
-          <PersonBundle memberId="dee" size={104} />
-          <div>
-            <h1>{OWNER_NAME}&apos;s list</h1>
-            <p className="mt-2 max-w-[46ch] text-lead text-ink-soft">
-              {DEE_WISHES.length} wishes · <b className="text-ink">{open} still open</b> ·
-              you&apos;re getting {mine}
-            </p>
+      <main>
+        <Band cloth={OWNER.cloth} back={{ href: "/dev/ui", label: "Family" }}>
+          <div className="band-row">
+            <div className="min-w-0">
+              <h1>{OWNER.name}</h1>
+              <p className="band-sub">
+                {RUTH_WISHES.length} wishes · {open} still open · you’re getting {mine}
+              </p>
+            </div>
           </div>
-        </section>
-        <GiftPile label={`${OWNER_NAME}'s wishes`}>
-          {DEE_WISHES.map(({ item, viewer }) => (
-            <WrappedTile
-              key={item.id}
-              item={item}
-              ownerName={OWNER_NAME}
-              viewer={viewer}
-              claimSlot={<ClaimSlot claim={viewer.claim} ownerName={OWNER_NAME} />}
-            />
-          ))}
-        </GiftPile>
+        </Band>
+        <SnowSheet>
+          <PileFilter
+            counts={{ all: RUTH_WISHES.length, open, wrapped: RUTH_WISHES.length - open }}
+            note={
+              <p className="secret">
+                <Icon name="lock" size={17} strokeWidth={1.7} />
+                Ruth can’t see any of the wrapping.
+              </p>
+            }
+          >
+            <Pile label={`${OWNER.name}'s wishes`} cloth={OWNER.cloth}>
+              {RUTH_WISHES.map(({ wish, claim, claimer }) => (
+                <GiverBundle
+                  key={wish.id}
+                  wish={wish}
+                  wrap={giverWrap(claim, claimer?.cloth ?? OWNER.cloth)}
+                  ownerCloth={OWNER.cloth}
+                  ownerName={OWNER.name}
+                  actions={<ClaimSlot claim={claim} ownerName={OWNER.name} />}
+                />
+              ))}
+            </Pile>
+          </PileFilter>
+        </SnowSheet>
       </main>
     </>
   );

@@ -1,0 +1,140 @@
+/*
+ * The six older CSS cloths that cards and empty states still wear (Card, EmptyState) until their
+ * screens move to the person cloths in src/ui/cloth. Each sets --cloth (a full background) on any
+ * element. Text never sits on a cloth. The wish bundle lives in src/ui/bundle/bundle.css.
+ */
+
+.cloth-wave {
+  --a: var(--color-dye-ai);
+  --b: var(--color-dye-ai-tint);
+  --cloth:
+    radial-gradient(
+        circle at 100% 150%,
+        var(--a) 24%,
+        var(--b) 24% 28%,
+        var(--a) 28% 36%,
+        var(--b) 36% 40%,
+        transparent 40%
+      )
+      0 0 / 40px 20px,
+    radial-gradient(
+        circle at 0 150%,
+        var(--a) 24%,
+        var(--b) 24% 28%,
+        var(--a) 28% 36%,
+        var(--b) 36% 40%,
+        transparent 40%
+      )
+      0 0 / 40px 20px,
+    radial-gradient(
+        circle at 50% 100%,
+        var(--b) 10%,
+        var(--a) 10% 23%,
+        var(--b) 23% 30%,
+        var(--a) 30% 43%,
+        var(--b) 43% 50%,
+        var(--a) 50% 63%,
+        var(--b) 63% 71%,
+        transparent 71%
+      )
+      0 0 / 40px 20px,
+    radial-gradient(
+        circle at 100% 50%,
+        var(--b) 5%,
+        var(--a) 5% 15%,
+        var(--b) 15% 20%,
+        var(--a) 20% 29%,
+        var(--b) 29% 34%,
+        var(--a) 34% 44%,
+        var(--b) 44% 49%,
+        transparent 49%
+      )
+      0 0 / 40px 20px,
+    radial-gradient(
+        circle at 0 50%,
+        var(--b) 5%,
+        var(--a) 5% 15%,
+        var(--b) 15% 20%,
+        var(--a) 20% 29%,
+        var(--b) 29% 34%,
+        var(--a) 34% 44%,
+        var(--b) 44% 49%,
+        transparent 49%
+      )
+      0 0 / 40px 20px,
+    var(--a);
+}
+.cloth-shibori {
+  --cloth:
+    radial-gradient(circle, var(--color-dye-kaki-tint) 0 1.8px, transparent 2.4px) 0 0 / 22px 22px,
+    radial-gradient(
+        circle,
+        transparent 3.6px,
+        color-mix(in srgb, var(--color-dye-kaki-tint) 92%, transparent) 4.2px 6px,
+        transparent 6.6px
+      )
+      0 0 / 22px 22px,
+    radial-gradient(circle, var(--color-dye-kaki-tint) 0 2.2px, transparent 2.8px) 11px 11px / 22px
+      22px,
+    var(--color-dye-kaki);
+}
+.cloth-lattice {
+  --cloth:
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--color-dye-karashi-tint) 75%, transparent) 0 2px,
+        transparent 2px
+      )
+      0 0 / 14px 14px,
+    linear-gradient(
+        color-mix(in srgb, var(--color-dye-karashi-tint) 75%, transparent) 0 2px,
+        transparent 2px
+      )
+      0 0 / 14px 14px,
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--color-dye-karashi-tint) 70%, transparent) 0 3px,
+        transparent 3px
+      )
+      5px 0 / 42px 42px,
+    linear-gradient(
+        color-mix(in srgb, var(--color-dye-karashi-tint) 70%, transparent) 0 3px,
+        transparent 3px
+      )
+      0 5px / 42px 42px,
+    var(--color-dye-karashi);
+}
+.cloth-cloud {
+  /* Cloud scroll motif. A data URI can't read a CSS variable: the stroke is --color-dye-matsu-tint (#a6c9b6). */
+  --cloud-motif: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2244%22%20viewBox%3D%220%200%2064%2044%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23a6c9b6%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M5%2030c-1-6%206-9%2010-5%200-7%2011-9%2014-2%203-4%2011-3%2010%204%22%2F%3E%3Cpath%20d%3D%22M15%2026c1-3%206-3%206%201%200%203-5%204-5%201%22%2F%3E%3Cpath%20d%3D%22M38%2012c0-4%205-6%208-3%201-5%209-5%2010%200%203-1%206%201%205%204%22%2F%3E%3Cpath%20d%3D%22M46%2010c1-2%204-1%204%201s-3%202-3%200%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+  --cloth:
+    var(--cloud-motif) 0 0 / 64px 44px, var(--cloud-motif) 32px 22px / 64px 44px,
+    var(--color-dye-matsu);
+}
+.cloth-kasuri {
+  --cloth:
+    linear-gradient(var(--color-dye-azuki) 0 6px, transparent 6px) 0 0 / 100% 22px,
+    linear-gradient(var(--color-dye-azuki) 0 6px, transparent 6px) 12px 11px / 100% 22px,
+    repeating-linear-gradient(
+      90deg,
+      var(--color-dye-azuki) 0 9px,
+      var(--color-dye-azuki-tint) 9px 12px,
+      var(--color-dye-azuki) 12px 22px,
+      var(--color-dye-azuki-tint) 22px 24px,
+      var(--color-dye-azuki) 24px 34px
+    ),
+    var(--color-dye-azuki);
+}
+.cloth-rings {
+  --cloth:
+    radial-gradient(
+        circle at 50% 50%,
+        transparent 5px,
+        color-mix(in srgb, var(--color-dye-fuji-tint) 95%, transparent) 5.5px 7px,
+        transparent 7.5px
+      )
+      0 0 / 26px 26px,
+    radial-gradient(circle at 50% 50%, var(--color-dye-fuji-tint) 0 1.8px, transparent 2.4px) 13px
+      13px / 26px 26px,
+    var(--color-dye-fuji);
+}
