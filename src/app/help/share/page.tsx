@@ -38,7 +38,9 @@ export default function ShareHelpPage() {
         </Band>
         <SnowSheet className="grid gap-[30px] [&>*]:max-w-[760px]">
           <Suspense
-            fallback={<PanelLoading label="Loading" className="h-96 w-full rounded-panel" />}
+            fallback={
+              <PanelLoading label="Loading the steps" className="h-96 w-full rounded-panel" />
+            }
           >
             <Steps />
           </Suspense>

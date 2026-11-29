@@ -182,14 +182,19 @@ export function KidsSkeleton() {
   );
 }
 
-/** A page under the night-sky band with a back link and a title: the band, then `children`. */
+/**
+ * A page under the night-sky band with a back link and a title: the band, then `children`, all in
+ * a loading status named `label`.
+ */
 export function BandPageLoading({
+  label,
   title,
   sub = false,
   back = true,
   sheet,
   children,
 }: {
+  label: string;
   /** The page's own title when it is fixed, else a placeholder for it. */
   title?: ReactNode;
   sub?: boolean;
@@ -199,10 +204,12 @@ export function BandPageLoading({
 }) {
   return (
     <main aria-busy="true" data-route-loading="">
-      <Band back={back ? <BackPlaceholder /> : undefined}>
-        {title ?? <BandTitleSkeleton sub={sub} />}
-      </Band>
-      <SnowSheet className={sheet}>{children}</SnowSheet>
+      <LoadingStatus label={label}>
+        <Band back={back ? <BackPlaceholder /> : undefined}>
+          {title ?? <BandTitleSkeleton sub={sub} />}
+        </Band>
+        <SnowSheet className={sheet}>{children}</SnowSheet>
+      </LoadingStatus>
     </main>
   );
 }
@@ -212,20 +219,27 @@ const COLUMNS = {
   settings: "mx-auto grid w-full max-w-[640px] content-start gap-4 px-4 pt-2 pb-16 laptop:pt-6",
 } as const;
 
-/** A page under the slim band (family settings): the back link's place, then `children`. */
+/**
+ * A page under the slim band (family settings): the back link's place, then `children`, in a
+ * loading status named `label`.
+ */
 export function SlimPageLoading({
+  label,
   column = "settings",
   children,
 }: {
+  label: string;
   column?: keyof typeof COLUMNS;
   children: ReactNode;
 }) {
   return (
     <>
       <SlimBand />
-      <main aria-busy="true" data-route-loading="" className={cx(COLUMNS[column])}>
-        <Skeleton className="h-11 w-24" />
-        {children}
+      <main aria-busy="true" data-route-loading="">
+        <LoadingStatus label={label} className={COLUMNS[column]}>
+          <Skeleton className="h-11 w-24" />
+          {children}
+        </LoadingStatus>
       </main>
     </>
   );

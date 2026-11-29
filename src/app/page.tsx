@@ -6,7 +6,7 @@ import { getMyFamily } from "@/family/queries";
 import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { Band, SnowSheet } from "@/ui/shell/Band";
 import { BandTitleSkeleton } from "@/ui/shell/RouteLoading";
-import { Skeleton } from "@/ui/Skeleton";
+import { LoadingStatus, Skeleton } from "@/ui/Skeleton";
 import { WelcomeLayout } from "@/ui/WelcomeLayout";
 import { CreateFamilyForm } from "./CreateFamilyForm";
 import { FamilyHome } from "./FamilyHome";
@@ -45,12 +45,14 @@ async function HomeForViewer() {
 function HomeLoading() {
   return (
     <main aria-busy="true">
-      <Band>
-        <BandTitleSkeleton />
-      </Band>
-      <SnowSheet>
-        <Skeleton className="h-64 w-full rounded-panel" />
-      </SnowSheet>
+      <LoadingStatus label="Loading your family">
+        <Band>
+          <BandTitleSkeleton />
+        </Band>
+        <SnowSheet>
+          <Skeleton className="h-64 w-full rounded-panel" />
+        </SnowSheet>
+      </LoadingStatus>
     </main>
   );
 }

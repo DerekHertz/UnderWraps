@@ -117,8 +117,8 @@ test("every page's loading fallback tells a screen reader it is loading", async 
   const listPath = new URL(ben.url()).pathname;
 
   const loading = await withoutScripts(ben, browser, testInfo);
-  const paths = [listPath, "/shopping", "/my-list", "/kids", "/settings", "/account"];
-  /** Per page, how many visible placeholders sit outside a named loading status or busy region. */
+  const paths = ["/", listPath, "/shopping", "/my-list", "/kids", "/settings", "/account"];
+  /** Per page, how many visible placeholders sit outside a named loading status. */
   const unannounced: Record<string, number> = {};
   for (const path of paths) {
     await loading.goto(path);
@@ -128,8 +128,7 @@ test("every page's loading fallback tells a screen reader it is loading", async 
       (nodes) =>
         nodes.filter((node) => {
           const status = node.closest('[role="status"]');
-          if (status?.getAttribute("aria-label")?.trim()) return false;
-          return !node.closest('[aria-busy="true"]');
+          return !status?.getAttribute("aria-label")?.trim();
         }).length,
     );
   }
