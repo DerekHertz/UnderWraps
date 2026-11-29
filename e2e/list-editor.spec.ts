@@ -247,6 +247,56 @@ test("a slow add finishing doesn't close the next draft", async ({ page }, testI
   await expectDraftKept(page);
 });
 
+test("leaving for Add from links mid-untie doesn't open the wish on Back", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Imogen");
+  await addWish(page, { url: "https://www.lego.com/en-us/product/10316", title: "Kept wish" });
+  await expect(wishes(page)).toHaveCount(1);
+  const importHeading = page.getByRole("heading", { level: 1, name: "Add wishes from links" });
+  // Warm the import route, so the next visit lands inside the untie.
+  await page.getByTestId("import-wishes").click();
+  await expect(importHeading).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
+
+  const bundle = wishes(page).filter({ hasText: "Kept wish" }).locator("button.wrap");
+  await bundle.click();
+  await expect(wishes(page).first()).toHaveAttribute("data-state", "untying");
+  await page.getByTestId("import-wishes").click();
+  await expect(importHeading).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
+
+  // Long enough for an untie that resumed on Back to open its editor.
+  await page.waitForTimeout(1_000);
+  await expect(page.locator("dialog:modal")).toHaveCount(0);
+  await expect(wishes(page).first()).toHaveAttribute("data-state", "tied");
+});
+
+test("Ctrl-clicking Add from links mid-untie opens a new tab and still opens the wish here", async ({
+  page,
+  context,
+}, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Ines");
+  await addWish(page, { url: "https://www.lego.com/en-us/product/10316", title: "Kept wish" });
+  await expect(wishes(page)).toHaveCount(1);
+
+  const bundle = wishes(page).filter({ hasText: "Kept wish" }).locator("button.wrap");
+  await bundle.click();
+  await expect(wishes(page).first()).toHaveAttribute("data-state", "untying");
+  const opened = context.waitForEvent("page");
+  await page.getByTestId("import-wishes").click({ modifiers: ["ControlOrMeta"] });
+  const tab = await opened;
+
+  await expect(editor(page).getByRole("heading", { name: "Edit wish" })).toBeVisible();
+  await expect(editor(page).getByLabel("What is it?")).toHaveValue("Kept wish");
+  await expect(wishes(page).first()).toHaveAttribute("data-state", "untied");
+  await tab.close();
+});
+
 test("a slow remove finishing doesn't close the next draft", async ({ page }, testInfo) => {
   test.slow();
   await ownerOnMyList(page, testInfo, "Tomas");

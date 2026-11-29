@@ -1,7 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useFormStatus } from "react-dom";
 import { kidImportPath, MY_LIST_IMPORT_PATH } from "@/drafts/paths";
 import { removeItem } from "@/items/actions";
@@ -89,8 +97,27 @@ export function MyListEditor({
   useEffect(() => {
     if (!untying) return;
     const timer = window.setTimeout(() => untied(untying), OPEN_AFTER_MS);
-    return () => window.clearTimeout(timer);
+    // Following a link in this tab (Add from links, the header) gives the untie up, so it can't
+    // open the editor while the next page loads. A link opened elsewhere (a modified or non-primary
+    // click, a target other than _self, a download) leaves this page here, so the untie plays on.
+    const leave = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!link || event.button !== 0) return;
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const target = link.getAttribute("target");
+      if ((target && target !== "_self") || link.hasAttribute("download")) return;
+      setUntying(null);
+    };
+    document.addEventListener("click", leave, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("click", leave, true);
+    };
   }, [untying]);
+  // Navigating away hides this page in React's <Activity> with its state, and the effect above
+  // would start the untie again on Back. Give it up when the page is hidden instead (Next's
+  // "Preserving UI state" guide).
+  useLayoutEffect(() => () => setUntying(null), []);
 
   function untie(item: EditorItem) {
     if (open) return;
