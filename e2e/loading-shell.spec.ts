@@ -104,7 +104,9 @@ function overrun(heading: Locator) {
 /**
  * What hides any of `heading`'s text: a line outside its box, outside the band (which clips) or
  * past the page's edge, or a line a control on the band (the back link, Remove from family)
- * covers. Empty when the whole name shows. Also the size it is set at.
+ * covers. A line is its line box, as tall as the line height: the display face's glyph box is
+ * taller and overhangs it, letters or not. Empty when the whole name shows. Also the size it is
+ * set at.
  */
 function nameShown(heading: Locator) {
   return heading.evaluate((node) => {
@@ -112,8 +114,15 @@ function nameShown(heading: Locator) {
     const band = node.closest(".band")!;
     const range = document.createRange();
     range.selectNodeContents(node);
-    const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
-    const holds = (box: Box, line: DOMRect) => {
+    const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+    const lines = [...range.getClientRects()]
+      .filter((rect) => rect.width > 0)
+      .map((rect) => {
+        const middle = (rect.top + rect.bottom) / 2;
+        const [top, bottom] = [middle - lineHeight / 2, middle + lineHeight / 2];
+        return { left: rect.left, right: rect.right, top, bottom };
+      });
+    const holds = (box: Box, line: Box) => {
       const middle = (line.top + line.bottom) / 2;
       return (
         line.left >= box.left - 0.5 &&
