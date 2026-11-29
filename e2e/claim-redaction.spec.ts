@@ -9,6 +9,7 @@ import {
 import { bundleOf, chipOf, openToEdit, wishItem, wrapSignals } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
 import { recordResponses } from "./responses";
+import { clothFor } from "../src/ui/cloth/cloth";
 import { personPage, seedFamily, signInAs, type Wish } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
@@ -402,7 +403,7 @@ test("group block: three chipping in, each with their bundle and name", async ({
 }, testInfo) => {
   test.setTimeout(240_000);
   // A long name, to wrap inside the block on a 375px phone. Ann manages Maya and chips in as a giver.
-  const max = "Maximilian Featherstonehaugh-Ellsworth";
+  const max = "Maximilian Alexander Featherstonehaugh-Ellsworth-Cholmondeley";
   const [annSeed, benSeed, maxSeed] = await seedFamily(testInfo, "Whitfield", [
     { name: "Ann Whitfield", kids: [{ name: "Maya", items: MAYA_WISHES }] },
     { name: "Ben Okafor" },
@@ -429,6 +430,11 @@ test("group block: three chipping in, each with their bundle and name", async ({
   }
 
   // Everyone in it sees all three, organizer first, each in their own cloth, themselves as "You".
+  // Cloths can repeat between people (63 of them), so each is matched to its owner, in roster order.
+  const rosterCloths = [benSeed, annSeed, maxSeed].map((seed) => {
+    const { pattern, dye } = clothFor(seed.memberId);
+    return `${pattern}-${dye}`;
+  });
   const seen: Record<string, string[]> = {
     ben: ["You", "Ann Whitfield", max],
     ann: ["Ben Okafor", "You", max],
@@ -447,19 +453,34 @@ test("group block: three chipping in, each with their bundle and name", async ({
     const cloths = await people
       .locator("svg.bundle")
       .evaluateAll((svgs) => svgs.map((svg) => svg.getAttribute("data-cloth")));
-    expect(cloths).toHaveLength(3);
-    expect(new Set(cloths).size, "three people, three cloths").toBe(3);
+    expect(cloths, "Ben, Ann and Max, each in their own cloth").toEqual(rosterCloths);
     await closeGift(page);
   }
 
-  // Max's long name wraps inside the sheet at 375px, and the actions still work from it.
+  // On Ben's sheet at 375px, Max's long name wraps onto several lines inside the block.
+  await ben.setViewportSize({ width: 375, height: 812 });
+  const wrapped = await openGift(ben, lego);
+  await ben.evaluate(() => document.fonts.ready);
+  const list = wrapped.getByRole("list", { name: /^Group gift/ });
+  const maxName = groupPeople(wrapped).filter({ hasText: max }).locator("span");
+  await expect(maxName).toHaveText(max);
+  const lines = await maxName.evaluate(
+    (el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+  );
+  expect(Math.round(lines), "Max's name wraps").toBeGreaterThanOrEqual(2);
+  const listOverflow = await list.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(listOverflow, "the list doesn't scroll sideways").toBeLessThanOrEqual(0);
+  const block = await list.boundingBox();
+  const name = await maxName.boundingBox();
+  const sheet = await wrapped.boundingBox();
+  expect(name!.x + name!.width).toBeLessThanOrEqual(block!.x + block!.width);
+  expect(block!.x + block!.width).toBeLessThanOrEqual(sheet!.x + sheet!.width);
+  await shoot(ben, testInfo, "group-block-three");
+  await closeGift(ben);
+
+  // The actions still work from the sheet at 375px.
   await maxPage.setViewportSize({ width: 375, height: 812 });
   const detail = await openGift(maxPage, lego);
-  await maxPage.evaluate(() => document.fonts.ready);
-  const block = await detail.getByRole("list", { name: /^Group gift/ }).boundingBox();
-  const sheet = await detail.boundingBox();
-  expect(block!.x + block!.width).toBeLessThanOrEqual(sheet!.x + sheet!.width);
-  await shoot(maxPage, testInfo, "group-block-three");
   await detail.getByRole("button", { name: "Leave group gift" }).click();
   await expect(detail.getByRole("button", { name: "Chip in" })).toBeVisible();
   await expect(detail.getByRole("list", { name: /^Group gift/ })).toHaveCount(0);
