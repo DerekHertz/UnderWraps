@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
+import { DEMO_ADULTS } from "@/seed/data";
 import { accounts, items, kidManagers, members, sessions, users } from "@/db/schema";
 import { familyOfUser } from "./store";
 import { seedFamily, seedFamilyInput } from "./testSeedFamily";
@@ -21,6 +22,17 @@ describe("seedFamilyInput", () => {
       const parsed = seedFamilyInput.safeParse({
         family: "Whitfield",
         adults: [{ email, name: "Ann" }],
+      });
+      expect(parsed.success, email).toBe(false);
+    }
+  });
+
+  it("refuses the demo seed's @example.com adults, which the test sign-in takes", () => {
+    expect(DEMO_ADULTS.length).toBeGreaterThan(0);
+    for (const { email } of DEMO_ADULTS) {
+      const parsed = seedFamilyInput.safeParse({
+        family: "Review",
+        adults: [{ email, name: "Opal" }],
       });
       expect(parsed.success, email).toBe(false);
     }

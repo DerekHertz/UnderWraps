@@ -6,6 +6,7 @@ import { DEMO_ADULTS } from "@/seed/data";
 import {
   LinkedAccountError,
   TEST_PROVIDER_ID,
+  isE2eEmail,
   isTestAuthEnabled,
   isTestEmail,
   testAuthConfig,
@@ -50,6 +51,17 @@ describe("isTestEmail", () => {
       ...VARIANTS,
     ]) {
       expect(isTestEmail(email), email).toBe(false);
+    }
+  });
+});
+
+describe("isE2eEmail", () => {
+  it("accepts e2e users only: not the demo seed's adults, nor anything isTestEmail refuses", () => {
+    expect(isE2eEmail("ruth@example.test")).toBe(true);
+    expect(isE2eEmail("ann-phone-1732500000000@example.test")).toBe(true);
+    for (const { email } of DEMO_ADULTS) expect(isE2eEmail(email), email).toBe(false);
+    for (const email of ["someone@example.org", "someone@sub.example.test", "", ...VARIANTS]) {
+      expect(isE2eEmail(email), email).toBe(false);
     }
   });
 });

@@ -39,18 +39,46 @@ export default async function warmUp() {
     "/test/my-claims",
     "/test/seed-list",
   ];
+  await warmUpPaths(TEST_AUTH_URL, ann.sessionToken, paths);
+}
+
+/**
+ * Requests each path signed in with `sessionToken`, without following redirects. Each must answer
+ * 200: a redirect (to sign-in, say, when a reused server has another database) fails setup here,
+ * naming the route, instead of in every test. A failed request reports only the route and the
+ * error's first line: Playwright's call log lists the request headers, session cookie included.
+ */
+export async function warmUpPaths(baseURL: string, sessionToken: string, paths: string[]) {
   const api = await request.newContext({
-    baseURL: TEST_AUTH_URL,
-    extraHTTPHeaders: { cookie: `authjs.session-token=${ann.sessionToken}` },
+    baseURL,
+    extraHTTPHeaders: { cookie: `authjs.session-token=${sessionToken}` },
   });
   try {
     await Promise.all(
       paths.map(async (path) => {
-        const response = await api.get(path, { maxRedirects: 0, timeout: 120_000 });
-        if (response.status() >= 500) throw new Error(`warm-up ${path}: ${response.status()}`);
+        let response;
+        try {
+          response = await api.get(path, { maxRedirects: 0, timeout: 120_000 });
+        } catch (error) {
+          throw new Error(`warm-up ${path}: ${failure(error, sessionToken)}`);
+        }
+        if (response.status() === 200) return;
+        const location = response.headers()["location"];
+        throw new Error(
+          `warm-up ${path}: expected 200, got ${response.status()}` +
+            (location ? ` to ${location}` : "") +
+            (location?.includes("/sign-in") ? " (a reused server with another database?)" : ""),
+        );
       }),
     );
   } finally {
     await api.dispose();
   }
+}
+
+/** The error's first line, without the call log after it or the session token anywhere in it. */
+function failure(error: unknown, sessionToken: string) {
+  const message = error instanceof Error ? error.message : String(error);
+  const firstLine = message.split("\n")[0].split("Call log:")[0].trim();
+  return firstLine.replaceAll(sessionToken, "[session token]") || "request failed";
 }

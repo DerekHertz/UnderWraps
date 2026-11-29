@@ -15,6 +15,12 @@ export default defineConfig({
     // Node by default (e.g. src/db). Component tests can opt into a DOM with
     // a `// @vitest-environment jsdom` docblock once jsdom is added (#10).
     environment: "node",
-    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts", "next.config.test.ts"],
+    // e2e/*.test.ts are unit tests of e2e helpers; Playwright runs only e2e/*.spec.ts.
+    include: [
+      "src/**/*.test.{ts,tsx}",
+      "scripts/**/*.test.ts",
+      "e2e/**/*.test.ts",
+      "next.config.test.ts",
+    ],
   },
 });

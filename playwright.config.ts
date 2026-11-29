@@ -21,6 +21,8 @@ function disposableDb(name: string) {
 
 export default defineConfig({
   testDir: "./e2e",
+  // Specs only: e2e/*.test.ts are vitest unit tests of the helpers here (e2e/warm-up.test.ts).
+  testMatch: "**/*.spec.ts",
   // Compiles the test sign-in server's routes before the first test (e2e/warm-up.ts).
   globalSetup: "./e2e/warm-up.ts",
   fullyParallel: true,

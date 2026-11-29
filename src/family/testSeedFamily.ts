@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { createTestSession, isTestEmail } from "@/auth/test-mode";
+import { createTestSession, isE2eEmail } from "@/auth/test-mode";
 import type { Db } from "@/db";
 import type { FamilyId, MemberId } from "@/db/ids";
 import { members, users } from "@/db/schema";
@@ -17,8 +17,9 @@ import { activeInviteToken, createFamilyWithOwner, joinByInvite } from "./store"
 const SESSION_SECONDS = 24 * 60 * 60;
 
 const adultInput = seedInput.extend({
-  // Fake users only, the same rule as the test sign-in (src/auth/test-mode.ts).
-  email: z.string().refine(isTestEmail, "Fake users only: an @example.test address."),
+  // E2e users only: narrower than the test sign-in, which also takes the demo seed's @example.com
+  // adults. A seed that ran first would otherwise take one of those addresses before `pnpm db:seed`.
+  email: z.string().refine(isE2eEmail, "Fake users only: an @example.test address."),
   name: z.string().trim().min(1).max(80),
 });
 
