@@ -46,6 +46,11 @@ const WRAPPING = {
   ann: "Alexandra Montgomery-Williams",
   ben: "Maximilian Featherstonehaugh-Ellsworth",
 };
+/** Names at the schema's 80 characters: a long compound one, and the widest letter 80 times. */
+const COMPOUND = "Jean-Christophe-Emmanuel Montgomery-Williams de la Roche Saint-André de Beaumont";
+const WIDEST = "W".repeat(80);
+/** The smallest a name is set as the title (`--name-floor`, shell.css). */
+const NAME_FLOOR = { phone: 24, laptop: 36 } as const;
 
 /** Ann starts the family with her wishes; Ben joins through her invite link. Returns Ben. */
 async function benInAnnsFamily(ann: Page, browser: Browser, testInfo: TestInfo, names = SHORT) {
@@ -97,6 +102,46 @@ function overrun(heading: Locator) {
 }
 
 /**
+ * What hides any of `heading`'s text: a line outside its box, outside the band (which clips) or
+ * past the page's edge, or a line a control on the band (the back link, Remove from family)
+ * covers. Empty when the whole name shows. Also the size it is set at.
+ */
+function nameShown(heading: Locator) {
+  return heading.evaluate((node) => {
+    type Box = { left: number; right: number; top: number; bottom: number };
+    const band = node.closest(".band")!;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
+    const holds = (box: Box, line: DOMRect) => {
+      const middle = (line.top + line.bottom) / 2;
+      return (
+        line.left >= box.left - 0.5 &&
+        line.right <= box.right + 0.5 &&
+        middle >= box.top &&
+        middle <= box.bottom
+      );
+    };
+    const meets = (a: Box, b: Box) =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const page = { left: 0, right: document.documentElement.clientWidth, top: 0, bottom: Infinity };
+    const hidden: string[] = [];
+    lines.forEach((line, i) => {
+      if (!holds(node.getBoundingClientRect(), line)) hidden.push(`line ${i + 1}: outside its box`);
+      if (!holds(band.getBoundingClientRect(), line))
+        hidden.push(`line ${i + 1}: outside the band`);
+      if (!holds(page, line)) hidden.push(`line ${i + 1}: past the page's edge`);
+      for (const control of band.querySelectorAll("a, button")) {
+        if (meets(line, control.getBoundingClientRect())) {
+          hidden.push(`line ${i + 1}: under "${control.textContent?.trim()}"`);
+        }
+      }
+    });
+    return { hidden, fontSize: parseFloat(getComputedStyle(node).fontSize) };
+  });
+}
+
+/**
  * `viewer` opens `owner`'s list, then the same page with JavaScript off, which stays on its loading
  * skeleton: where the filter and the pile start in each.
  */
@@ -106,6 +151,7 @@ async function pileRows(viewer: Page, owner: string, browser: Browser, testInfo:
   const heading = viewer.getByRole("heading", { level: 1, name: owner, exact: true });
   await expect(heading).toBeVisible();
   expect(await overrun(heading), `${owner}: the whole name shows`).toBe(0);
+  const shown = await nameShown(heading);
   const listPath = new URL(viewer.url()).pathname;
   const loaded = {
     filter: (await box(viewer, "main .pile-toolbar")).y,
@@ -119,7 +165,17 @@ async function pileRows(viewer: Page, owner: string, browser: Browser, testInfo:
     pile: (await box(loadingPage, `main [data-skeleton="pile"]`)).y,
   };
   await loadingPage.context().close();
-  return { loaded, loading };
+  return { loaded, loading, shown };
+}
+
+/** Ann and Ben each seed the same wishes, Ben in Ann's family under `names`. Returns Ben. */
+async function bothWithWishes(ann: Page, browser: Browser, testInfo: TestInfo, names = SHORT) {
+  const ben = await benInAnnsFamily(ann, browser, testInfo, names);
+  await ben.goto("/test/seed-list");
+  await ben.getByLabel("Seed JSON").fill(JSON.stringify({ items: WISHES }));
+  await ben.getByRole("button", { name: "Seed" }).click();
+  await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
+  return ben;
 }
 
 for (const [names, kind] of [
@@ -131,11 +187,7 @@ for (const [names, kind] of [
     browser,
   }, testInfo) => {
     test.setTimeout(180_000);
-    const ben = await benInAnnsFamily(ann, browser, testInfo, names);
-    await ben.goto("/test/seed-list");
-    await ben.getByLabel("Seed JSON").fill(JSON.stringify({ items: WISHES }));
-    await ben.getByRole("button", { name: "Seed" }).click();
-    await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
+    const ben = await bothWithWishes(ann, browser, testInfo, names);
 
     // Ben, a regular member, on Ann's list; Ann, who started the family, on Ben's, where she also
     // gets Remove from family.
@@ -151,6 +203,70 @@ for (const [names, kind] of [
     await ben.context().close();
   });
 }
+
+for (const names of [
+  { ann: COMPOUND, ben: WIDEST },
+  { ann: WIDEST, ben: COMPOUND },
+]) {
+  test(`an 80-character name shows whole, at a readable size, and the note keeps the pile's place (Ann ${names.ann === WIDEST ? "80 Ws" : "compound"})`, async ({
+    page: ann,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    const ben = await bothWithWishes(ann, browser, testInfo, names);
+    const floor = NAME_FLOOR[testInfo.project.name as keyof typeof NAME_FLOOR];
+
+    // A name this long may grow the band, but never hides behind a control or shrinks past the
+    // floor; the privacy note under it takes the room its skeleton keeps.
+    const regular = await pileRows(ben, names.ann, browser, testInfo);
+    await ann.goto("/");
+    const creator = await pileRows(ann, names.ben, browser, testInfo);
+    await expect(ann.getByRole("button", { name: "Remove from family" })).toBeVisible();
+
+    for (const [viewer, rows] of [
+      ["regular", regular],
+      ["creator", creator],
+    ] as const) {
+      expect(rows.shown.hidden, `${viewer}: the whole name shows`).toEqual([]);
+      expect(rows.shown.fontSize, `${viewer}: the name's size`).toBeGreaterThanOrEqual(floor);
+      expect(
+        rows.loading.pile - rows.loading.filter,
+        `${viewer}: filter → pile, skeleton → loaded`,
+      ).toBe(rows.loaded.pile - rows.loaded.filter);
+    }
+    await ben.context().close();
+  });
+}
+
+test("a reader's own text spacing grows the title box under Remove from family, hiding nothing", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "a phone's title takes the most lines");
+  test.setTimeout(180_000);
+  const names = { ann: SHORT.ann, ben: WRAPPING.ann };
+  const ben = await benInAnnsFamily(ann, browser, testInfo, names);
+  await ben.context().close();
+
+  // The creator on Ben's list, with WCAG 2.2's text-spacing overrides (SC 1.4.12).
+  await ann.goto("/");
+  await ann.getByRole("link", { name: new RegExp(`^${names.ben}`) }).click();
+  const heading = ann.getByRole("heading", { level: 1, name: names.ben, exact: true });
+  await expect(heading).toBeVisible();
+  await ann.addStyleTag({
+    content: `* { line-height: 1.5 !important; letter-spacing: 0.12em !important;
+      word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }`,
+  });
+  const remove = ann.getByRole("button", { name: "Remove from family" });
+  await expect(remove).toBeVisible();
+
+  expect((await nameShown(heading)).hidden, "the whole name shows").toEqual([]);
+  expect(await overrun(heading), "the name's lines fit its box").toBe(0);
+  const clipped = await remove.evaluate(
+    (node) => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight,
+  );
+  expect(clipped, "Remove from family shows whole").toBe(false);
+});
 
 test("every page's loading fallback tells a screen reader it is loading", async ({
   page: ann,

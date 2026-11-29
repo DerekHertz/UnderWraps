@@ -1,9 +1,11 @@
 import type { CSSProperties } from "react";
 
-// A person's name as a page title sits in a box of fixed height (#75), so the page below it starts
-// in the same place for every name and its loading skeleton can hold that place: two lines of
-// display type on a phone, one on a desktop. A name that would wrap past them is set smaller, just
-// small enough to fit, so it is read whole and never cut off.
+// A person's name as a page title sits in a box with a minimum height (#75), so the page below it
+// starts in the same place for every typical name and its loading skeleton can hold that place: two
+// lines of display type on a phone, one on a desktop. A name that would wrap past them is set
+// smaller, just small enough to fit, so it is read whole and never cut off. The size has a floor
+// (`--name-floor` in shell.css: 24px on a phone, 36px on a desktop), so it stays readable: a name
+// that would need less wraps onto more lines, and the box grows to hold them.
 
 /**
  * Kaisei Opti 700's advance widths in thousandths of an em, U+0020 to U+007E then U+00A0 to U+00FF

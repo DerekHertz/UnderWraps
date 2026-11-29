@@ -18,6 +18,22 @@ export function firstName(name: string): string {
   return shortName(name).trim().split(/\s+/)[0] || name;
 }
 
+/**
+ * The longest first name the privacy note says, in characters: 24 of the widest letter fill one
+ * caption line on a 390px phone, so the note keeps to its two lines there.
+ */
+const NOTE_NAME_CHARS = 24;
+
+/**
+ * A member's list's privacy note: "Ann can’t see any of the wrapping." A first name too long for
+ * the note's two lines on a phone is "They", so the note never pushes the pile down.
+ */
+export function privacyNote(name: string): string {
+  const first = firstName(name);
+  const who = [...first].length <= NOTE_NAME_CHARS ? first : "They";
+  return `${who} can’t see any of the wrapping.`;
+}
+
 /** "Managed by Ann", "Managed by you and Ben", "Managed by Ann, Ben and Cal". */
 export function managedBy(managers: Person[], viewerId: MemberId): string {
   const names = managers.map((m) => (m.id === viewerId ? "you" : m.displayName));

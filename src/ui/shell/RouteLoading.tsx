@@ -58,10 +58,13 @@ function PileSkeleton({ count = 3 }: { count?: number }) {
   );
 }
 
-/** A line of caption text with the lock's 17px beside it, as `.secret` sets it. */
-function SecretSkeleton({ children }: { children: string }) {
+/**
+ * A line of caption text with the lock's 17px beside it, as `.secret` sets it. `name` for a note
+ * that names a person, which holds two lines on a phone (`.secret-name`, bundle.css).
+ */
+function SecretSkeleton({ children, name = false }: { children: string; name?: boolean }) {
   return (
-    <p className="secret">
+    <p className={cx("secret", name && "secret-name")}>
       <span className="size-[17px]" />
       <span className="rounded-chip bg-line text-transparent motion-safe:animate-pulse">
         {children}
@@ -85,7 +88,7 @@ export function MemberListSkeleton() {
       <SnowSheet>
         <div className="pile-toolbar" aria-hidden="true">
           <Skeleton className="h-[52px] w-[300px] max-w-full rounded-track" />
-          <SecretSkeleton>Ann can’t see any of the wrapping.</SecretSkeleton>
+          <SecretSkeleton name>Ann can’t see any of the wrapping.</SecretSkeleton>
         </div>
         <PileSkeleton />
       </SnowSheet>

@@ -34,6 +34,17 @@
   font-size: var(--text-caption);
   color: var(--color-ink-soft);
 }
+/* A note that names a person (a member's list): it holds two lines on a phone, in its loading
+   skeleton too, so a longer name than the skeleton's "Ann" doesn't move the pile. privacyNote
+   (src/lists/labels.ts) keeps the name short enough for them. */
+.secret-name {
+  overflow-wrap: anywhere;
+}
+@variant max-laptop {
+  .secret-name {
+    min-height: 2lh;
+  }
+}
 /*
  * A giver's filter (PileFilter): Open shows only open wishes, Under wraps everything else. A wish
  * whose opened sheet is showing stays, even once a claim moves it out of the filter: the modal

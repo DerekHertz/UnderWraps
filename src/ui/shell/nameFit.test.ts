@@ -24,7 +24,7 @@ describe("nameWidth", () => {
     expect(PHONE.line / nameWidth(name, 2)).toBeGreaterThan(30);
   });
 
-  it("keeps the longest name readable: 80 characters stay at 15px or more on a phone", () => {
+  it("fits an 80-character name in two lines at 15px or more on a phone (below the CSS floor)", () => {
     const name = "Bartholomew Featherstonehaugh-Worthington of the Old Mill Road in Little Snoring";
     expect(name).toHaveLength(80);
     expect(PHONE.line / nameWidth(name, 2)).toBeGreaterThanOrEqual(15);

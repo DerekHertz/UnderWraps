@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { firstName, managedBy, storeOf, wishCount } from "@/lists/labels";
+import { managedBy, privacyNote, storeOf, wishCount } from "@/lists/labels";
 import type { ItemClaim } from "@/lists/listView";
 import { getMemberList } from "@/lists/queries";
 import { GiverBundle } from "@/ui/bundle/GiverBundle";
@@ -46,7 +46,6 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
   const { viewerId, list, removal } = await getMemberList((await params).memberId);
   const { owner, items, wrapCloths } = list;
   const ownerCloth = clothFor(owner.id);
-  const first = firstName(owner.displayName);
   const open = items.filter((item) => !item.claim).length;
   const yours = items.filter((item) => item.claim?.byMe || item.claim?.group?.imIn).length;
   const kid = owner.kind === "kid";
@@ -87,9 +86,9 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
           <PileFilter
             counts={{ all: items.length, open, wrapped: items.length - open }}
             note={
-              <p className="secret">
+              <p className="secret secret-name">
                 <Icon name="lock" size={17} strokeWidth={1.7} />
-                {first} can’t see any of the wrapping.
+                {privacyNote(owner.displayName)}
               </p>
             }
           >
