@@ -40,7 +40,7 @@ async function openList(page, name) {
     .getByRole("list", { name: "Family members" })
     .getByRole("link", { name: new RegExp(`^${name}`) })
     .click();
-  await page.getByRole("heading", { level: 1, name: `${name}'s list` }).waitFor();
+  await page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
 }
 
 async function shot(page, vp, file) {

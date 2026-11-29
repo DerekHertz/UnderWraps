@@ -1,7 +1,9 @@
 @import "tailwindcss";
 @import "../ui/theme.css";
 @import "../ui/shell.css" layer(components);
-@import "../ui/furoshiki.css" layer(components);
+@import "../ui/cloths.css" layer(components);
+@import "../ui/bundle/bundle.css" layer(components);
+@import "../ui/bundle/thumb.css" layer(components);
 @import "../ui/sheet.css" layer(components);
 @import "../ui/season.css" layer(components);
 

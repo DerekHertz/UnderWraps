@@ -51,6 +51,20 @@ function wishes(page: Page) {
   return page.getByRole("list", { name: "My wishes" }).getByRole("listitem");
 }
 
+/** Unties the wish whose text includes `title` (#71) and returns its edit sheet. */
+async function openWish(page: Page, title: string) {
+  await wishes(page).filter({ hasText: title }).locator("button.wrap").click();
+  await expect(editor(page).getByRole("heading", { name: "Edit wish" })).toBeVisible();
+  return editor(page);
+}
+
+/** Opens the wish and asks to remove it: the sheet asks "Remove this wish?". */
+async function askToRemove(page: Page, title: string) {
+  const sheet = await openWish(page, title);
+  await sheet.getByRole("button", { name: /^Remove / }).click();
+  await expect(sheet.getByRole("heading", { name: "Remove this wish?" })).toBeVisible();
+}
+
 test("add item with URL and price, edit it, delete it", async ({ page }, testInfo) => {
   test.slow();
   await ownerOnMyList(page, testInfo, "Jordan");
@@ -64,21 +78,23 @@ test("add item with URL and price, edit it, delete it", async ({ page }, testInf
     note: "Agave or Indigo, not black please.",
   });
   await expect(wishes(page)).toHaveCount(1);
+  // On the pile: an open bundle with its title and price. The rest is a tap away.
   const card = wishes(page).first();
   await expect(card).toContainText("Hydro Flask 32 oz wide mouth bottle");
   await expect(card).toContainText("$44.95");
-  await expect(card).toContainText("Agave or Indigo, not black please.");
-  await expect(card.getByRole("link", { name: "rei.com" })).toHaveAttribute(
-    "href",
+  await expect(card.locator("button.wrap")).toHaveAccessibleName(
+    "Hydro Flask 32 oz wide mouth bottle, $44.95. Open to edit.",
+  );
+  await expect(page.getByText("1 wish,", { exact: false })).toBeVisible();
+
+  // Edit: the bundle opens to the form with the saved values, price back in dollars.
+  const sheet = await openWish(page, "Hydro Flask 32 oz wide mouth bottle");
+  await expect(sheet.getByLabel("What is it?")).toHaveValue("Hydro Flask 32 oz wide mouth bottle");
+  await expect(sheet.getByLabel("Price")).toHaveValue("44.95");
+  await expect(sheet.getByLabel(/^Note/)).toHaveValue("Agave or Indigo, not black please.");
+  await expect(sheet.getByLabel("Product link")).toHaveValue(
     "https://www.rei.com/product/218439/hydro-flask-32-oz",
   );
-  await expect(page.getByText("1 wish.", { exact: false })).toBeVisible();
-
-  // Edit: the form opens with the saved values, price back in dollars.
-  await card.getByRole("button", { name: "Edit Hydro Flask 32 oz wide mouth bottle" }).click();
-  const sheet = editor(page);
-  await expect(sheet.getByRole("heading", { name: "Edit wish" })).toBeVisible();
-  await expect(sheet.getByLabel("Price")).toHaveValue("44.95");
   await sheet.getByLabel("What is it?").fill("Hydro Flask 40 oz");
   await sheet.getByLabel("Price").fill("49");
   await sheet.getByLabel("Product link").fill("hydroflask.com/40-oz");
@@ -87,10 +103,10 @@ test("add item with URL and price, edit it, delete it", async ({ page }, testInf
   await expect(wishes(page)).toHaveCount(1);
   await expect(card).toContainText("Hydro Flask 40 oz");
   await expect(card).toContainText("$49");
-  await expect(card.getByRole("link", { name: "hydroflask.com" })).toHaveAttribute(
-    "href",
-    "https://hydroflask.com/40-oz",
-  );
+  await openWish(page, "Hydro Flask 40 oz");
+  await expect(editor(page).getByLabel("Product link")).toHaveValue("https://hydroflask.com/40-oz");
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(editor(page)).toBeHidden();
 
   // A filled list for the screenshots, then it survives a reload.
   await addWish(page, {
@@ -110,27 +126,23 @@ test("add item with URL and price, edit it, delete it", async ({ page }, testInf
   });
   await page.reload();
   await expect(wishes(page)).toHaveCount(4);
-  await expect(page.getByText("4 wishes.", { exact: false })).toBeVisible();
+  await expect(page.getByText("4 wishes,", { exact: false })).toBeVisible();
   await shoot(page, testInfo, "filled-list");
 
   // Delete asks first; "Keep it" keeps it.
-  const sweater = wishes(page).filter({ hasText: "Patagonia Better Sweater" });
-  await sweater.getByRole("button", { name: /^Remove / }).click();
-  await expect(editor(page).getByRole("heading", { name: "Remove this wish?" })).toBeVisible();
+  await askToRemove(page, "Patagonia Better Sweater");
   await editor(page).getByRole("button", { name: "Keep it" }).click();
+  await expect(editor(page)).toBeHidden();
   await expect(wishes(page)).toHaveCount(4);
 
-  await sweater.getByRole("button", { name: /^Remove / }).click();
+  await askToRemove(page, "Patagonia Better Sweater");
   await editor(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(editor(page)).toBeHidden();
   await expect(wishes(page)).toHaveCount(3);
   await expect(page.getByText("Patagonia Better Sweater")).toHaveCount(0);
 
   for (const title of ["Hydro Flask 40 oz", "AeroPress Go", "Sapiens"]) {
-    await wishes(page)
-      .filter({ hasText: title })
-      .getByRole("button", { name: /^Remove / })
-      .click();
+    await askToRemove(page, title);
     await editor(page).getByRole("button", { name: "Remove", exact: true }).click();
     await expect(editor(page)).toBeHidden();
   }
@@ -221,6 +233,56 @@ test("a slow add finishing doesn't close the next draft", async ({ page }, testI
   await expectDraftKept(page);
 });
 
+test("leaving for Add from links mid-untie doesn't open the wish on Back", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Imogen");
+  await addWish(page, { url: "https://www.lego.com/en-us/product/10316", title: "Kept wish" });
+  await expect(wishes(page)).toHaveCount(1);
+  const importHeading = page.getByRole("heading", { level: 1, name: "Add wishes from links" });
+  // Warm the import route, so the next visit lands inside the untie.
+  await page.getByTestId("import-wishes").click();
+  await expect(importHeading).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
+
+  const bundle = wishes(page).filter({ hasText: "Kept wish" }).locator("button.wrap");
+  await bundle.click();
+  await expect(wishes(page).first()).toHaveAttribute("data-state", "untying");
+  await page.getByTestId("import-wishes").click();
+  await expect(importHeading).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
+
+  // Long enough for an untie that resumed on Back to open its editor.
+  await page.waitForTimeout(1_000);
+  await expect(page.locator("dialog:modal")).toHaveCount(0);
+  await expect(wishes(page).first()).toHaveAttribute("data-state", "tied");
+});
+
+test("Ctrl-clicking Add from links mid-untie opens a new tab and still opens the wish here", async ({
+  page,
+  context,
+}, testInfo) => {
+  test.slow();
+  await ownerOnMyList(page, testInfo, "Ines");
+  await addWish(page, { url: "https://www.lego.com/en-us/product/10316", title: "Kept wish" });
+  await expect(wishes(page)).toHaveCount(1);
+
+  const bundle = wishes(page).filter({ hasText: "Kept wish" }).locator("button.wrap");
+  await bundle.click();
+  await expect(wishes(page).first()).toHaveAttribute("data-state", "untying");
+  const opened = context.waitForEvent("page");
+  await page.getByTestId("import-wishes").click({ modifiers: ["ControlOrMeta"] });
+  const tab = await opened;
+
+  await expect(editor(page).getByRole("heading", { name: "Edit wish" })).toBeVisible();
+  await expect(editor(page).getByLabel("What is it?")).toHaveValue("Kept wish");
+  await expect(wishes(page).first()).toHaveAttribute("data-state", "untied");
+  await tab.close();
+});
+
 test("a slow remove finishing doesn't close the next draft", async ({ page }, testInfo) => {
   test.slow();
   await ownerOnMyList(page, testInfo, "Tomas");
@@ -228,7 +290,7 @@ test("a slow remove finishing doesn't close the next draft", async ({ page }, te
   await expect(wishes(page)).toHaveCount(1);
 
   const removal = await holdNextAction(page);
-  await wishes(page).first().getByRole("button", { name: "Remove Old wish" }).click();
+  await askToRemove(page, "Old wish");
   await editor(page).getByRole("button", { name: "Remove", exact: true }).click();
   await removal.held;
 

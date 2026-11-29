@@ -25,6 +25,8 @@ function entry(over: Partial<ShoppingEntry>): ShoppingEntry {
     title: "Gift",
     url: "https://shop.example.test/gift",
     priceCents: 10_00,
+    imageUrl: null,
+    claimerId: crypto.randomUUID() as ShoppingEntry["claimerId"],
     role: "solo",
     bought: false,
     group: null,
@@ -131,6 +133,8 @@ describe("getShoppingList", () => {
         group: { open: true, organizerName: "Cal Whitfield", others: [] },
       },
     ]);
+    // Each is wrapped in its claimer's cloth: Ben's own, or Cal's for the group gift he organizes.
+    expect(all.map((e) => e.claimerId)).toEqual([ben.id, ben.id, ben.id, cal.id]);
     // Two solo gifts, both for Ann: one recipient, though Maya's group gift lists her too.
     expect(bens.totals).toEqual({
       claimed: 2,
@@ -146,6 +150,39 @@ describe("getShoppingList", () => {
       people: [],
       totals: { claimed: 0, recipients: 0, bought: 0, spentCents: 0, unpriced: 0, group: 0 },
     });
+  });
+
+  it("never shows a giver anything about their own wishes, however claimed", async () => {
+    const familyId = await createFamily(db, "Okafor");
+    const ann = await addAdult(db, familyId, "Ann Okafor");
+    const ben = await addAdult(db, familyId, "Ben Okafor");
+    const cal = await addAdult(db, familyId, "Cal Okafor");
+    // Ann's wishes: Ben claims one and buys it; Ben organizes another, Cal chips in.
+    const scarf = await addItem(db, ann, { title: "Ann's scarf" });
+    const lamp = await addItem(db, ann, { title: "Ann's lamp" });
+    await claimItem(db, adult(ben), scarf);
+    await setBought(db, adult(ben), scarf, true);
+    await claimItem(db, adult(ben), lamp);
+    await setChipIn(db, adult(ben), lamp, true);
+    await chipIn(db, adult(cal), lamp);
+    // Ann is a giver too: a solo gift for Ben, and in on Cal's group gift for Ben.
+    const mug = await addItem(db, ben, { title: "Ben's mug" });
+    const kite = await addItem(db, ben, { title: "Ben's kite" });
+    await claimItem(db, adult(ann), mug);
+    await claimItem(db, adult(cal), kite);
+    await setChipIn(db, adult(cal), kite, true);
+    await chipIn(db, adult(ann), kite);
+
+    const anns = await getShoppingList(db, ann);
+    expect(anns.people.map((p) => [p.id, p.entries.map((e) => e.title)])).toEqual([
+      [ben.id, ["Ben's mug", "Ben's kite"]],
+    ]);
+    const all = JSON.stringify(anns);
+    expect(all).not.toContain("Ann's");
+    expect(all).not.toContain(scarf);
+    expect(all).not.toContain(lamp);
+    // Who wraps each: Ann herself, and Cal for his group gift. Never a giver on Ann's own wishes.
+    expect(anns.people[0].entries.map((e) => e.claimerId)).toEqual([ann.id, cal.id]);
   });
 
   it("never reaches into another family", async () => {

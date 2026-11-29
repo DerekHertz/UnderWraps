@@ -165,3 +165,68 @@ test("rename a kid, then remove them after a confirm", async ({ page }, testInfo
   await page.reload();
   await expect(page.getByRole("heading", { name: "No kids yet" })).toBeVisible();
 });
+
+/** True when two boxes share any area. */
+function overlaps(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+/**
+ * At `width`, the page is no wider than the screen, and each named kid's actions sit clear of
+ * their name and fit on screen. Soft, so one run reports every width and row that goes wrong.
+ */
+async function expectRowsClear(page: Page, names: string[], width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  expect
+    .soft(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `page width at ${width}px`,
+    )
+    .toBe(width);
+  for (const name of names) {
+    const row = kidRows(page).filter({ hasText: name });
+    // Their name and the "Kid · No wishes yet" line under it.
+    const label = [
+      await row.getByText(name, { exact: true }).boundingBox(),
+      await row.getByText(/^Kid · /).boundingBox(),
+    ];
+    expect(label).not.toContain(null);
+    for (const action of [
+      row.getByRole("link", { name: `Edit ${name}'s list` }),
+      row.getByRole("button", { name: `Rename ${name}` }),
+      row.getByRole("button", { name: `Remove ${name}` }),
+    ]) {
+      const box = await action.boundingBox();
+      expect(box).not.toBeNull();
+      const what = `${name.slice(0, 12)}'s ${await action.textContent()}`;
+      expect
+        .soft(
+          label.some((text) => overlaps(text!, box!)),
+          `${what} covers the name at ${width}px`,
+        )
+        .toBe(false);
+      expect.soft(box!.x + box!.width, `${what} fits at ${width}px`).toBeLessThanOrEqual(width);
+    }
+  }
+}
+
+const WIDTHS = [375, 900, 1100, 1440];
+
+test("a kid's actions never cover their name, and a long name never widens the page", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  await parentOnKids(page, testInfo, "Ivy");
+  await addKid(page, "Pip");
+  await page.evaluate(() => document.fonts.ready);
+  // Pip alone first: a long name in another row widens the whole panel, which would hide this.
+  for (const width of WIDTHS) await expectRowsClear(page, ["Pip"], width);
+
+  // KID_NAME_MAX characters with nowhere to break.
+  const long = "Bartholomew".repeat(8).slice(0, 80);
+  await addKid(page, long);
+  for (const width of WIDTHS) await expectRowsClear(page, ["Pip", long], width);
+});

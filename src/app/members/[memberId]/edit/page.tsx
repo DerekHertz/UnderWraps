@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getKidListEditor } from "@/items/editor";
 import { memberIdInput } from "@/kids/input";
-import { KIDS_PATH } from "@/kids/paths";
-import { Icon } from "@/ui/icons";
-import { Skeleton } from "@/ui/Skeleton";
+import { clothFor } from "@/ui/cloth/cloth";
+import { ListEditorLoading } from "../../../my-list/ListEditorLoading";
 import { MyListEditor } from "../../../my-list/MyListEditor";
 import { SignedInHeader } from "../../../SignedInHeader";
-import { SlimBand } from "@/ui/shell/Band";
 
 export const metadata: Metadata = { title: "Edit a kid's list" };
 
@@ -20,16 +17,8 @@ export default function KidListPage({ params }: PageProps<"/members/[memberId]/e
       <Suspense>
         <SignedInHeader />
       </Suspense>
-      <SlimBand />
-      <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
-        <Link
-          href={KIDS_PATH}
-          className="-ml-1.5 inline-flex min-h-11 items-center gap-1 font-bold text-ink-soft no-underline"
-        >
-          <Icon name="back" />
-          <span>Kids</span>
-        </Link>
-        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-panel" />}>
+      <main>
+        <Suspense fallback={<ListEditorLoading />}>
           <KidList params={params} />
         </Suspense>
       </main>
@@ -41,5 +30,7 @@ async function KidList({ params }: Pick<PageProps<"/members/[memberId]/edit">, "
   const kidId = memberIdInput.safeParse((await params).memberId);
   if (!kidId.success) notFound();
   const { kid, items, draftsWaiting } = await getKidListEditor(kidId.data);
-  return <MyListEditor items={items} kid={kid} draftsWaiting={draftsWaiting} />;
+  return (
+    <MyListEditor items={items} cloth={clothFor(kid.id)} kid={kid} draftsWaiting={draftsWaiting} />
+  );
 }

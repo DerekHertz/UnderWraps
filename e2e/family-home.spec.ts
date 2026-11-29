@@ -6,6 +6,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { wrapSignals } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
 import { personPage, seedFamily, signInAs, type Adult } from "./seed";
 import { PORT, TEST_AUTH_URL } from "./servers";
@@ -199,28 +200,31 @@ test("opening a member shows their items", async ({ page, browser }, testInfo) =
   await page.goto("/");
   await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
   await expect(page).toHaveURL(MEMBER_URL);
-  await expect(page.getByRole("heading", { level: 1, name: "Ben Okafor's list" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Ben Okafor", exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("6 wishes").filter({ visible: true })).toBeVisible();
 
   const pile = page.getByRole("list", { name: "Ben Okafor's wishes" });
-  await expect(pile.getByRole("button")).toHaveText(BEN_WISHES.map((w) => new RegExp(w.title)));
-  const columns = await pile.evaluate(
-    (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
-  );
+  await expect(pile.locator("[data-wish] h2")).toHaveText(BEN_WISHES.map((w) => w.title));
+  await expect(pile.locator("[data-wish] button.wrap")).toHaveCount(BEN_WISHES.length);
+  const columns = await page
+    .locator(".pile")
+    .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
   expect(testInfo.project.name === "phone" ? [2] : [4, 5]).toContain(columns);
   await shoot(page, testInfo, "list-filled");
 
-  await pile.getByRole("button", { name: /Le Creuset/ }).click();
+  await pile.getByRole("button", { name: /^Le Creuset/ }).click();
   const detail = page.getByRole("dialog");
   await expect(detail.getByRole("heading", { name: BEN_WISHES[0].title })).toBeVisible();
   await expect(detail.getByText("$210")).toBeVisible();
   await expect(detail.getByText("The small one! Mine finally chipped.")).toBeVisible();
-  await expect(detail.getByRole("link", { name: "View product" })).toHaveAttribute(
-    "href",
-    BEN_WISHES[0].url,
-  );
-  // Nothing is claimed yet: no claim tags, and the claim control offers it (#9).
+  await expect(
+    detail.getByRole("link", { name: new URL(BEN_WISHES[0].url).hostname.replace(/^www\./, "") }),
+  ).toHaveAttribute("href", BEN_WISHES[0].url);
+  // Nothing is claimed yet: every wish open, no chips, and the claim control offers it (#9).
   await expect(page.locator(".claim-tag")).toHaveCount(0);
+  await expect(wrapSignals(page)).toHaveCount(0);
   await expect(detail.getByRole("button", { name: "I'll get this" })).toBeEnabled();
   await ben.context().close();
 });
@@ -231,7 +235,9 @@ test("empty member list shows empty state", async ({ page, browser }, testInfo) 
 
   await page.goto("/");
   await memberCards(page).filter({ hasText: "Ben Okafor" }).getByRole("link").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Ben Okafor's list" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Ben Okafor", exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("heading", { level: 2, name: "Ben Okafor hasn't added anything yet" }),
   ).toBeVisible();

@@ -6,6 +6,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { KITE, LAMP, MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
+import { openToEdit } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
 import { openAs, seedFamily } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
@@ -134,14 +135,20 @@ Also the mug again: ${link(MUG)} and socks, no link`;
   await page.getByRole("link", { name: "See my list" }).click();
   const cards = page.getByRole("list", { name: "My wishes" }).getByRole("listitem");
   await expect(cards).toHaveCount(2);
-  await expect(cards.first()).toContainText(`Top wish${MUG.title}, blue`);
-  await expect(cards.first()).toContainText("The blue one, please");
+  await expect(cards.first()).toContainText(`${MUG.title}, blue`);
+  await expect(cards.first()).toContainText("Top wish");
   await expect(cards.first()).toContainText(MUG.shown);
   await expect(cards.nth(1)).toContainText(LAMP.title);
   await expect(cards.nth(1)).toContainText(LAMP.shown);
+  await expect(cards.nth(1)).not.toContainText("Top wish");
   await expectPicture(cards.first());
   await expect(page.getByText(KITE.title)).toHaveCount(0);
   await shoot(page, testInfo, "import-saved");
+  // The note went with it: the wish opens to edit with it filled in.
+  const saved = await openToEdit(page, `${MUG.title}, blue`);
+  await expect(saved.getByLabel(/Note for your family/)).toHaveValue("The blue one, please");
+  await saved.getByRole("button", { name: "Cancel" }).click();
+  await expect(saved).toBeHidden();
 
   // Each page was fetched once, by the server, for this import.
   expect(PRODUCTS_FETCHED() - before).toBe(3);
@@ -199,10 +206,12 @@ test("/add?url= opens a new wish with the link looked up; add a note and a top w
   await sheet.getByRole("button", { name: "Add to my list" }).click();
   await expect(sheet).toBeHidden();
   const card = page.getByRole("list", { name: "My wishes" }).getByRole("listitem");
-  await expect(card).toContainText(`Top wish${MUG.title}`);
-  await expect(card).toContainText("Any colour");
+  await expect(card).toContainText(MUG.title);
+  await expect(card).toContainText("Top wish");
   await page.reload();
   await expect(page.getByRole("dialog")).toBeHidden();
+  const added = await openToEdit(page, MUG.title);
+  await expect(added.getByLabel(/Note for your family/)).toHaveValue("Any colour");
 });
 
 test("a text-only share (many Android apps) uses the first link in the text", async ({

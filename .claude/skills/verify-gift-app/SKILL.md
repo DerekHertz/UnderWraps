@@ -37,42 +37,42 @@ Before driving anything by hand, or when a run looks odd, check read-only:
 
 The journey is `verify/journey.spec.ts`: one test per viewport project (`phone` 390x844, `laptop` 1440x900), run one after the other against one server. `verify/steps.ts` wraps each step so it gets a result and a screenshot, and a failure names the step. Steps (the ids are what the summary prints):
 
-| #   | id                          | who / what                                                                  |
-| --- | --------------------------- | --------------------------------------------------------------------------- |
-| 01  | `sign-in`                   | Ann signs in through the test form                                          |
-| 02  | `create-family`             | Ann creates the Whitfield family                                            |
-| 03  | `copy-invite`               | Ann copies the invite link (real clipboard, read back)                      |
-| 04  | `second-user-joins`         | Ben opens the invite signed out, signs in, joins                            |
-| 05  | `add-kid`                   | Ann adds Maya on `/kids`                                                    |
-| 06  | `add-items`                 | Ann adds 3 wishes on `/my-list`, one ticked "Top wish" (#53)                |
-| 07  | `add-kid-items`             | Ann adds 2 wishes to Maya's list                                            |
-| 08  | `autofill-link`             | Ann pastes a fixture-shop link; name, price and picture fill in (#51)       |
-| 09  | `picture-on-list`           | Ann saves it; her card shows the picture                                    |
-| 10  | `browse-member-list`        | Ben opens Ann's list: top wish first, tagged; the mug's tag has a picture   |
-| 11  | `picture-in-detail`         | Ben unties the mug; the detail shows the picture                            |
-| 12  | `unwrap-tile`               | Ben unties a gift tile                                                      |
-| 13  | `claim`                     | Ben claims it                                                               |
-| 14  | `mark-bought`               | Ben marks it bought and opens it to chip-in (#52)                           |
-| 15  | `owner-view-no-claims`      | Ann's pages show no claim, and her network responses carry none (see below) |
-| 16  | `unclaim`                   | Ben unclaims it, confirming since it's bought                               |
-| 17  | `manager-sees-kid-claims`   | Ben claims for Maya; Ann, her manager, sees "Ben Okafor is getting it"      |
-| 18  | `chip-in`                   | Ben opens Maya's LEGO to chip-in; Ann chips in                              |
-| 19  | `shopping-list`             | Ben's shopping list: a solo gift bought, the group gift not counted         |
-| 20  | `shopping-list-contributor` | Ann's shopping list, from Account: in on Ben's group gift                   |
-| 21  | `leave-blocked`             | Ann, Maya's only manager, opens Leave family; the sheet names Maya (#50)    |
-| 22  | `leave-family`              | Cleo joins, leaves from Account, lands on "Start your family"               |
-| 23  | `remove-member`             | Cleo rejoins; Ben sees no Remove; Ann (creator) removes Cleo from her page  |
-| 24  | `import-links`              | Ben pastes a note with 3 shop links + noise; 3 drafts fill in (#59)         |
-| 25  | `import-review`             | Ben adds one (note, top wish), discards one, adds the rest with "Add all"   |
-| 26  | `share-add`                 | Ben opens `/add?text=...<link>`; the new-wish sheet fills in; he adds it    |
-| 27  | `account`                   | Ben opens Account from the header, renames himself; both homes show it      |
-| 28  | `sign-out`                  | Ben signs out from Account; `/` sends him back to sign-in                   |
+| #   | id                          | who / what                                                                   |
+| --- | --------------------------- | ---------------------------------------------------------------------------- |
+| 01  | `sign-in`                   | Ann signs in through the test form                                           |
+| 02  | `create-family`             | Ann creates the Whitfield family                                             |
+| 03  | `copy-invite`               | Ann copies the invite link (real clipboard, read back)                       |
+| 04  | `second-user-joins`         | Ben opens the invite signed out, signs in, joins                             |
+| 05  | `add-kid`                   | Ann adds Maya on `/kids`                                                     |
+| 06  | `add-items`                 | Ann adds 3 wishes on `/my-list`, one ticked "Top wish" (#53)                 |
+| 07  | `add-kid-items`             | Ann adds 2 wishes to Maya's list                                             |
+| 08  | `autofill-link`             | Ann pastes a fixture-shop link; name, price and picture fill in (#51)        |
+| 09  | `picture-on-list`           | Ann saves it; her bundle shows the picture                                   |
+| 10  | `browse-member-list`        | Ben opens Ann's list: top wish first, tagged; the mug's bundle has a picture |
+| 11  | `picture-in-detail`         | Ben unties the mug; the opened wish shows the picture                        |
+| 12  | `unwrap-tile`               | Ben unties a wish bundle                                                     |
+| 13  | `claim`                     | Ben claims it                                                                |
+| 14  | `mark-bought`               | Ben marks it bought and opens it to chip-in (#52)                            |
+| 15  | `owner-view-no-claims`      | Ann's pages show no claim, and her network responses carry none (see below)  |
+| 16  | `unclaim`                   | Ben unclaims it, confirming since it's bought                                |
+| 17  | `manager-sees-kid-claims`   | Ben claims for Maya; Ann, her manager, sees the chip "Ben has it"            |
+| 18  | `chip-in`                   | Ben opens Maya's LEGO to chip-in; Ann chips in                               |
+| 19  | `shopping-list`             | Ben's shopping list: a solo gift bought, the group gift not counted          |
+| 20  | `shopping-list-contributor` | Ann's shopping list, from Account: in on Ben's group gift                    |
+| 21  | `leave-blocked`             | Ann, Maya's only manager, opens Leave family; the sheet names Maya (#50)     |
+| 22  | `leave-family`              | Cleo joins, leaves from Account, lands on "Start your family"                |
+| 23  | `remove-member`             | Cleo rejoins; Ben sees no Remove; Ann (creator) removes Cleo from her page   |
+| 24  | `import-links`              | Ben pastes a note with 3 shop links + noise; 3 drafts fill in (#59)          |
+| 25  | `import-review`             | Ben adds one (note, top wish), discards one, adds the rest with "Add all"    |
+| 26  | `share-add`                 | Ben opens `/add?text=...<link>`; the new-wish sheet fills in; he adds it     |
+| 27  | `account`                   | Ben opens Account from the header, renames himself; both homes show it       |
+| 28  | `sign-out`                  | Ben signs out from Account; `/` sends him back to sign-in                    |
 
 A failing step blocks the rest (they print `SKIP`, blocked by the first failure), except steps 15, 16, 18, 19, 20, 22 and 23, which never block: an owner-view, unclaim, chip-in, shopping-list, leave or remove failure is reported alongside everything after it, so the later steps still run (17 claims a different wish on a different list; 24 to 28 don't involve Cleo).
 
 Owner view (step 15) reuses the approach of `e2e/claim-redaction.spec.ts`: `e2e/responses.ts` `recordResponses()` records every HTML, RSC and server-action response Ann's browser receives while she does a full load, a client navigation and a server action (editing a price). It asserts the claimed wish was rendered in Ann's own `/my-list` responses of all three channels (`GET html`, `GET rsc`, `POST rsc`; the family home doesn't count), no response contains the claim id (read from the test-only `/test/my-claims` page on Ben's side: evidence, not a driving shortcut), none matches `/claim/i` or mentions bought or a group gift (`bought`, `chip in`, `group gift`, `contribut`, `organiz`), and her own `/my-list` responses never name Ben. The family home legitimately names Ben as a member, so the name check is limited to the list.
 
-Selectors are ARIA roles and accessible names (`getByRole("form", { name: "Test sign-in" })`, the `Family members` and `Maya's wishes` lists, the dialog buttons "I'll get this" and "Unclaim"), plus `button.gift` for tiles. Per-feature recipes, preconditions and traps are in [features/](features/README.md); keep them current when UI copy changes.
+Selectors are ARIA roles and accessible names (`getByRole("form", { name: "Test sign-in" })`, the `Family members` and `Maya's wishes` lists, the dialog buttons "I'll get this" and "Unclaim"), plus the bundle handles in `e2e/bundles.ts` (`[data-wish]`, `button.wrap`, `[data-chip]`). Per-feature recipes, preconditions and traps are in [features/](features/README.md); keep them current when UI copy changes.
 
 ## Evidence
 

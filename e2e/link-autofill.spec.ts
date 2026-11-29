@@ -6,6 +6,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { MUG, startFixtureShop, type FixtureShop } from "./fixture-shop";
+import { bundleOf } from "./bundles";
 import { openAs, seedFamily } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
@@ -118,15 +119,22 @@ test("a link to a private address fills nothing and is never fetched", async ({
   await ownerOnMyList(page, testInfo, "Sam");
   const sheet = await openAdd(page);
   const before = shop.requests.length;
+  // The status line holds its space before any answer, so the answer never pushes the form's
+  // buttons down under a finger.
+  const status = sheet.getByTestId("link-lookup");
+  const statusHeight = async () => (await status.boundingBox())!.height;
+  const idleHeight = await statusHeight();
   await pasteLink(page, sheet, `http://127.0.0.1:${shop.port}/mug`);
   await expect(sheet.getByRole("status")).toHaveText(
     "Couldn't read details from that link. Fill them in yourself.",
   );
+  // The longest answer, even wrapped to two lines on a phone, fits the space held for it.
+  expect(await statusHeight()).toBe(idleHeight);
   await expect(sheet.getByLabel("What is it?")).toHaveValue("");
   expect(shop.requests.length).toBe(before);
 });
 
-test("a broken picture falls back to the plain card, tile and detail", async ({
+test("a broken picture falls back to the plain window, on both piles and in the detail", async ({
   page,
 }, testInfo) => {
   test.slow();
@@ -142,7 +150,7 @@ test("a broken picture falls back to the plain card, tile and detail", async ({
   await page.getByRole("button", { name: "Seed" }).click();
   await expect(page).toHaveURL(`${TEST_AUTH_URL}/`);
 
-  // The owner's cards.
+  // The owner's own pile.
   await page.goto("/my-list");
   const cards = page.getByRole("list", { name: "My wishes" }).getByRole("listitem");
   await expectPicture(cards.filter({ hasText: MUG.title }));
@@ -150,16 +158,17 @@ test("a broken picture falls back to the plain card, tile and detail", async ({
     0,
   );
 
-  // Robin's list as the family sees it: wrapped tiles, then the detail.
+  // Robin's list as the family sees it: bundles, then the opened wish.
   await page.goto("/");
   await page
     .getByRole("list", { name: "Family members" })
     .getByRole("link", { name: /^Robin/ })
     .click();
-  await expect(page.getByRole("heading", { level: 1, name: "Robin's list" })).toBeVisible();
-  const tile = (title: string) => page.locator("button.gift").filter({ hasText: title });
+  await expect(page.getByRole("heading", { level: 1, name: "Robin", exact: true })).toBeVisible();
+  const tile = (title: string) => bundleOf(page, title);
   await expectPicture(tile(MUG.title));
-  await expect(tile("Box kite").locator(".t-photo")).toHaveCount(0);
+  await expect(tile("Box kite").locator("[data-product-image]")).toHaveCount(0);
+  await expect(tile("Box kite").locator(".photo.none")).toBeVisible();
   await shoot(page, testInfo, "picture-tiles");
 
   await tile("Box kite").click();

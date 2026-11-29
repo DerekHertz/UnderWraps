@@ -18,10 +18,10 @@ import {
 } from "@/family/store";
 import {
   getFamilyHomeView,
-  getListView,
+  getGiverList,
   type FamilyHomeView,
+  type GiverListView,
   type Viewer,
-  type ViewerListView,
 } from "./listView";
 import { MY_LIST_PATH } from "./paths";
 
@@ -83,7 +83,8 @@ export async function memberPage(rawMemberId: string): Promise<MemberPage> {
  */
 export async function getMemberList(rawMemberId: string): Promise<{
   viewerId: MemberId;
-  list: ViewerListView;
+  /** With whose cloth each claimed wish is tied in. */
+  list: GiverListView;
   /** Only for the family's creator looking at another adult: kids that would block removing them. */
   removal: { blockedBy: BlockingKid[] } | null;
 }> {
@@ -91,10 +92,10 @@ export async function getMemberList(rawMemberId: string): Promise<{
   if (page.to === "sign-in") redirect(SIGN_IN_PATH);
   if (page.to === "my-list") redirect(MY_LIST_PATH);
   if (page.to === "not-found") notFound();
-  const view = await getListView(await getDb(), page.viewer, page.memberId);
-  if (!view) notFound();
-  if (view.viewerIs === "owner") redirect(MY_LIST_PATH);
   const db = await getDb();
+  // Null too for the viewer's own list, which memberPage already sent to /my-list.
+  const view = await getGiverList(db, page.viewer, page.memberId);
+  if (!view) notFound();
   const removable =
     view.owner.kind === "adult" &&
     (await isFamilyCreator(db, page.viewer.familyId, page.viewer.id));
