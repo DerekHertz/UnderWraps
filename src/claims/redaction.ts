@@ -1,4 +1,6 @@
 import type { VisibleClaim } from "@/db/claims";
+import type { ItemId } from "@/db/ids";
+import { clothFor, type Cloth } from "@/ui/cloth/cloth";
 import type {
   ItemClaim,
   ItemGroup,
@@ -73,4 +75,18 @@ function groupAsSeenBy(claim: VisibleClaim, viewer: Viewer, byMe: boolean): Item
     imIn,
     names: byMe || imIn ? [claim.claimerName, ...contributors.map((c) => c.name)] : null,
   };
+}
+
+/**
+ * Whose cloth each claimed wish is tied in on a giver's pile (DESIGN.md "The wish bundle"): the
+ * claimer's, the organizer's for a group gift. It comes from the claimer's id without carrying it,
+ * and is the same cloth the whole family already sees on that person's bundle. The owner gets an
+ * empty map: their pile shows every wish open, in their own cloth.
+ */
+export function wrapClothsFor(
+  list: UnredactedList,
+  viewer: Viewer,
+): Partial<Record<ItemId, Cloth>> {
+  if (list.owner.id === viewer.id) return {};
+  return Object.fromEntries(list.claims.map((c) => [c.itemId, clothFor(c.claimerMemberId)]));
 }

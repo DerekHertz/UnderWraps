@@ -21,7 +21,7 @@ Preconditions:
 - Ann is a signed-in family member (after `create-family`).
 
 - **Add the kid.** `ann.goto("/kids")`, fill `Kid's name` with `Maya`, choose `Add kid`. A row in the `Kids I manage` list contains `Maya`.
-- **Fill her list.** Choose `Edit Maya's list`; heading `Maya's list`. For each wish: click the `add-wish` test id (`Add a wish` / `Add a first wish`), fill `Product link`, `What is it?`, `Price`, choose `Add to Maya's list`. Each appears in the `Maya's wishes` list with its price and a link to the product's host.
+- **Fill her list.** Choose `Edit Maya's list`; heading `Maya's list`. For each wish: click the `add-wish` test id (`Add a wish` / `Add a first wish`), fill `Product link`, `What is it?`, `Price`, choose `Add to Maya's list`. Each appears in the `Maya's wishes` list, an open bundle in Maya's cloth with its price; opened, its edit form holds the product link.
 - **Proof.** Screenshots `05-add-kid`, `07-add-kid-items`.
 
 ## Gotchas

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DYES, DYE_NAMES, headerWash, overlay } from "./cloth/cloth";
 import { contrastRatio } from "./contrast";
-import { REDUCED_MS, SHEET_MS, UNWRAP_MS } from "./motion";
+import { OPEN_AFTER_MS, REDUCED_MS, SHEET_MS, UNTIE_MS } from "./motion";
 
 // Read the real theme file, so the test checks what ships, not a copy of it.
 const theme = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
@@ -132,10 +132,13 @@ describe("design tokens", () => {
   });
 
   it("JavaScript motion constants match the CSS duration tokens", () => {
-    expect(token("duration-unwrap")).toBe(`${UNWRAP_MS}ms`);
+    expect(token("duration-untie")).toBe(`${UNTIE_MS}ms`);
+    expect(token("duration-open-after")).toBe(`${OPEN_AFTER_MS}ms`);
     expect(token("duration-sheet")).toBe(`${SHEET_MS}ms`);
     expect(token("duration-reduced")).toBe(`${REDUCED_MS}ms`);
-    expect(UNWRAP_MS).toBe(600);
+    // DESIGN.md "The untie": clip-path over 0.5s, the wish opens after 380ms.
+    expect(UNTIE_MS).toBe(500);
+    expect(OPEN_AFTER_MS).toBe(380);
     expect(REDUCED_MS).toBeLessThanOrEqual(150);
   });
 });
@@ -212,5 +215,43 @@ describe("white text on every dye's cloth header", () => {
       else
         expect(contrastRatio("#ffffff", overlay(bg, fg, (mids[dye] - 1) / 100))).toBeLessThan(4.5);
     }
+  });
+});
+
+describe("state chips on every dye", () => {
+  // DESIGN.md: every wrap state has a text chip, so meaning never rests on the cloth alone, and the
+  // chip has to read wherever it lands. A chip sits on a bundle's mat or flap, in any of the nine
+  // dyes, over the dye itself or a line of its tint. Each chip's background is laid over each of
+  // those and its text checked against the result, in both modes, for both chips: someone else's
+  // (the chip colour) and yours (night ink, white text). The backgrounds must be opaque #rrggbb
+  // tokens: a translucent chip would let the cloth through and fail here.
+  const chip = readFileSync(new URL("./StateChip.tsx", import.meta.url), "utf8");
+
+  it("StateChip paints with the tokens checked here", () => {
+    expect(chip).toContain('"bg-night-ink text-white');
+    expect(chip).toContain('"bg-chip text-chip-ink"');
+  });
+
+  const VARIANTS = [
+    ["someone else's", "chip", "chip-ink"],
+    ["yours", "night-ink", "white"],
+  ] as const;
+
+  describe.each([
+    ["light", token],
+    ["dark", darkToken],
+  ] as const)("%s mode", (_mode, read) => {
+    it.each(
+      VARIANTS.flatMap(([name, bg, ink]) =>
+        DYE_NAMES.flatMap((dye) => [
+          [name, dye, "dye", bg, ink, `color-dye-${dye}`],
+          [name, dye, "tint", bg, ink, `color-dye-${dye}-tint`],
+        ]),
+      ),
+    )("%s chip on %s (its %s): AA 4.5:1", (_name, _dye, _part, bg, ink, under) => {
+      expect(read(`color-${bg}`)).toMatch(/^#[0-9a-f]{6}$/i);
+      const ground = overlay(read(`color-${bg}`), read(under), 1);
+      expect(contrastRatio(read(`color-${ink}`), ground)).toBeGreaterThanOrEqual(4.5);
+    });
   });
 });

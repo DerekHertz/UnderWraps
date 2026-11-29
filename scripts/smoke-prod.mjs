@@ -4,6 +4,13 @@
 import { pathToFileURL } from "node:url";
 
 /**
+ * A product photo the /dev gallery really shows (src/app/dev/ui/fixtures.ts), served by
+ * src/app/dev/img/[name]/route.ts. That handler checks the gallery's gate on its own, apart from the
+ * /dev pages' shared layout, so it gets its own check, with a file that exists.
+ */
+export const DEV_IMAGE = "/dev/img/dutch-oven.jpg";
+
+/**
  * Each check is a GET and a verdict on its response and the site's origin: null when it passes,
  * else what went wrong.
  */
@@ -33,6 +40,11 @@ const CHECKS = [
   {
     name: "/dev/ui returns 404",
     path: "/dev/ui",
+    verdict: async (res) => (res.status === 404 ? null : `status ${res.status}, expected 404`),
+  },
+  {
+    name: `${DEV_IMAGE} (a gallery photo that exists) returns 404`,
+    path: DEV_IMAGE,
     verdict: async (res) => (res.status === 404 ? null : `status ${res.status}, expected 404`),
   },
   {

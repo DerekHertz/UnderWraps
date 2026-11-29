@@ -6,7 +6,6 @@ import type { BlockingKid } from "@/family/store";
 import type { MemberId } from "@/db/ids";
 import { wishCount } from "@/lists/labels";
 import { Button, buttonClasses } from "@/ui/Button";
-import { cx } from "@/ui/cx";
 import { FamilyChanged } from "@/ui/FamilyChanged";
 import { Icon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
@@ -34,7 +33,7 @@ export function RemoveMember({ member, blockedBy }: { member: Target; blockedBy:
       <button
         ref={opener}
         type="button"
-        className={cx(buttonClasses("plain", "sm"), "-ml-3")}
+        className={buttonClasses("on-cloth", "sm")}
         onClick={() => {
           setShowing((n) => n + 1);
           setOpen(true);

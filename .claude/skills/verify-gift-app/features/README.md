@@ -10,7 +10,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Driving conventions
 
-- Prefer ARIA roles and accessible names over CSS selectors or DOM position. The one CSS handle is `button.gift` for a wish tile.
+- Prefer ARIA roles and accessible names over CSS selectors or DOM position. The CSS handles are the wish bundle's (#71): `[data-wish]` for a wish, `button.wrap` for its bundle and `[data-chip]` for its state chip, wrapped up in `e2e/bundles.ts`.
 - Three people, three browser contexts (own cookies), same viewport. Ann owns (created) the family; Ben joins by invite; Cleo joins, leaves, rejoins and is removed.
 - Every step asserts the resulting state, then takes one screenshot per viewport into `verification-artifacts/<timestamp>/<viewport>/NN-<id>.png`.
 - The dev server compiles each route on first visit, so expectations wait up to 20 seconds.

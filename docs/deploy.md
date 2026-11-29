@@ -124,6 +124,7 @@ Use the same `https://<domain>` for every check.
    - `/sign-in` answers 200 with Google sign-in and no test form.
    - `/api/auth/providers` lists Google only. This and the check above prove the test-only sign-in is off.
    - `/dev/ui` answers 404.
+   - `/dev/img/dutch-oven.jpg`, a gallery photo that exists, answers 404. Its handler checks the gallery's gate on its own.
    - `/test/seed-list` answers 404 or redirects to this site's own `/sign-in`. This proves only that a signed-out visitor never sees the seed form, not that the route is gone.
 
 2. On your phone, open `https://<domain>`. Sign in with Google. Create the family, or join it with an invite link.

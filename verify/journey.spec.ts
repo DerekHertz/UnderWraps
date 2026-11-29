@@ -7,6 +7,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { KITE, LAMP, MUG, startFixtureShop } from "../e2e/fixture-shop";
+import { bundleOf, chipOf, openToEdit, wishItem, wrapSignals } from "../e2e/bundles";
 import { recordResponses } from "../e2e/responses";
 import { recorder } from "./steps";
 
@@ -83,16 +84,17 @@ async function openList(page: Page, name: string) {
     .getByRole("list", { name: "Family members" })
     .getByRole("link", { name: new RegExp(`^${name}`) })
     .click();
-  await expect(page.getByRole("heading", { level: 1, name: `${name}'s list` })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
 }
 
+/** A wish on the pile (#71): its list item, holding the bundle, title, price and chip. */
 function tile(page: Page, title: string) {
-  return page.locator("button.gift").filter({ hasText: title });
+  return wishItem(page, title);
 }
 
-/** Unties `title` and returns its detail. */
+/** Unties `title` and returns the opened wish. */
 async function openGift(page: Page, title: string) {
-  await tile(page, title).click();
+  await bundleOf(page, title).click();
   const detail = page.getByRole("dialog");
   await expect(detail.getByRole("heading", { name: title })).toBeVisible();
   return detail;
@@ -125,10 +127,12 @@ async function addWish(page: Page, wish: Wish, submit: string, listName: string)
   await expect(sheet).toBeHidden();
   const card = page.getByRole("list", { name: listName }).getByRole("listitem");
   await expect(card.filter({ hasText: wish.title })).toContainText(wish.shown);
-  if (wish.top) await expect(card.first()).toContainText(`Top wish${wish.title}`);
-  await expect(
-    card.filter({ hasText: wish.title }).getByRole("link", { name: new URL(wish.url).hostname }),
-  ).toHaveAttribute("href", wish.url);
+  if (wish.top) await expect(card.first()).toContainText(`${wish.title}${wish.shown}Top wish`);
+  // Saved with its link: the bundle opens to edit with it.
+  const edit = await openToEdit(page, wish.title);
+  await expect(edit.getByLabel("Product link")).toHaveValue(wish.url);
+  await edit.getByRole("button", { name: "Cancel" }).click();
+  await expect(edit).toBeHidden();
 }
 
 test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) => {
@@ -243,11 +247,11 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
 
     await step("browse-member-list", "Ben browses Ann's list", ben, async () => {
       await openList(ben, "Ann Whitfield");
-      await expect(ben.locator("button.gift")).toHaveCount(ANN_WISHES.length + 1);
+      await expect(ben.locator("[data-wish] button.wrap")).toHaveCount(ANN_WISHES.length + 1);
       for (const wish of ANN_WISHES) await expect(tile(ben, wish.title)).toBeVisible();
       // Ann's top wish comes first, tagged; the rest (the mug last) keep the order she added them in.
       const order = [...ANN_WISHES.filter((w) => w.top), ...ANN_WISHES.filter((w) => !w.top), MUG];
-      await expect(ben.locator("button.gift .t-title")).toHaveText(order.map((w) => w.title));
+      await expect(ben.locator("[data-wish] h2")).toHaveText(order.map((w) => w.title));
       for (const wish of ANN_WISHES) {
         await expect(tile(ben, wish.title).getByText("Top wish")).toHaveCount(wish.top ? 1 : 0);
       }
@@ -276,7 +280,7 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
       await expect(detail.getByText("Claimed by you")).toBeVisible();
       await expect(detail.getByRole("button", { name: "Unclaim" })).toBeVisible();
       await closeGift(ben);
-      await expect(tile(ben, v60.title)).toContainText("Claimed by you");
+      await expect(chipOf(ben, v60.title)).toHaveText("Yours");
     });
 
     await step("mark-bought", "Ben marks it bought and opens it to chip-in", ben, async () => {
@@ -286,7 +290,8 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
       await detail.getByRole("button", { name: "Open to chip-in" }).click();
       await expect(detail.getByText("Group gift · 1 in")).toBeVisible();
       await closeGift(ben);
-      await expect(tile(ben, v60.title)).toContainText("Bought by you");
+      await expect(tile(ben, v60.title)).toHaveAttribute("data-form", "bought");
+      await expect(chipOf(ben, v60.title)).toHaveText("Yours · bought");
     });
 
     // The claim is live. Ann, whose wish it is, must not learn of it by any channel.
@@ -313,15 +318,16 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
           .click();
         await expect(ann.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
         // A server action: the edit re-renders My list into the action's response.
-        await ann.getByRole("button", { name: `Edit ${ANN_WISHES[1].title}` }).click();
-        const sheet = ann.getByRole("dialog");
+        const sheet = await openToEdit(ann, ANN_WISHES[1].title);
         await sheet.getByLabel("Price").fill("27");
         await sheet.getByRole("button", { name: "Save changes" }).click();
         await expect(sheet).toBeHidden();
         await expect(ann.getByText("$27")).toBeVisible();
         await expect(ann.getByText(v60.title)).toBeVisible();
         await expect(ann.locator(".claim-tag")).toHaveCount(0);
-        await expect(ann.getByText(/getting it|Claimed/)).toHaveCount(0);
+        await expect(ann.locator("[data-wish]")).toHaveCount(ANN_WISHES.length + 1);
+        await expect(wrapSignals(ann)).toHaveCount(0);
+        await expect(ann.getByText(/getting it|Claimed|has it|Yours/)).toHaveCount(0);
 
         const all = await responses();
         // Ann's own list, however it was reached. The family home also came down and carries no
@@ -367,7 +373,8 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await ask.getByRole("button", { name: "Yes, unclaim" }).click();
         await expect(detail.getByRole("button", { name: "I'll get this" })).toBeEnabled();
         await closeGift(ben);
-        await expect(tile(ben, v60.title).locator(".claim-tag")).toHaveCount(0);
+        await expect(chipOf(ben, v60.title)).toHaveCount(0);
+        await expect(tile(ben, v60.title)).toHaveAttribute("data-form", "open");
       },
       { blocking: false },
     );
@@ -385,8 +392,8 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
 
         await openList(ann, "Maya");
         await expect(ann.getByText("Managed by you ·")).toBeVisible();
-        await expect(tile(ann, MAYA_WISHES[0].title)).toContainText("Ben Okafor is getting it");
-        await expect(tile(ann, MAYA_WISHES[1].title).locator(".claim-tag")).toHaveCount(0);
+        await expect(chipOf(ann, MAYA_WISHES[0].title)).toHaveText("Ben has it");
+        await expect(chipOf(ann, MAYA_WISHES[1].title)).toHaveCount(0);
       },
     );
 
@@ -403,7 +410,8 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await closeGift(ben);
 
         await ann.reload();
-        await expect(tile(ann, MAYA_WISHES[0].title)).toContainText("Group gift · 1 in");
+        await expect(tile(ann, MAYA_WISHES[0].title)).toHaveAttribute("data-form", "chip-in");
+        await expect(chipOf(ann, MAYA_WISHES[0].title)).toHaveText("Ben · open to chip in");
         const detail = await openGift(ann, MAYA_WISHES[0].title);
         await detail.getByRole("button", { name: "Chip in" }).click();
         await expect(detail.getByText("Group gift · 2 in · you're in")).toBeVisible();
@@ -581,9 +589,13 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await ben.getByRole("link", { name: "See my list" }).click();
         const cards = ben.getByRole("list", { name: "My wishes" }).getByRole("listitem");
         await expect(cards).toHaveCount(2);
-        await expect(cards.first()).toContainText(`Top wish${MUG.title}`);
-        await expect(cards.first()).toContainText("The blue one");
+        await expect(cards.first()).toContainText(`${MUG.title}${MUG.shown}Top wish`);
         await expect(cards.nth(1)).toContainText(LAMP.shown);
+        // The note went with it: the bundle opens to edit with it filled in.
+        const saved = await openToEdit(ben, MUG.title);
+        await expect(saved.getByLabel(/Note for your family/)).toHaveValue("The blue one");
+        await saved.getByRole("button", { name: "Cancel" }).click();
+        await expect(saved).toBeHidden();
       },
     );
 

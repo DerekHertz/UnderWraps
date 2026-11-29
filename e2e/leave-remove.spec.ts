@@ -346,7 +346,7 @@ test("Esc while a removal is in flight can't close the sheet, and the removal st
 
   await ann.goto("/");
   await members(ann).filter({ hasText: "Ben" }).getByRole("link").click();
-  await expect(ann.getByRole("heading", { level: 1, name: "Ben's list" })).toBeVisible();
+  await expect(ann.getByRole("heading", { level: 1, name: "Ben", exact: true })).toBeVisible();
   await ann.getByRole("button", { name: "Remove from family" }).click();
   const sheet = ann.getByRole("dialog");
   const action = await holdNextAction(ann, new URL(ann.url()).pathname);
@@ -380,13 +380,13 @@ test("the creator removes a member from their page; others don't see Remove", as
   // Ben isn't the creator: no Remove on Dev's page.
   await ben.goto("/");
   await members(ben).filter({ hasText: "Dev" }).getByRole("link").click();
-  await expect(ben.getByRole("heading", { level: 1, name: "Dev's list" })).toBeVisible();
+  await expect(ben.getByRole("heading", { level: 1, name: "Dev", exact: true })).toBeVisible();
   await expect(ben.getByRole("button", { name: "Remove from family" })).toHaveCount(0);
 
   // Ann is.
   await ann.goto("/");
   await members(ann).filter({ hasText: "Ben" }).getByRole("link").click();
-  await expect(ann.getByRole("heading", { level: 1, name: "Ben's list" })).toBeVisible();
+  await expect(ann.getByRole("heading", { level: 1, name: "Ben", exact: true })).toBeVisible();
   await ann.getByRole("button", { name: "Remove from family" }).click();
   const sheet = ann.getByRole("dialog");
   await expect(sheet.getByRole("heading", { name: "Remove Ben from the family?" })).toBeVisible();
