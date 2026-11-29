@@ -88,7 +88,7 @@ async function pileRows(viewer: Page, owner: string, browser: Browser, testInfo:
   const listPath = new URL(viewer.url()).pathname;
   const loaded = {
     filter: (await box(viewer, "main .pile-toolbar")).y,
-    pile: (await box(viewer, "main .pile")).y,
+    pile: (await box(viewer, "main .pile:not([data-skeleton])")).y,
   };
   const loadingPage = await withoutScripts(viewer, browser, testInfo);
   await loadingPage.goto(listPath);
