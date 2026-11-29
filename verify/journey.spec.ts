@@ -100,13 +100,19 @@ async function openGift(page: Page, title: string) {
   return detail;
 }
 
-/** The picture box inside `scope` has loaded a real image. */
+/**
+ * Every picture box inside `scope` has loaded a real image: on a bundle, its one; in the new-wish
+ * sheet, the picture field's and the preview bundle's.
+ */
 async function expectPicture(scope: Locator) {
-  const img = scope.locator("[data-product-image] img");
-  await expect(img).toBeVisible();
-  await expect
-    .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
-    .toBeGreaterThan(0);
+  const imgs = scope.locator("[data-product-image] img");
+  await expect(imgs.first()).toBeVisible();
+  for (const img of await imgs.all()) {
+    await expect(img).toBeVisible();
+    await expect
+      .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBeGreaterThan(0);
+  }
 }
 
 async function closeGift(page: Page) {

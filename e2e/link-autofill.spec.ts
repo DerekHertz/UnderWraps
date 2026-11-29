@@ -73,13 +73,19 @@ async function pasteLink(page: Page, sheet: Locator, text: string) {
   await expect(sheet.getByLabel("Product link")).toHaveValue(text);
 }
 
-/** The picture box inside `scope` has loaded a real image. */
+/**
+ * Every picture box inside `scope` has loaded a real image: on a bundle, its one; in the new-wish
+ * sheet, the picture field's and the preview bundle's.
+ */
 async function expectPicture(scope: Locator) {
-  const img = scope.locator("[data-product-image] img");
-  await expect(img).toBeVisible();
-  await expect
-    .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
-    .toBeGreaterThan(0);
+  const imgs = scope.locator("[data-product-image] img");
+  await expect(imgs.first()).toBeVisible();
+  for (const img of await imgs.all()) {
+    await expect(img).toBeVisible();
+    await expect
+      .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBeGreaterThan(0);
+  }
 }
 
 const FILLED = `Found it on ${FIXTURE_HOST}. Fix anything that looks off.`;
