@@ -16,6 +16,7 @@ import {
 } from "./fixture-shop";
 import { openToEdit } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
+import { openAs, seedFamily } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // Bulk import and sharing (#59): paste many links, review each as a draft wish, add or discard it;
@@ -44,17 +45,11 @@ async function signIn(page: Page, email: string, name: string) {
   await form.getByRole("button", { name: "Sign in as test user" }).click();
 }
 
-/** A new fake user with a family, on their empty My list. Returns their email. */
+/** A new fake user with a family (seeded, e2e/seed.ts), on their empty My list. Returns email. */
 async function ownerOnMyList(page: Page, testInfo: TestInfo, name: string) {
   const email = `${name.toLowerCase()}-${runId(testInfo)}@example.test`;
-  await page.goto("/");
-  await signIn(page, email, name);
-  await page.getByLabel("Family name").fill(`${name} test`);
-  await page.getByRole("button", { name: "Create family" }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: `The ${name} test family` }),
-  ).toBeVisible();
-  await page.goto("/my-list");
+  const [owner] = await seedFamily(testInfo, `${name} test`, [{ name, email }]);
+  await openAs(page, owner, "/my-list");
   await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
   return email;
 }

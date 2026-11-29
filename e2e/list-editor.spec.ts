@@ -1,4 +1,5 @@
 import { expect as baseExpect, test, type Page, type TestInfo } from "@playwright/test";
+import { openAs, seedFamily } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // The owner's list editor, signed in with the test-only sign-in on `next dev` (e2e/servers.ts).
@@ -6,25 +7,10 @@ import { TEST_AUTH_URL } from "./servers";
 test.use({ baseURL: TEST_AUTH_URL });
 const expect = baseExpect.configure({ timeout: 20_000 });
 
-function runId(testInfo: TestInfo) {
-  return `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/** A new fake user with a family, on their empty My list. */
+/** A new fake user with a family (seeded, e2e/seed.ts), on their empty My list. */
 async function ownerOnMyList(page: Page, testInfo: TestInfo, name: string) {
-  const run = runId(testInfo);
-  await page.goto("/");
-  const signIn = page.getByRole("form", { name: "Test sign-in" });
-  await signIn.getByLabel("Test email").fill(`${name.toLowerCase()}-${run}@example.test`);
-  await signIn.getByLabel("Test name").fill(name);
-  await signIn.getByRole("button", { name: "Sign in as test user" }).click();
-  await page.getByLabel("Family name").fill(`${name} test`);
-  await page.getByRole("button", { name: "Create family" }).click();
-  // Exact: "Start your family", on screen before the create lands, also ends in "family".
-  await expect(
-    page.getByRole("heading", { level: 1, name: `The ${name} test family` }),
-  ).toBeVisible();
-  await page.goto("/my-list");
+  const [owner] = await seedFamily(testInfo, `${name} test`, [{ name }]);
+  await openAs(page, owner, "/my-list");
   await expect(page.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
 }
 

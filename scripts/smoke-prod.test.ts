@@ -6,8 +6,8 @@ import { DEV_IMAGE, smoke } from "./smoke-prod.mjs";
 const SITE = "https://gifts.example.test";
 
 /**
- * A site that passes every check, with /test/seed-list redirecting to `seedRedirect`, except that
- * the paths in `leaks` answer 200.
+ * A site that passes every check, with the /test/* routes redirecting to `seedRedirect`, except
+ * that the paths in `leaks` answer 200.
  */
 function fakeSite(seedRedirect: string, leaks: string[] = []) {
   return async (url: URL) => {
@@ -24,6 +24,7 @@ function respond(url: URL, seedRedirect: string): Response {
     case "/api/auth/providers":
       return Response.json({ google: {} });
     case "/test/seed-list":
+    case "/test/seed-family":
       return new Response(null, { status: 307, headers: { location: seedRedirect } });
     default:
       return new Response(null, { status: 404 });
@@ -44,6 +45,13 @@ describe("smoke", () => {
     expect(await smoke(SITE)).toBe(true);
     vi.stubGlobal("fetch", fakeSite(`${SITE}/sign-in`));
     expect(await smoke(SITE)).toBe(true);
+  });
+
+  it("fails when either test-only route is served", async () => {
+    for (const path of ["/test/seed-list", "/test/seed-family"]) {
+      vi.stubGlobal("fetch", fakeSite("/sign-in", [path]));
+      expect(await smoke(SITE), path).toBe(false);
+    }
   });
 
   it("fails a seed route that redirects to another origin's /sign-in", async () => {

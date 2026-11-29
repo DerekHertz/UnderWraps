@@ -3,6 +3,24 @@
 // and the dev gallery and test-only routes are not served. Sends GET requests only.
 import { pathToFileURL } from "node:url";
 
+/** Null when `res` (for `path`) is a 404 or a redirect to this site's /sign-in, else what it is. */
+function notServed(res, origin, path) {
+  if (res.status === 404) return null;
+  const location = res.headers.get("location") ?? "";
+  // Resolve as a browser does: against the URL requested, so `Location: sign-in` from
+  // /test/seed-list means /test/sign-in.
+  const target = new URL(location, res.url);
+  if (
+    res.status >= 300 &&
+    res.status < 400 &&
+    target.origin === origin &&
+    target.pathname === "/sign-in"
+  ) {
+    return null;
+  }
+  return `status ${res.status}${location ? ` to ${location}` : ""} for ${path}, expected 404 or a redirect to ${origin}/sign-in`;
+}
+
 /**
  * A product photo the /dev gallery really shows (src/app/dev/ui/fixtures.ts), served by
  * src/app/dev/img/[name]/route.ts. That handler checks the gallery's gate on its own, apart from the
@@ -47,29 +65,14 @@ const CHECKS = [
     path: DEV_IMAGE,
     verdict: async (res) => (res.status === 404 ? null : `status ${res.status}, expected 404`),
   },
-  {
-    // /test/* is not a public path, so a signed-out visitor is sent to /sign-in before the page's
-    // own 404 (src/proxy.ts). Either answer proves only that a signed-out visitor never sees the
-    // seed form; the first two checks are what prove test sign-in is off.
-    name: "/test/seed-list is not shown signed out (404, or a redirect to this site's /sign-in)",
-    path: "/test/seed-list",
-    verdict: async (res, origin) => {
-      if (res.status === 404) return null;
-      const location = res.headers.get("location") ?? "";
-      // Resolve as a browser does: against the URL requested, so `Location: sign-in` from
-      // /test/seed-list means /test/sign-in.
-      const target = new URL(location, res.url);
-      if (
-        res.status >= 300 &&
-        res.status < 400 &&
-        target.origin === origin &&
-        target.pathname === "/sign-in"
-      ) {
-        return null;
-      }
-      return `status ${res.status}${location ? ` to ${location}` : ""}, expected 404 or a redirect to ${origin}/sign-in`;
-    },
-  },
+  // /test/* is not a public path, so a signed-out visitor is sent to /sign-in before the route's
+  // own 404 (src/proxy.ts). Either answer proves only that a signed-out visitor never reaches a
+  // test-only route; the first two checks are what prove test sign-in is off.
+  ...["/test/seed-list", "/test/seed-family"].map((path) => ({
+    name: `${path} is not served signed out (404, or a redirect to this site's /sign-in)`,
+    path,
+    verdict: (res, origin) => notServed(res, origin, path),
+  })),
 ];
 
 /** Runs every check against `baseUrl` and prints one line each. Resolves to true when all pass. */
