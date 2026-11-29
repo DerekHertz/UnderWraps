@@ -6,7 +6,7 @@ import { getKidListEditor } from "@/items/editor";
 import { memberIdInput } from "@/kids/input";
 import { KIDS_PATH } from "@/kids/paths";
 import { Icon } from "@/ui/icons";
-import { Skeleton } from "@/ui/Skeleton";
+import { PanelLoading } from "@/ui/Skeleton";
 import { MyListEditor } from "../../../my-list/MyListEditor";
 import { SignedInHeader } from "../../../SignedInHeader";
 import { SlimBand } from "@/ui/shell/Band";
@@ -29,7 +29,11 @@ export default function KidListPage({ params }: PageProps<"/members/[memberId]/e
           <Icon name="back" />
           <span>Kids</span>
         </Link>
-        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-panel" />}>
+        <Suspense
+          fallback={
+            <PanelLoading label="Loading their list" className="mt-2 h-64 w-full rounded-panel" />
+          }
+        >
           <KidList params={params} />
         </Suspense>
       </main>

@@ -6,7 +6,7 @@ import { getMyFamily } from "@/family/queries";
 import { getMyListPage } from "@/items/editor";
 import type { SharedLink } from "@/links/extract";
 import { MY_LIST_PATH } from "@/lists/paths";
-import { Skeleton } from "@/ui/Skeleton";
+import { PanelLoading } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
 import { SlimBand } from "@/ui/shell/Band";
 import { MyListEditor } from "./MyListEditor";
@@ -30,7 +30,11 @@ export function MyListScreen({
       </Suspense>
       <SlimBand />
       <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
-        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-panel" />}>
+        <Suspense
+          fallback={
+            <PanelLoading label="Loading your list" className="mt-2 h-64 w-full rounded-panel" />
+          }
+        >
           <MyList share={share} returnTo={returnTo} />
         </Suspense>
       </main>

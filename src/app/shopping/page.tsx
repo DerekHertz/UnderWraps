@@ -11,7 +11,7 @@ import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { formatPrice, shortName } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
 import { PersonBundle } from "@/ui/cloth/PersonBundle";
-import { Skeleton } from "@/ui/Skeleton";
+import { PanelLoading } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
 import { SlimBand } from "@/ui/shell/Band";
 import { BoughtToggle } from "./BoughtToggle";
@@ -40,7 +40,7 @@ export default function ShoppingPage() {
           <span>Family</span>
         </Link>
         <h1>My shopping list</h1>
-        <Suspense fallback={<Skeleton className="h-64 w-full rounded-panel" />}>
+        <Suspense fallback={<PanelLoading label="Loading your shopping list" />}>
           <Shopping />
         </Suspense>
       </main>

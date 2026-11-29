@@ -10,10 +10,10 @@ import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { GiftPile } from "@/ui/GiftPile";
 import { Icon } from "@/ui/icons";
 import { PersonBundle } from "@/ui/cloth/PersonBundle";
-import { Skeleton, SkeletonTile } from "@/ui/Skeleton";
 import { WrappedTile, type GiftDisplay } from "@/ui/WrappedTile";
 import { SignedInHeader } from "../../SignedInHeader";
 import { SlimBand } from "@/ui/shell/Band";
+import { MemberListSkeleton } from "@/ui/shell/RouteLoading";
 import { ClaimControl } from "./ClaimControl";
 import { RemoveMember } from "./RemoveMember";
 
@@ -39,7 +39,7 @@ export default function MemberListPage({ params }: PageProps<"/members/[memberId
           <Icon name="back" />
           <span>Family</span>
         </Link>
-        <Suspense fallback={<ListLoading />}>
+        <Suspense fallback={<MemberListSkeleton />}>
           <MemberList params={params} />
         </Suspense>
       </main>
@@ -127,19 +127,4 @@ function tileViewer(claim: ItemClaim | null): MemberViewer {
   return claim.byMe
     ? claimedByMe({ bought, group })
     : claimedBy(claim.claimerName, { bought, group });
-}
-
-function ListLoading() {
-  return (
-    <>
-      <div className="mt-1 mb-[30px] flex items-center gap-4 laptop:mt-2 laptop:mb-11">
-        <Skeleton className="size-16 rounded-full" />
-        <Skeleton className="h-10 w-56" />
-      </div>
-      <GiftPile label="Loading">
-        <SkeletonTile />
-        <SkeletonTile />
-      </GiftPile>
-    </>
-  );
 }

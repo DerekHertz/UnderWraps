@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { getMyFamily } from "@/family/queries";
 import { getKidsIManage } from "@/kids/queries";
 import { Icon } from "@/ui/icons";
-import { Skeleton } from "@/ui/Skeleton";
+import { PanelLoading } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
 import { SlimBand } from "@/ui/shell/Band";
 import { KidsManager } from "./KidsManager";
@@ -27,7 +27,11 @@ export default function KidsPage() {
           <Icon name="back" />
           <span>Family</span>
         </Link>
-        <Suspense fallback={<Skeleton className="mt-2 h-64 w-full rounded-panel" />}>
+        <Suspense
+          fallback={
+            <PanelLoading label="Loading your kids" className="mt-2 h-64 w-full rounded-panel" />
+          }
+        >
           <Kids />
         </Suspense>
       </main>

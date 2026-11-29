@@ -6,7 +6,7 @@ import { requestOrigin } from "@/config/origin";
 import { ADD_PATH, MY_LIST_IMPORT_PATH } from "@/drafts/paths";
 import { Card } from "@/ui/Card";
 import { Icon } from "@/ui/icons";
-import { Skeleton } from "@/ui/Skeleton";
+import { PanelLoading } from "@/ui/Skeleton";
 import { SignedInHeader } from "../../SignedInHeader";
 import { SlimBand } from "@/ui/shell/Band";
 
@@ -41,7 +41,7 @@ export default function ShareHelpPage() {
             a new wish with the link filled in. Add a note, mark it a top wish, and save.
           </p>
         </section>
-        <Suspense fallback={<Skeleton className="h-96 w-full rounded-panel" />}>
+        <Suspense fallback={<PanelLoading label="Loading" className="h-96 w-full rounded-panel" />}>
           <Steps />
         </Suspense>
       </main>

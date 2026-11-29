@@ -7,6 +7,7 @@ import { joinFamily } from "@/family/actions";
 import { getJoinDecision } from "@/family/queries";
 import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
+import { LoadingStatus } from "@/ui/Skeleton";
 import { BrandLockup, WELCOME_LEAD, WELCOME_TITLE, WelcomeLayout } from "@/ui/WelcomeLayout";
 
 export const metadata: Metadata = { title: "Join a family" };
@@ -21,7 +22,12 @@ export default function JoinPage({ params }: PageProps<"/join/[token]">) {
       <BrandLockup />
       <Suspense
         fallback={
-          <span className="mt-[26px] block h-48 w-full max-w-[460px] rounded-panel bg-white/15 motion-safe:animate-pulse" />
+          <LoadingStatus label="Loading the invite" className="mt-[26px] w-full max-w-[460px]">
+            <span
+              aria-hidden="true"
+              className="block h-48 w-full rounded-panel bg-white/15 motion-safe:animate-pulse"
+            />
+          </LoadingStatus>
         }
       >
         <JoinForRequest params={params} />

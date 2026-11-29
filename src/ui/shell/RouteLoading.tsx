@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { GiftPile } from "../GiftPile";
-import { Skeleton, SkeletonTile } from "../Skeleton";
+import { LoadingStatus, Skeleton, SkeletonTile } from "../Skeleton";
 import { Band, SlimBand, SnowSheet } from "./Band";
 
 // What a route's loading.tsx shows on a tap until the page's own shell arrives (#75). Each one
@@ -19,7 +19,11 @@ const COLUMNS = {
 export function SlimPageLoading({
   column = "wide",
   back = true,
-  children = <Skeleton className="mt-2 h-64 w-full rounded-panel" />,
+  children = (
+    <LoadingStatus label="Loading">
+      <Skeleton className="mt-2 h-64 w-full rounded-panel" />
+    </LoadingStatus>
+  ),
 }: {
   column?: keyof typeof COLUMNS;
   back?: boolean;
@@ -36,19 +40,32 @@ export function SlimPageLoading({
   );
 }
 
-/** A member's list: their bundle and name, then the pile. */
+/** A member's list: the slim band and back link, then MemberListSkeleton. */
 export function MemberListLoading() {
   return (
     <SlimPageLoading>
-      <div className="mt-1 mb-[30px] flex items-center gap-4 laptop:mt-2 laptop:mb-11">
-        <Skeleton className="size-16 rounded-full" />
+      <MemberListSkeleton />
+    </SlimPageLoading>
+  );
+}
+
+/**
+ * A member's list while it loads: their bundle and name, then the pile. The member page's own
+ * Suspense fallback too. Both take the loaded page's room: the bundle is 104px, as the page draws
+ * it (PersonBundle size={104}), and the row keeps the page's gaps.
+ */
+export function MemberListSkeleton() {
+  return (
+    <LoadingStatus label="Loading their list">
+      <div className="mt-1 mb-[30px] flex items-center gap-4 laptop:mt-2 laptop:mb-11 laptop:gap-[22px]">
+        <Skeleton className="size-[104px] shrink-0 rounded-full" />
         <Skeleton className="h-10 w-56" />
       </div>
       <GiftPile label="Loading">
-        <SkeletonTile />
-        <SkeletonTile />
+        <SkeletonTile label={null} />
+        <SkeletonTile label={null} />
       </GiftPile>
-    </SlimPageLoading>
+    </LoadingStatus>
   );
 }
 
@@ -62,7 +79,9 @@ export function BandPageLoading({ sheet }: { sheet?: string }) {
         </div>
       </Band>
       <SnowSheet className={sheet}>
-        <Skeleton className="h-64 w-full rounded-panel" />
+        <LoadingStatus label="Loading">
+          <Skeleton className="h-64 w-full rounded-panel" />
+        </LoadingStatus>
       </SnowSheet>
     </main>
   );
