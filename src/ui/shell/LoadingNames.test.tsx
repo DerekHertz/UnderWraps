@@ -6,6 +6,7 @@ import AccountLoading from "@/app/account/loading";
 import AccountPage from "@/app/account/page";
 import AddLoading from "@/app/add/loading";
 import ShareHelpPage from "@/app/help/share/page";
+import JoinPage from "@/app/join/[token]/page";
 import KidsLoading from "@/app/kids/loading";
 import KidsPage from "@/app/kids/page";
 import KidListPage from "@/app/members/[memberId]/edit/page";
@@ -89,6 +90,11 @@ const PAGES: [string, string, () => ReactNode][] = [
   ["family settings", "Loading family settings", () => SettingsPage()],
   ["your account", "Loading your account", () => AccountPage()],
   ["sharing links", "Loading the steps", () => ShareHelpPage()],
+  [
+    "an invite link",
+    "Loading the invite",
+    () => JoinPage({ params: Promise.resolve({ token: "invite" }) } as PageProps<"/join/[token]">),
+  ],
 ];
 
 describe("pages' own Suspense fallbacks", () => {
