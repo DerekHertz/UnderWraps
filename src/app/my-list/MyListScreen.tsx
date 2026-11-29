@@ -6,9 +6,9 @@ import { getMyFamily } from "@/family/queries";
 import { getMyListPage } from "@/items/editor";
 import type { SharedLink } from "@/links/extract";
 import { MY_LIST_PATH } from "@/lists/paths";
-import { PanelLoading } from "@/ui/Skeleton";
+import { clothFor } from "@/ui/cloth/cloth";
+import { ListEditorSkeleton } from "@/ui/shell/RouteLoading";
 import { SignedInHeader } from "../SignedInHeader";
-import { SlimBand } from "@/ui/shell/Band";
 import { MyListEditor } from "./MyListEditor";
 
 /**
@@ -28,13 +28,8 @@ export function MyListScreen({
       <Suspense>
         <SignedInHeader current="my-list" returnTo={returnTo} />
       </Suspense>
-      <SlimBand />
-      <main className="mx-auto w-full max-w-[1240px] px-4 pt-2 pb-16 laptop:px-12 laptop:pt-4 laptop:pb-24">
-        <Suspense
-          fallback={
-            <PanelLoading label="Loading your list" className="mt-2 h-64 w-full rounded-panel" />
-          }
-        >
+      <main>
+        <Suspense fallback={<ListEditorSkeleton label="Loading your list" />}>
           <MyList share={share} returnTo={returnTo} />
         </Suspense>
       </main>
@@ -56,6 +51,13 @@ async function MyList({
   const back = await returnTo;
   if (!(await getCurrentUser())) redirect(signInRedirectPath(back, ""));
   if (!(await getMyFamily())) redirect("/");
-  const { items, draftsWaiting } = await getMyListPage(back);
-  return <MyListEditor items={items} draftsWaiting={draftsWaiting} share={await share} />;
+  const { memberId, items, draftsWaiting } = await getMyListPage(back);
+  return (
+    <MyListEditor
+      items={items}
+      cloth={clothFor(memberId)}
+      draftsWaiting={draftsWaiting}
+      share={await share}
+    />
+  );
 }

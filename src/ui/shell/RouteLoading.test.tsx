@@ -37,11 +37,11 @@ describe("route loading states", () => {
     }
   });
 
-  it("a member's list holds the bundle at the page's 104px, beside the pile", () => {
+  it("a member's list keeps the page's frame: the band, the filter's row, then the pile", () => {
     const { container } = render(<MemberLoading />);
     const skeleton = container.querySelector('[role="status"][aria-label="Loading their list"]');
     expect(skeleton).not.toBeNull();
-    expect(skeleton!.querySelector(".size-\\[104px\\].rounded-full")).not.toBeNull();
-    expect(skeleton!.querySelector('ul[aria-label="Loading"]')).not.toBeNull();
+    expect(skeleton!.querySelector(".band .band-back + .band-row")).not.toBeNull();
+    expect(skeleton!.querySelector(".snow-sheet .pile-toolbar + .pile")).not.toBeNull();
   });
 });

@@ -70,6 +70,7 @@ export function ItemForm({
   titleId,
   onDone,
   onDiscard,
+  onRemove,
 }: {
   item: EditorItem | null;
   /** Whose list an add (or a draft) goes on, when it isn't the signed-in member's own. */
@@ -87,6 +88,8 @@ export function ItemForm({
   onDone: () => void;
   /** A draft's Discard button. */
   onDiscard?: () => void;
+  /** Editing a wish: its Remove button, which asks first. */
+  onRemove?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(
     async (previous: ItemFormState, formData: FormData) => {
@@ -271,7 +274,10 @@ export function ItemForm({
             role="status"
             data-testid="link-lookup"
             data-state={lookup}
-            className={cx("text-label text-ink-soft", lookup === "idle" && "sr-only")}
+            // Two lines are always held open, enough for the longest answer at 375px, so the lookup's
+            // answer arriving never moves the form's buttons under a finger or a pointer (the panel
+            // is anchored at its top on desktop, where one line is enough).
+            className="min-h-[2lh] text-label text-ink-soft laptop:min-h-[1lh]"
           >
             {lookup !== "idle" && LOOKUP_MESSAGES[lookup]}
           </p>
@@ -384,9 +390,23 @@ export function ItemForm({
               <span>Discard</span>
             </Button>
           ) : (
-            <Button variant="plain" onClick={onDone}>
-              Cancel
-            </Button>
+            <>
+              {onRemove && (
+                <Button
+                  variant="plain"
+                  onClick={onRemove}
+                  disabled={pending}
+                  className="sm:mr-auto"
+                  aria-label={item ? `Remove ${item.title}` : undefined}
+                >
+                  <Icon name="trash" />
+                  <span>Remove</span>
+                </Button>
+              )}
+              <Button variant="plain" onClick={onDone}>
+                Cancel
+              </Button>
+            </>
           )}
           <button type="submit" disabled={pending} className={buttonClasses("primary")}>
             {item ? (

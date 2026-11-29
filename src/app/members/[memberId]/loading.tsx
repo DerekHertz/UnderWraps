@@ -1,6 +1,10 @@
-import { MemberListLoading } from "@/ui/shell/RouteLoading";
+import { MemberListSkeleton } from "@/ui/shell/RouteLoading";
 
-/** A family member's list, while it loads (#75). */
+/** A family member's list, while it loads (#75): the same skeleton as the page's own fallback. */
 export default function Loading() {
-  return <MemberListLoading />;
+  return (
+    <main aria-busy="true" data-route-loading="">
+      <MemberListSkeleton />
+    </main>
+  );
 }

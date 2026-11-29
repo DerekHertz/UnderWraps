@@ -1,152 +1,152 @@
 /*
- * Fake data for the /dev gallery: the made-up Whitfield family from the mockups (no real people).
- * You're signed in as Jordan, looking at Aunt Dee's list.
+ * Fake data for the /dev gallery: the made-up Castellano family of mockups/under-wraps-r2 (no real
+ * people), so the gallery's screens line up with the mockups side by side. You're signed in as Maya,
+ * looking at Ruth's list and your own. Photos are the mockups' placeholders, served by /dev/img.
  */
-import { claimedBy, CLAIMED_BY_ME, OPEN, type MemberViewer } from "@/ui/claim";
-import type { GiftDisplay } from "@/ui/WrappedTile";
+import type { GiverWish } from "@/ui/bundle/GiverBundle";
+import type { OwnerWish } from "@/ui/bundle/OwnerBundle";
+import { claimedBy, claimedByMe, type Claim } from "@/ui/claim";
+import type { Cloth } from "@/ui/cloth/cloth";
 
-export const VIEWER = { name: "Jordan", clothKey: "jordan" };
-export const OWNER_NAME = "Aunt Dee";
+type Person = { name: string; cloth: Cloth };
 
-export type DemoWish = { item: GiftDisplay; viewer: MemberViewer };
+export const PEOPLE = {
+  maya: { name: "Maya Castellano", cloth: { pattern: "shippo", dye: "ai" } },
+  ruth: { name: "Ruth Castellano", cloth: { pattern: "seigaiha", dye: "beni" } },
+  marcus: { name: "Marcus Ortiz", cloth: { pattern: "uroko", dye: "matsu" } },
+  priya: { name: "Priya Shah", cloth: { pattern: "kanoko", dye: "fuji" } },
+} satisfies Record<string, Person>;
 
-const url = (store: string) => `https://${store}/`;
+/** The brand bar's viewer: Maya. `clothKey` is a stand-in id; her cloth here is PEOPLE.maya's. */
+export const VIEWER = { name: PEOPLE.maya.name, clothKey: "maya" };
+export const OWNER = PEOPLE.ruth;
 
-export const DEE_WISHES: DemoWish[] = [
+const img = (name: string) => `/dev/img/${name}.jpg`;
+const wish = (w: Omit<GiverWish, "priority" | "note"> & Partial<GiverWish>): GiverWish => ({
+  priority: false,
+  note: null,
+  ...w,
+});
+
+export type DemoWish = { wish: GiverWish; claim: Claim; claimer?: Person };
+
+/** Ruth's list as Maya sees it: open, chip-in, claimed and bought (mockup giver.html). */
+export const RUTH_WISHES: DemoWish[] = [
   {
-    item: {
-      id: "d1",
-      title: "Le Creuset 2 qt saucepan, Marseille blue",
+    wish: wish({
+      id: "oven",
+      title: "Le Creuset Round Dutch Oven, 5.5 qt",
+      priceCents: 420_00,
+      imageUrl: img("dutch-oven"),
+      priority: true,
+      url: "https://www.lecreuset.com/",
       store: "lecreuset.com",
-      priceCents: 210_00,
-      note: "The small one! Mine finally chipped.",
-      url: url("lecreuset.com"),
-    },
-    viewer: CLAIMED_BY_ME,
+      note: "Sea Salt if they have it. Mine finally chipped.",
+    }),
+    claim: claimedByMe({
+      group: {
+        open: true,
+        count: 3,
+        imIn: true,
+        names: ["Maya Castellano", "Daniel Castellano", "Elena Ortiz"],
+      },
+    }).claim,
+    claimer: PEOPLE.maya,
   },
   {
-    item: {
-      id: "d2",
-      title: "Hario V60 pour-over starter kit",
-      store: "hario-usa.com",
-      priceCents: 34_00,
-      url: url("hario-usa.com"),
-    },
-    viewer: OPEN,
+    wish: wish({
+      id: "kettle",
+      title: "Fellow Stagg EKG Kettle",
+      priceCents: 165_00,
+      imageUrl: img("kettle"),
+      url: "https://fellowproducts.com/",
+      store: "fellowproducts.com",
+    }),
+    claim: { status: "open" },
   },
   {
-    item: {
-      id: "d3",
-      title: "Persuasion, Penguin Clothbound Classics",
+    wish: wish({
+      id: "kindle",
+      title: "Kindle Paperwhite Signature, 32 GB",
+      priceCents: 189_99,
+      imageUrl: img("ereader"),
+      url: "https://www.amazon.com/",
+      store: "amazon.com",
+    }),
+    claim: claimedBy(PEOPLE.marcus.name).claim,
+    claimer: PEOPLE.marcus,
+  },
+  {
+    wish: wish({
+      id: "throw",
+      title: "Barefoot Dreams CozyChic Throw",
+      priceCents: 147_00,
+      imageUrl: img("throw"),
+      url: "https://www.barefootdreams.com/",
+      store: "barefootdreams.com",
+    }),
+    claim: claimedByMe({ bought: true }).claim,
+    claimer: PEOPLE.maya,
+  },
+  {
+    wish: wish({
+      id: "candle",
+      title: "Boy Smells Hinoki Fantôme Candle",
+      priceCents: 38_00,
+      imageUrl: img("candle"),
+      url: "https://boysmells.com/",
+      store: "boysmells.com",
+    }),
+    claim: { status: "open" },
+  },
+  {
+    wish: wish({
+      id: "book",
+      title: "Penguin Clothbound Classics, set of four",
+      priceCents: 96_00,
+      imageUrl: img("book"),
+      url: "https://bookshop.org/",
       store: "bookshop.org",
-      priceCents: 22_00,
-      note: "Collecting the whole set, slowly.",
-      url: url("bookshop.org"),
-    },
-    viewer: claimedBy("Grandma Ruth"),
+    }),
+    claim: claimedBy(PEOPLE.priya.name, { bought: true }).claim,
+    claimer: PEOPLE.priya,
   },
   {
-    item: {
-      id: "d4",
-      title: "Merino hiking socks, women's M",
-      store: "darntough.com",
-      priceCents: 26_00,
-      note: "Any color but grey",
-      url: url("darntough.com"),
-    },
-    viewer: OPEN,
-  },
-  {
-    item: {
-      id: "d5",
-      title: "Squirrel-proof bird feeder",
-      store: "duncraft.com",
-      priceCents: 65_00,
-      url: url("duncraft.com"),
-    },
-    viewer: claimedBy("Uncle Marcus"),
-  },
-  {
-    item: {
-      id: "d6",
-      title: "Sourdough class at Hearth & Crumb",
-      store: "hearthandcrumb.com",
-      priceCents: 95_00,
-      note: "Saturday mornings work best for me.",
-      url: url("hearthandcrumb.com"),
-    },
-    viewer: OPEN,
-  },
-  {
-    item: {
-      id: "d7",
-      title: "Muji 0.38 gel pens, black, 10 pack",
-      store: "muji.us",
-      priceCents: 14_00,
-      url: url("muji.us"),
-    },
-    viewer: OPEN,
-  },
-  {
-    item: {
-      id: "d8",
-      title: "Songbirds jigsaw puzzle, 1000 pc",
-      store: "pomegranate.com",
-      priceCents: 28_00,
-      url: url("pomegranate.com"),
-    },
-    viewer: CLAIMED_BY_ME,
-  },
-  {
-    item: {
-      id: "d9",
-      title: "Silk pillowcase, queen, sage",
-      store: "quince.com",
-      priceCents: 45_00,
-      url: url("quince.com"),
-    },
-    viewer: OPEN,
+    wish: wish({
+      id: "balm",
+      title: "Aesop Resurrection Hand Balm",
+      priceCents: 33_00,
+      imageUrl: img("hand-balm"),
+      url: "https://www.aesop.com/",
+      store: "aesop.com",
+    }),
+    claim: { status: "open" },
   },
 ];
 
-/** Jordan's own wishes: what the owner view of a tile shows. */
-export const MY_WISHES: GiftDisplay[] = [
-  {
-    id: "j1",
-    title: "Patagonia Better Sweater, men's M, navy",
-    store: "patagonia.com",
-    priceCents: 139_00,
-    note: "Quarter-zip, not the full zip.",
-    url: url("patagonia.com"),
-  },
-  {
-    id: "j2",
-    title: "AeroPress Go travel coffee press",
-    store: "aeropress.com",
-    priceCents: 39_95,
-    url: url("aeropress.com"),
-  },
-  {
-    id: "j3",
-    title: "Lodge 12 in cast iron skillet",
-    store: "lodgecastiron.com",
-    priceCents: 34_00,
-    note: "Pre-seasoned is fine.",
-    url: url("lodgecastiron.com"),
-  },
-  {
-    id: "j4",
-    title: "Field Notes, original kraft 3 pack",
-    store: "fieldnotesbrand.com",
-    priceCents: 14_95,
-    url: url("fieldnotesbrand.com"),
-  },
-];
+/** Maya's own list (mockup owner.html). */
+export const MY_WISHES: (OwnerWish & { url: string; note: string | null })[] = [
+  ["sweater", "Everlane Alpaca Crew, Oat", 128_00, true],
+  ["robe", "Parachute Classic Turkish Cotton Robe", 109_00],
+  ["earbuds", "Sony LinkBuds S", 148_00],
+  ["planner", "Hobonichi Techo Cousin, 2027", 62_00],
+  ["mug", "East Fork Mug, Eggshell", 44_00],
+  ["herb-garden", "Windowsill herb planter set", 56_00],
+  ["seeds", "Floret seed collection, cut flowers", 39_00],
+].map(([id, title, priceCents, priority]) => ({
+  id: id as string,
+  title: title as string,
+  priceCents: priceCents as number,
+  imageUrl: img(id as string),
+  priority: Boolean(priority),
+  url: "https://shop.example.test/",
+  note: null,
+}));
 
 /** The brand bar's destinations, pointed at the gallery's own examples. */
 export const DEV_HREFS = {
-  family: "/dev/ui",
-  "my-list": "/dev/ui#owner",
-  shopping: "/dev/ui#tiles",
+  family: "/dev/ui/list",
+  "my-list": "/dev/ui/owner",
+  shopping: "/dev/ui#bundles",
   account: "/dev/ui#primitives",
 };

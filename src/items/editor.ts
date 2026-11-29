@@ -69,7 +69,7 @@ export async function getMyListEditor(
  */
 export async function getMyListPage(
   returnTo = MY_LIST_PATH,
-): Promise<{ items: OwnerListView["items"]; draftsWaiting: number }> {
+): Promise<{ memberId: MemberId; items: OwnerListView["items"]; draftsWaiting: number }> {
   const editor = await requireEditor(returnTo);
   const db = await getDb();
   const [view, draftsWaiting] = await timed("my-list", () =>
@@ -79,7 +79,7 @@ export async function getMyListPage(
     ]),
   );
   if (view?.viewerIs !== "owner") notFound();
-  return { items: view.items, draftsWaiting };
+  return { memberId: editor.id, items: view.items, draftsWaiting };
 }
 
 /**

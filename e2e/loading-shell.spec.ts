@@ -77,28 +77,29 @@ async function box(page: Page, selector: string) {
   return found!;
 }
 
-test("a member's list loads in the room it will take: the bundle and the pile stay put", async ({
+test("a member's list loads in the room it will take: the filter and the pile stay put", async ({
   page: ann,
   browser,
 }, testInfo) => {
   test.setTimeout(180_000);
   const ben = await benInAnnsFamily(ann, browser, testInfo);
   await ben.getByRole("link", { name: /^Ann Lindqvist/ }).click();
-  await expect(ben.getByRole("heading", { level: 1, name: "Ann Lindqvist's list" })).toBeVisible();
+  await expect(
+    ben.getByRole("heading", { level: 1, name: "Ann Lindqvist", exact: true }),
+  ).toBeVisible();
   const listPath = new URL(ben.url()).pathname;
-  const loadedPile = await box(ben, `ul[aria-label="Ann Lindqvist's wishes"]`);
-  const loadedBundle = await box(ben, "main section > :first-child");
+  const loadedToolbar = await box(ben, "main .pile-toolbar");
+  const loadedPile = await box(ben, "main .pile");
 
   const loading = await withoutScripts(ben, browser, testInfo);
   await loading.goto(listPath);
-  await expect(loading.locator(`ul[aria-label="Loading"]`)).toBeVisible();
-  const loadingPile = await box(loading, `ul[aria-label="Loading"]`);
-  const loadingBundle = await box(loading, `main ${PLACEHOLDER}.rounded-full`);
+  await expect(loading.getByRole("status", { name: "Loading their list" })).toBeAttached();
+  const loadingToolbar = await box(loading, "main .pile-toolbar");
+  const loadingPile = await box(loading, `main [data-skeleton="pile"]`);
 
+  expect(loadingToolbar.y, "filter top").toBe(loadedToolbar.y);
+  expect(loadingToolbar.height, "filter height").toBe(loadedToolbar.height);
   expect(loadingPile.y, "pile top").toBe(loadedPile.y);
-  expect(loadingBundle.y, "bundle top").toBe(loadedBundle.y);
-  expect(loadingBundle.width, "bundle width").toBe(loadedBundle.width);
-  expect(loadingBundle.height, "bundle height").toBe(loadedBundle.height);
   await loading.context().close();
   await ben.context().close();
 });
@@ -110,7 +111,9 @@ test("every page's loading fallback tells a screen reader it is loading", async 
   test.setTimeout(180_000);
   const ben = await benInAnnsFamily(ann, browser, testInfo);
   await ben.getByRole("link", { name: /^Ann Lindqvist/ }).click();
-  await expect(ben.getByRole("heading", { level: 1, name: "Ann Lindqvist's list" })).toBeVisible();
+  await expect(
+    ben.getByRole("heading", { level: 1, name: "Ann Lindqvist", exact: true }),
+  ).toBeVisible();
   const listPath = new URL(ben.url()).pathname;
 
   const loading = await withoutScripts(ben, browser, testInfo);

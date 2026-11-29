@@ -6,6 +6,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { bundleOf, chipOf, openToEdit, wishItem, wrapSignals } from "./bundles";
 import { expectNotFoundPage } from "./not-found";
 import { recordResponses } from "./responses";
 import { TEST_AUTH_URL } from "./servers";
@@ -99,17 +100,13 @@ async function openList(page: Page, name: string) {
     .getByRole("list", { name: "Family members" })
     .getByRole("link", { name: new RegExp(`^${name}`) })
     .click();
-  await expect(page.getByRole("heading", { level: 1, name: `${name}'s list` })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
   return page.url().slice(page.url().lastIndexOf("/") + 1);
 }
 
-function tile(page: Page, title: string) {
-  return page.locator("button.gift").filter({ hasText: title });
-}
-
-/** Unties `title` and returns its detail. */
+/** Unties `title` and returns the opened wish. */
 async function openGift(page: Page, title: string) {
-  await tile(page, title).click();
+  await bundleOf(page, title).click();
   const detail = page.getByRole("dialog");
   await expect(detail.getByRole("heading", { name: title })).toBeVisible();
   return detail;
@@ -178,13 +175,13 @@ test("owner payload has no claim data", async ({ page: ann, browser }, testInfo)
     .click();
   await expect(ann.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
   // A server action on My list: the edit re-renders the page into the action's response.
-  await ann.getByRole("button", { name: `Edit ${ANN_WISHES[1].title}` }).click();
-  const sheet = ann.getByRole("dialog");
+  const sheet = await openToEdit(ann, ANN_WISHES[1].title);
   await sheet.getByLabel("Price").fill("27");
   await sheet.getByRole("button", { name: "Save changes" }).click();
   await expect(sheet).toBeHidden();
   await expect(ann.getByText("$27")).toBeVisible();
-  await expect(ann.locator(".claim-tag")).toHaveCount(0);
+  await expect(ann.locator("[data-wish]")).toHaveCount(ANN_WISHES.length);
+  await expect(wrapSignals(ann)).toHaveCount(0);
   await shoot(ann, testInfo, "owner-view");
 
   // Ann's own list, however it was reached. (The family home also came down, and rightly names
@@ -213,8 +210,9 @@ test("owner payload has no claim data", async ({ page: ann, browser }, testInfo)
 
   // The claim is still there for everyone else.
   await cal.reload();
-  await expect(tile(cal, ANN_WISHES[0].title)).toContainText("Ben Okafor bought it");
-  await expect(tile(cal, ANN_WISHES[0].title)).toContainText("Group gift · 2 in · you're in");
+  // Ben's bought group gift, with Cal in it: fully wrapped, in Ben's cloth, with a chip that says so.
+  await expect(wishItem(cal, ANN_WISHES[0].title)).toHaveAttribute("data-form", "bought");
+  await expect(chipOf(cal, ANN_WISHES[0].title)).toHaveText("You + 1 · bought");
   await ben.context().close();
   await cal.context().close();
 });
@@ -235,14 +233,16 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   await expect(detail.getByRole("button", { name: "Unclaim" })).toBeVisible();
   await shoot(ben, testInfo, "claimed-by-me-detail");
   await closeGift(ben);
-  await expect(tile(ben, v60)).toContainText("Claimed by you");
-  await expect(tile(ben, ANN_WISHES[1].title).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(ben, v60)).toHaveText("Yours");
+  await expect(wishItem(ben, v60)).toHaveAttribute("data-form", "claimed");
+  await expect(chipOf(ben, ANN_WISHES[1].title)).toHaveCount(0);
   await shoot(ben, testInfo, "claimed-by-me");
 
   // Cal sees who has it, and can't take it. Nothing of Ben's own view reaches Cal.
   await openList(cal, "Ann Whitfield");
-  await expect(tile(cal, v60)).toContainText("Ben Okafor is getting it");
+  await expect(chipOf(cal, v60)).toHaveText("Ben has it");
   await expect(cal.getByText("Claimed by you")).toHaveCount(0);
+  await expect(cal.getByText("Yours", { exact: true })).toHaveCount(0);
   const calDetail = await openGift(cal, v60);
   await expect(calDetail.getByText("Ben Okafor is getting this")).toBeVisible();
   await expect(calDetail.getByRole("button", { name: "I'll get this" })).toBeDisabled();
@@ -253,16 +253,17 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   // A second tab of Ben's, left open on the list while he still has the claim.
   const staleTab = await ben.context().newPage();
   await openList(staleTab, "Ann Whitfield");
-  await expect(tile(staleTab, v60)).toContainText("Claimed by you");
+  await expect(chipOf(staleTab, v60)).toHaveText("Yours");
 
   // Ben changes his mind: the wish is open again for Cal.
   const again = await openGift(ben, v60);
   await again.getByRole("button", { name: "Unclaim" }).click();
   await expect(again.getByRole("button", { name: "I'll get this" })).toBeEnabled();
   await closeGift(ben);
-  await expect(tile(ben, v60).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(ben, v60)).toHaveCount(0);
+  await expect(wishItem(ben, v60)).toHaveAttribute("data-form", "open");
   await cal.reload();
-  await expect(tile(cal, v60).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(cal, v60)).toHaveCount(0);
 
   // The stale tab still offers Unclaim. Its claim is gone, so pressing it is a 404 that changes
   // nothing; reloading catches the tab up.
@@ -276,9 +277,142 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   await expectNotFoundPage(staleTab);
   await shoot(staleTab, testInfo, "stale-unclaim-detail");
   await staleTab.reload();
-  await expect(tile(staleTab, v60).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(staleTab, v60)).toHaveCount(0);
   await cal.reload();
-  await expect(tile(cal, v60).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(cal, v60)).toHaveCount(0);
+  await ben.context().close();
+  await cal.context().close();
+});
+
+// #76 review: the opened wish's modal <dialog> lives in its bundle's list item, and the filter hides
+// items. A claim (or unclaim) that moves the wish out of the filter must not hide the dialog while
+// it is still modal, which would leave the whole page inert behind nothing.
+test("a claim that moves a wish out of the filter leaves nothing inert", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const { ben, cal } = await whitfields(ann, browser, testInfo);
+  const [v60, socks] = [ANN_WISHES[0].title, ANN_WISHES[1].title];
+  const show = ben.getByRole("group", { name: "Show" });
+  const openFilter = show.getByRole("button", { name: /^Open \d/ });
+  const wrapsFilter = show.getByRole("button", { name: /^Under wraps \d/ });
+  const modal = ben.locator(":modal");
+
+  await openList(ben, "Ann Whitfield");
+  await openFilter.click();
+  const detail = await openGift(ben, v60);
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  // The sheet stays to say what happened, though the wish no longer matches Open.
+  await expect(detail.getByText("Claimed by you")).toBeVisible();
+  await expect(ben.locator("dialog:modal")).toBeVisible();
+  await expect(ben.locator("dialog:modal").getByRole("button", { name: "Unclaim" })).toBeVisible();
+  await closeGift(ben);
+  await expect(modal).toHaveCount(0);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  // Focus can't go back to a hidden bundle: it lands on the filter, visible.
+  await expect(openFilter).toBeFocused();
+  await expect(openFilter).toBeVisible();
+  // And the page answers: another wish opens and closes back to its bundle.
+  await openGift(ben, socks);
+  await closeGift(ben);
+  await expect(bundleOf(ben, socks)).toBeFocused();
+
+  // Under wraps: unclaiming moves it out the other way. Esc this time.
+  await wrapsFilter.click();
+  const again = await openGift(ben, v60);
+  await again.getByRole("button", { name: "Unclaim" }).click();
+  await expect(again.getByRole("button", { name: "I'll get this" })).toBeEnabled();
+  await expect(ben.locator("dialog:modal")).toBeVisible();
+  await ben.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  await expect(wrapsFilter).toBeFocused();
+  await expect(wrapsFilter).toBeVisible();
+  await ben.context().close();
+  await cal.context().close();
+});
+
+/**
+ * Holds the response to the next server action `page` posts to the page it's on: the server
+ * finishes it, but the page gets the answer only after `release()`. `held` settles once it's held.
+ */
+async function holdNextAction(page: Page) {
+  const path = new URL(page.url()).pathname;
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let markHeld!: () => void;
+  const held = new Promise<void>((resolve) => (markHeld = resolve));
+  let taken = false;
+  await page.route(
+    (url) => url.pathname === path,
+    async (route) => {
+      const request = route.request();
+      if (taken || request.method() !== "POST" || !(await request.headerValue("next-action"))) {
+        return route.fallback();
+      }
+      taken = true;
+      const response = await route.fetch();
+      markHeld();
+      await released;
+      await route.fulfill({ response });
+    },
+  );
+  return { held, release };
+}
+
+test("a claim answered after its sheet closed hands focus to the filter", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const { ben, cal } = await whitfields(ann, browser, testInfo);
+  const [v60, socks] = [ANN_WISHES[0].title, ANN_WISHES[1].title];
+  const show = ben.getByRole("group", { name: "Show" });
+  const openFilter = show.getByRole("button", { name: /^Open \d/ });
+  const wrapsFilter = show.getByRole("button", { name: /^Under wraps \d/ });
+
+  // Open: claim, then Close before the answer. Focus goes back to the bundle, still shown.
+  await openList(ben, "Ann Whitfield");
+  await openFilter.click();
+  let detail = await openGift(ben, v60);
+  let answer = await holdNextAction(ben);
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  await answer.held;
+  await closeGift(ben);
+  await expect(bundleOf(ben, v60)).toBeFocused();
+  // The answer hides the wish under focus: focus moves to the filter, not the page.
+  answer.release();
+  await expect(openFilter).toHaveText(/^Open 2/);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  await expect(openFilter).toBeFocused();
+
+  // Under wraps: unclaim, then Esc before the answer.
+  await wrapsFilter.click();
+  detail = await openGift(ben, v60);
+  answer = await holdNextAction(ben);
+  await detail.getByRole("button", { name: "Unclaim" }).click();
+  await answer.held;
+  await ben.keyboard.press("Escape");
+  await expect(ben.getByRole("dialog")).toBeHidden();
+  await expect(bundleOf(ben, v60)).toBeFocused();
+  answer.release();
+  await expect(wrapsFilter).toHaveText(/^Under wraps 0/);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  await expect(wrapsFilter).toBeFocused();
+
+  // Focus the user moved on stays where they put it.
+  await openFilter.click();
+  detail = await openGift(ben, v60);
+  answer = await holdNextAction(ben);
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  await answer.held;
+  await closeGift(ben);
+  await bundleOf(ben, socks).focus();
+  answer.release();
+  await expect(openFilter).toHaveText(/^Open 2/);
+  await expect(wishItem(ben, v60)).toBeHidden();
+  await expect(bundleOf(ben, socks)).toBeFocused();
   await ben.context().close();
   await cal.context().close();
 });
@@ -293,14 +427,14 @@ test("manager sees claim on kid list", async ({ page: ann, browser }, testInfo) 
   // Ann manages Maya: she sees Ben's claim, and may claim for her own kid.
   await openList(ann, "Maya");
   await expect(ann.getByText("Managed by you ·")).toBeVisible();
-  await expect(tile(ann, MAYA_WISHES[0].title)).toContainText("Ben Okafor is getting it");
+  await expect(chipOf(ann, MAYA_WISHES[0].title)).toHaveText("Ben has it");
   await claim(ann, MAYA_WISHES[1].title);
-  await expect(tile(ann, MAYA_WISHES[1].title)).toContainText("Claimed by you");
-  await expect(tile(ann, MAYA_WISHES[2].title).locator(".claim-tag")).toHaveCount(0);
+  await expect(chipOf(ann, MAYA_WISHES[1].title)).toHaveText("Yours");
+  await expect(chipOf(ann, MAYA_WISHES[2].title)).toHaveCount(0);
   await shoot(ann, testInfo, "manager-view");
 
   await openList(cal, "Maya");
-  await expect(tile(cal, MAYA_WISHES[1].title)).toContainText("Ann Whitfield is getting it");
+  await expect(chipOf(cal, MAYA_WISHES[1].title)).toHaveText("Ann has it");
   await ben.context().close();
   await cal.context().close();
 });
@@ -324,8 +458,8 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
 
   // Cal sees an open group gift and chips in.
   await openList(cal, "Ann Whitfield");
-  await expect(tile(cal, v60)).toContainText("Ben Okafor is getting it");
-  await expect(tile(cal, v60)).toContainText("Group gift · 1 in");
+  await expect(wishItem(cal, v60)).toHaveAttribute("data-form", "chip-in");
+  await expect(chipOf(cal, v60)).toHaveText("Ben · open to chip in");
   const joining = await openGift(cal, v60);
   await expect(joining.getByText("Ben Okafor is organizing.", { exact: false })).toBeVisible();
   await joining.getByRole("button", { name: "Chip in" }).click();
@@ -339,6 +473,8 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
   await ann.goto("/my-list");
   await expect(ann.getByText(v60)).toBeVisible();
   await expect(ann.locator(".claim-tag, .group-tag")).toHaveCount(0);
+  await expect(ann.locator("[data-wish]")).toHaveCount(ANN_WISHES.length);
+  await expect(wrapSignals(ann)).toHaveCount(0);
   await expect(ann.getByText(/bought|chip|group gift|getting it/i)).toHaveCount(0);
   await shoot(ann, testInfo, "group-owner-view");
 
@@ -490,4 +626,50 @@ test("a stale shopping list's Bought is a 404 once its claim is gone, and marks 
   await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
   expect(await pressBought(stale, socksRow(stale))).toBe(404);
   await ben.context().close();
+});
+
+test("a shopping row wraps a long gift name at 375px, and a short one is still a full target", async ({
+  page: ann,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const run = runId(testInfo);
+  const long = "WirelessHeadphones2026";
+  await ann.setViewportSize({ width: 375, height: 812 });
+  await ann.goto("/");
+  await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
+  await ann.getByLabel("Family name").fill("Whitfield");
+  await ann.getByRole("button", { name: "Create family" }).click();
+  await expect(
+    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+  ).toBeVisible();
+  await ann.goto("/test/seed-list");
+  const items = [
+    { title: long, url: "https://audio.example/headphones", priceCents: 249_99 },
+    { title: "TV", url: "https://tv.example/tv", priceCents: 1_299_00 },
+  ];
+  await ann.getByLabel("Seed JSON").fill(JSON.stringify({ kids: [{ name: "Maya", items }] }));
+  await ann.getByRole("button", { name: "Seed" }).click();
+  await expect(ann).toHaveURL(`${TEST_AUTH_URL}/`);
+  // Ann may claim for the kid she manages; her shopping list then has both.
+  await openList(ann, "Maya");
+  await claim(ann, long);
+  await claim(ann, "TV");
+
+  await ann.goto("/shopping");
+  const rows = ann.getByRole("list", { name: "Gifts for Maya" }).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await ann.evaluate(() => document.fonts.ready);
+  // Soft, so one run reports both rows.
+  expect.soft(await ann.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  const longRow = rows.filter({ hasText: long });
+  const price = await longRow.getByText("$249.99").boundingBox();
+  expect.soft(price!.x + price!.width, "the price stays on screen").toBeLessThanOrEqual(375);
+
+  const tv = await rows
+    .filter({ hasText: "TV" })
+    .getByRole("link", { name: "TV", exact: true })
+    .boundingBox();
+  expect.soft(tv!.width, "TV link width").toBeGreaterThanOrEqual(44);
+  expect.soft(tv!.height, "TV link height").toBeGreaterThanOrEqual(44);
+  await shoot(ann, testInfo, "shopping-long-name");
 });

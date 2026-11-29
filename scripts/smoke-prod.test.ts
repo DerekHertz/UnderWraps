@@ -1,12 +1,17 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { smoke } from "./smoke-prod.mjs";
+import { DEV_IMAGE, smoke } from "./smoke-prod.mjs";
 
 const SITE = "https://gifts.example.test";
 
-/** A site that passes every check, with /test/seed-list redirecting to `seedRedirect`. */
-function fakeSite(seedRedirect: string) {
+/**
+ * A site that passes every check, with /test/seed-list redirecting to `seedRedirect`, except that
+ * the paths in `leaks` answer 200.
+ */
+function fakeSite(seedRedirect: string, leaks: string[] = []) {
   return async (url: URL) => {
-    const res = respond(url, seedRedirect);
+    const res = leaks.includes(url.pathname) ? new Response("leaked") : respond(url, seedRedirect);
     Object.defineProperty(res, "url", { value: url.href }); // As fetch sets it.
     return res;
   };
@@ -51,5 +56,24 @@ describe("smoke", () => {
     // Review of #40: `Location: sign-in` was resolved against the origin, not the request URL.
     vi.stubGlobal("fetch", fakeSite("sign-in"));
     expect(await smoke(SITE)).toBe(false);
+  });
+
+  it("fails if the gallery is gated but an existing gallery image is public", async () => {
+    // Review of #76: /dev/img gates itself, apart from the /dev pages, and smoke:prod never asked.
+    vi.stubGlobal("fetch", fakeSite("/sign-in", [DEV_IMAGE]));
+    expect(await smoke(SITE)).toBe(false);
+  });
+
+  it("fails if the gallery itself is public", async () => {
+    vi.stubGlobal("fetch", fakeSite("/sign-in", ["/dev/ui"]));
+    expect(await smoke(SITE)).toBe(false);
+  });
+
+  it("asks for a photo the gallery really serves, so a 404 means gated, not missing", () => {
+    const name = DEV_IMAGE.replace(/^\/dev\/img\//, "");
+    expect(name).toMatch(/^[a-z-]+\.jpg$/); // What the handler accepts at all.
+    expect(existsSync(path.join("mockups", "under-wraps-r2", "_shared", "img", name))).toBe(true);
+    const fixtures = readFileSync(path.join("src", "app", "dev", "ui", "fixtures.ts"), "utf8");
+    expect(fixtures).toContain(`img("${name.replace(/\.jpg$/, "")}")`);
   });
 });

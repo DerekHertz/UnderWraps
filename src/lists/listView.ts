@@ -1,11 +1,12 @@
 import "server-only";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { redactForViewer } from "@/claims/redaction";
+import { redactForViewer, wrapClothsFor } from "@/claims/redaction";
 import type { Db } from "@/db";
 import { claimedCountsVisibleTo, claimsVisibleTo } from "@/db/claims";
 import type { ClaimId, FamilyId, ItemId, MemberId } from "@/db/ids";
 import { items, kidManagers, members, type MemberKind } from "@/db/schema";
+import type { Cloth } from "@/ui/cloth/cloth";
 import { LIST_ORDER } from "./order";
 
 // What a family member may see of each other's lists. Every list page, the owner's own list and the
@@ -93,6 +94,30 @@ export async function getListView(
   viewer: Viewer,
   memberId: MemberId,
 ): Promise<ListView | null> {
+  const list = await loadList(db, viewer, memberId);
+  return list && redactForViewer(list, viewer);
+}
+
+/** Someone else's list for their page: the redacted view, and the cloth each claimed wish wears. */
+export type GiverListView = ViewerListView & { wrapCloths: Partial<Record<ItemId, Cloth>> };
+
+/**
+ * `memberId`'s list as `getListView` gives it, plus whose cloth each claimed wish is tied in, from
+ * one read. Null for no such member, and for the viewer's own list, which has no wrapping to show.
+ */
+export async function getGiverList(
+  db: Db,
+  viewer: Viewer,
+  memberId: MemberId,
+): Promise<GiverListView | null> {
+  const list = await loadList(db, viewer, memberId);
+  if (!list) return null;
+  const view = redactForViewer(list, viewer);
+  if (view.viewerIs === "owner") return null;
+  return { ...view, wrapCloths: wrapClothsFor(list, viewer) };
+}
+
+async function loadList(db: Db, viewer: Viewer, memberId: MemberId) {
   // All three at once. Each is scoped to the viewer's family on its own (wishesOf by family id,
   // claimsVisibleTo through the viewer's membership), and nothing is returned unless the member is
   // in that family, so reading before that check never hands anything across families.
@@ -102,7 +127,7 @@ export async function getListView(
     claimsVisibleTo(db, viewer.id, memberId),
   ]);
   if (!owner) return null;
-  return redactForViewer({ owner, items: wishes, claims }, viewer);
+  return { owner, items: wishes, claims };
 }
 
 function wishesOf(db: Db, familyId: FamilyId, ownerId: MemberId): Promise<ListItem[]> {

@@ -291,7 +291,7 @@ A flat bundle silhouette: body, knot, two ears. White on night for the app icon 
 
 - **Do** give every person exactly one cloth and use it for their header, their bundle and their claims.
 - **Do** show the owner every wish in the Open form in their own cloth.
-- **Do** pair every wrap state with a text chip; never rely on the wrap or colour alone.
+- **Do** pair every claimed wrap state (chip-in, claimed, bought) with a text chip; never rely on the wrap or colour alone. An Open wish on a giver's pile carries no visible chip (as in `giver.html`); its bundle's accessible name still says "Open".
 - **Do** keep controls at 11px corners and at least 44px tall.
 - **Do** draw patterns in a lighter tint of the same dye.
 - **Do** keep the winter layer behind one switch so it leaves cleanly in January.

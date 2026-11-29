@@ -13,11 +13,14 @@ import { cx } from "./cx";
 export function ProductImage({
   src,
   className,
+  fit = "contain",
   fallback = null,
 }: {
   src: string | null | undefined;
-  /** The box: size or aspect ratio, radius. The image is contained inside it. */
+  /** The box: size or aspect ratio, radius. */
   className?: string;
+  /** contain: the whole picture, inside the box. cover: the box filled, edges cropped (bundles). */
+  fit?: "contain" | "cover";
   fallback?: ReactNode;
 }) {
   const [broken, setBroken] = useState<string | null>(null);
@@ -41,7 +44,7 @@ export function ProductImage({
         loading="lazy"
         decoding="async"
         onError={() => setBroken(src)}
-        className="size-full object-contain"
+        className={cx("size-full", fit === "cover" ? "object-cover" : "object-contain")}
       />
     </span>
   );

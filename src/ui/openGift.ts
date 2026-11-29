@@ -5,8 +5,8 @@ import { useSyncExternalStore } from "react";
  * time: picking another one mid-untie replaces it (the last tap wins), so two modal details can never
  * stack. The page is inert behind an open detail, so that's the only moment a second pick can happen.
  *
- * untying: the 600ms untie is playing, no detail yet. untied: laid open behind the detail.
- * revealed: the detail is showing over a tile that stayed wrapped (reduced motion).
+ * untying: the untie is playing, no opened wish yet (OPEN_AFTER_MS). untied: laid open behind its
+ * opened wish. revealed: the opened wish is showing over a bundle that stayed tied (reduced motion).
  */
 export type OpenStage = "untying" | "untied" | "revealed";
 

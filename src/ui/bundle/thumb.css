@@ -1,0 +1,55 @@
+/*
+ * A wish bundle drawn small and still (BundleThumb): bundle.css's mat, knot, flaps and bought cover,
+ * scaled down for a row. Not a button, so no lift on hover and no untie.
+ */
+.wish.thumb {
+  display: block;
+  flex: none;
+  width: 76px;
+  padding-top: 13px;
+}
+.thumb .wrap {
+  padding: 6px;
+  border-radius: 12px 12px 17px 17px;
+  cursor: inherit;
+}
+.thumb .wrap:hover {
+  transform: none;
+}
+.thumb .wrap .knot {
+  top: -14px;
+  width: 46px;
+  height: 25px;
+}
+.thumb .win {
+  border-radius: 8px;
+}
+.thumb .win.closed .photo {
+  border-radius: 8px;
+}
+.thumb .win.closed .cover {
+  inset: -6px;
+  border-radius: 12px 12px 17px 17px;
+  clip-path: inset(0 0 0 0 round 12px 12px 17px 17px);
+}
+.thumb .win.closed .peek {
+  right: 2px;
+  bottom: 2px;
+  border-width: 2px;
+  border-radius: 6px;
+}
+
+@variant laptop {
+  .wish.thumb {
+    width: 92px;
+    padding-top: 15px;
+  }
+  .thumb .wrap {
+    padding: 7px;
+  }
+  .thumb .wrap .knot {
+    top: -16px;
+    width: 54px;
+    height: 30px;
+  }
+}

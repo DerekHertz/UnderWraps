@@ -9,6 +9,8 @@ function entry(role: ShoppingEntry["role"], bought = false): ShoppingEntry {
     title: "Gift",
     url: "https://shop.example.test/gift",
     priceCents: 10_00,
+    imageUrl: null,
+    claimerId: crypto.randomUUID() as ShoppingEntry["claimerId"],
     role,
     bought,
     group: role === "solo" ? null : { open: true, organizerName: "Ann Example", others: [] },

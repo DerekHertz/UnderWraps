@@ -5,6 +5,7 @@ import { SIGN_IN_PATH } from "@/auth/paths";
 import { getMyFamily } from "@/family/queries";
 import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { Band, SnowSheet } from "@/ui/shell/Band";
+import { BandTitleSkeleton } from "@/ui/shell/RouteLoading";
 import { Skeleton } from "@/ui/Skeleton";
 import { WelcomeLayout } from "@/ui/WelcomeLayout";
 import { CreateFamilyForm } from "./CreateFamilyForm";
@@ -45,12 +46,7 @@ function HomeLoading() {
   return (
     <main aria-busy="true">
       <Band>
-        <div className="band-row">
-          <div className="grid w-full max-w-[520px] gap-3">
-            <span className="block h-11 w-4/5 rounded-chip bg-white/15 motion-safe:animate-pulse" />
-            <span className="block h-4 w-3/5 rounded-chip bg-white/15 motion-safe:animate-pulse" />
-          </div>
-        </div>
+        <BandTitleSkeleton />
       </Band>
       <SnowSheet>
         <Skeleton className="h-64 w-full rounded-panel" />

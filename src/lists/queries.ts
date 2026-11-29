@@ -19,10 +19,10 @@ import {
 } from "@/family/store";
 import {
   getFamilyHomeView,
-  getListView,
+  getGiverList,
   type FamilyHomeView,
+  type GiverListView,
   type Viewer,
-  type ViewerListView,
 } from "./listView";
 import { MY_LIST_PATH } from "./paths";
 
@@ -72,7 +72,7 @@ export function memberPage(rawMemberId: string): Promise<MemberPage> {
 
 /**
  * memberPage(), checking that the member is in the viewer's family only when `checkFamily`. The
- * page skips it: getListView() finds no such member in the family and answers null, a 404 too.
+ * page skips it: getGiverList() finds no such member in the family and answers null, a 404 too.
  */
 async function decideMemberPage(rawMemberId: string, checkFamily: boolean): Promise<MemberPage> {
   const memberId = memberIdInput.safeParse(rawMemberId);
@@ -105,7 +105,8 @@ async function decideMemberPage(rawMemberId: string, checkFamily: boolean): Prom
  */
 export async function getMemberList(rawMemberId: string): Promise<{
   viewerId: MemberId;
-  list: ViewerListView;
+  /** With whose cloth each claimed wish is tied in. */
+  list: GiverListView;
   /** Only for the family's creator looking at another adult: kids that would block removing them. */
   removal: { blockedBy: BlockingKid[] } | null;
 }> {
@@ -115,15 +116,15 @@ export async function getMemberList(rawMemberId: string): Promise<{
   if (page.to === "not-found") notFound();
   const db = await getDb();
   // Independent reads, side by side: whether the viewer may remove people only matters for an
-  // adult's list, but asking costs less than waiting for the list first.
+  // adult's list, but asking costs less than waiting for the list first. The list is null for the
+  // viewer's own, which memberPage already sent to /my-list.
   const [view, creator] = await timed("list", () =>
     Promise.all([
-      getListView(db, page.viewer, page.memberId),
+      getGiverList(db, page.viewer, page.memberId),
       isFamilyCreator(db, page.viewer.familyId, page.viewer.id),
     ]),
   );
   if (!view) notFound();
-  if (view.viewerIs === "owner") redirect(MY_LIST_PATH);
   const removable = view.owner.kind === "adult" && creator;
   const removal = removable ? { blockedBy: await kidsOnlyManagedBy(db, view.owner.id) } : null;
   return { viewerId: page.viewer.id, list: view, removal };

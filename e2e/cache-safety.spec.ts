@@ -5,6 +5,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { bundleOf, chipOf, wishItem, wrapSignals } from "./bundles";
 import { recordResponses } from "./responses";
 import { TEST_AUTH_URL } from "./servers";
 
@@ -72,15 +73,11 @@ async function lindqvists(ann: Page, browser: Browser, testInfo: TestInfo) {
   return { ben: await join("Ben Okafor"), cal: await join("Cal Lindqvist") };
 }
 
-function tile(page: Page, title: string) {
-  return page.locator("button.gift").filter({ hasText: title });
-}
-
 /** `page` claims `title` on Ann's list, opening it fresh. */
 async function claimOnAnnsList(page: Page, title: string) {
   await page.goto("/");
   await page.getByRole("link", { name: /^Ann Lindqvist/ }).click();
-  await tile(page, title).click();
+  await bundleOf(page, title).click();
   const detail = page.getByRole("dialog");
   await detail.getByRole("button", { name: "I'll get this" }).click();
   await expect(detail.getByText("Claimed by you")).toBeVisible();
@@ -120,8 +117,8 @@ test("owner: a claim made while they browse never reaches them by tap, Back or F
   await expect(ann.getByRole("heading", FAMILY_HEADING)).toBeVisible();
   await ann.goForward();
   await expect(myList).toBeVisible();
-  await expect(ann.getByText(WISHES[0].title)).toBeVisible();
-  await expect(ann.locator(".claim-tag")).toHaveCount(0);
+  await expect(wishItem(ann, WISHES[0].title)).toBeVisible();
+  await expect(wrapSignals(ann)).toHaveCount(0);
   await expect(ann.locator("main").filter({ visible: true })).not.toContainText("Ben Okafor");
 
   const all = await responses();
@@ -141,17 +138,17 @@ test("giver: someone else's claim shows on the next tap, Back and Forward", asyn
   test.setTimeout(180_000);
   const { ben, cal } = await lindqvists(ann, browser, testInfo);
   const annsRow = cal.getByRole("link", { name: /^Ann Lindqvist/ });
-  const annsList = cal.getByRole("heading", { level: 1, name: "Ann Lindqvist's list" });
+  const annsList = cal.getByRole("heading", { level: 1, name: "Ann Lindqvist", exact: true });
 
   // A tap: Cal had Ann's list open, went home, Ben claimed, Cal taps Ann again.
   await cal.goto("/");
   await annsRow.click();
-  await expect(tile(cal, WISHES[0].title)).toBeVisible();
+  await expect(wishItem(cal, WISHES[0].title)).toBeVisible();
   await tapFamily(cal);
   await claimOnAnnsList(ben, WISHES[0].title);
   await annsRow.click();
   await expect(annsList).toBeVisible();
-  await expect(tile(cal, WISHES[0].title)).toContainText("Ben Okafor");
+  await expect(chipOf(cal, WISHES[0].title)).toHaveText("Ben has it");
 
   // Forward: Cal goes Back home, Ben claims another, Cal presses Forward to Ann's list.
   await cal.goBack();
@@ -159,14 +156,14 @@ test("giver: someone else's claim shows on the next tap, Back and Forward", asyn
   await claimOnAnnsList(ben, WISHES[1].title);
   await cal.goForward();
   await expect(annsList).toBeVisible();
-  await expect(tile(cal, WISHES[1].title)).toContainText("Ben Okafor");
+  await expect(chipOf(cal, WISHES[1].title)).toHaveText("Ben has it");
 
   // Back: Cal taps home from Ann's list, Ben claims the last, Cal presses Back to Ann's list.
   await tapFamily(cal);
   await claimOnAnnsList(ben, WISHES[2].title);
   await cal.goBack();
   await expect(annsList).toBeVisible();
-  await expect(tile(cal, WISHES[2].title)).toContainText("Ben Okafor");
+  await expect(chipOf(cal, WISHES[2].title)).toHaveText("Ben has it");
 
   await ben.context().close();
   await cal.context().close();
