@@ -274,18 +274,26 @@
   box-shadow: var(--shadow-float);
   cursor: pointer;
 }
+/* It sits on the cloth or the photo, which can be berry itself (beni) or near it (kaki): the berry
+   ring is framed in the surface colour on both sides, so it reads on any of them in either mode
+   (tokens.test.ts). */
 .opened-x:focus-visible {
   outline: 3px solid var(--color-berry);
   outline-offset: 2px;
+  box-shadow:
+    var(--shadow-float),
+    0 0 0 7px var(--color-surface);
 }
 .opened-edge {
   position: relative;
   padding: 14px 14px 0;
 }
+/* The cloth behind the top of the photo, never past the edge: a wish without a picture has only a
+   short strip of cloth there, and a full 150px would lie over its title. */
 .opened-edge .weave {
   position: absolute;
   inset: 0 0 auto;
-  height: 150px;
+  height: min(150px, 100%);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--cloth-bg, var(--color-night));
 }
