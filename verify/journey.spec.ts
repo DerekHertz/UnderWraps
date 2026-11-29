@@ -589,9 +589,13 @@ test("M1 user flow", async ({ page: ann, browser, context, baseURL }, testInfo) 
         await ben.getByRole("link", { name: "See my list" }).click();
         const cards = ben.getByRole("list", { name: "My wishes" }).getByRole("listitem");
         await expect(cards).toHaveCount(2);
-        await expect(cards.first()).toContainText(`Top wish${MUG.title}`);
-        await expect(cards.first()).toContainText("The blue one");
+        await expect(cards.first()).toContainText(`${MUG.title}${MUG.shown}Top wish`);
         await expect(cards.nth(1)).toContainText(LAMP.shown);
+        // The note went with it: the bundle opens to edit with it filled in.
+        const saved = await openToEdit(ben, MUG.title);
+        await expect(saved.getByLabel(/Note for your family/)).toHaveValue("The blue one");
+        await saved.getByRole("button", { name: "Cancel" }).click();
+        await expect(saved).toBeHidden();
       },
     );
 
