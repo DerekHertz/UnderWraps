@@ -85,14 +85,14 @@ async function box(page: Page, selector: string) {
   return found!;
 }
 
-/** How far `heading`'s text runs past its box, top or bottom, in px: 0 when it is read whole. */
+/** How far `heading`'s lines run past its box, in px: 0 when the whole name shows in it. */
 function overrun(heading: Locator) {
   return heading.evaluate((node) => {
     const range = document.createRange();
     range.selectNodeContents(node);
-    const text = range.getBoundingClientRect();
-    const own = node.getBoundingClientRect();
-    return Math.max(0, own.top - text.top, text.bottom - own.bottom);
+    const lines = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+    return Math.max(0, Math.round(lines * lineHeight - node.clientHeight));
   });
 }
 
