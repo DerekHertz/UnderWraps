@@ -16,6 +16,9 @@ export type ShoppingEntry = {
   url: string;
   /** Whole cents, or null when the wish has no price. */
   priceCents: number | null;
+  imageUrl: string | null;
+  /** Who claimed it: the viewer, or a group gift's organizer. Their cloth wraps it. */
+  claimerId: MemberId;
   role: ShoppingRole;
   bought: boolean;
   /**

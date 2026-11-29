@@ -48,6 +48,32 @@ export function Band({
   );
 }
 
+/**
+ * A strip of a person's cloth with the band's wash, for the head of a panel about them (a shopping
+ * list's "For Ann"). White text on it clears 4.5:1 on every dye, as in the band.
+ */
+export function ClothStrip({
+  cloth,
+  className,
+  children,
+}: {
+  cloth: Cloth;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cx("band band-cloth", className)} style={washStyle(cloth)}>
+      <div
+        aria-hidden="true"
+        className="weave"
+        style={{ background: clothBackground(cloth) }}
+        data-cloth={`${cloth.pattern}-${cloth.dye}`}
+      />
+      {children}
+    </div>
+  );
+}
+
 function washStyle(cloth: Cloth): CSSProperties {
   const wash = headerWash(cloth.dye);
   return {

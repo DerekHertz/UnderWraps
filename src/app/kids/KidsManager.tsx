@@ -8,15 +8,15 @@ import { KID_NAME_MAX } from "@/kids/input";
 import { kidListPath } from "@/kids/paths";
 import type { ManagedKid } from "@/kids/store";
 import { Button, buttonClasses } from "@/ui/Button";
+import { Card } from "@/ui/Card";
 import { cx } from "@/ui/cx";
 import { EmptyState } from "@/ui/EmptyState";
+import { FIELD, LABEL } from "@/ui/Field";
 import { Icon } from "@/ui/icons";
 import { PersonBundle } from "@/ui/cloth/PersonBundle";
 import { Sheet } from "@/ui/Sheet";
 
 const IDLE: KidNameState = { status: "idle" };
-const FIELD =
-  "min-h-12 w-full min-w-0 rounded-control border-2 border-line bg-surface px-3 text-ink outline-none focus:border-ink aria-invalid:border-berry";
 
 type Content = { kind: "rename" | "remove"; kid: ManagedKid };
 /** One showing of the sheet. A new showing gets a new id, even for the same kid. */
@@ -56,45 +56,58 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
   }
 
   return (
-    <div className="grid gap-8 laptop:grid-cols-[minmax(0,1fr)_340px] laptop:gap-x-14">
-      <section className="mt-2 grid gap-1 laptop:col-span-2">
-        <h1>Kids I manage</h1>
-        <p className="max-w-[52ch] text-lead text-ink-soft">
-          Kids don&apos;t sign in. Add them here and keep their wishlists for them.
-        </p>
-      </section>
-
-      <section aria-labelledby="kids-heading" className="grid content-start gap-2">
-        <h2 id="kids-heading" className="sr-only">
+    <div className="grid gap-[30px] laptop:grid-cols-[minmax(0,1fr)_340px] laptop:items-start laptop:gap-10">
+      <section aria-labelledby="kids-heading" className="grid content-start gap-3">
+        <h2
+          id="kids-heading"
+          className="flex flex-wrap items-baseline gap-x-2.5 font-display text-section"
+        >
           Your kids
+          {kids.length > 0 && (
+            <small className="font-body text-aside font-medium text-ink-soft">
+              {kids.length === 1 ? "1 kid" : `${kids.length} kids`}
+            </small>
+          )}
         </h2>
         {kids.length === 0 ? (
           <EmptyState title="No kids yet" cloth="cloud">
             Add a kid and their list shows up on the family home, with you as its keeper.
           </EmptyState>
         ) : (
-          <ul aria-label="Kids I manage" className="grid">
+          // People are rows in one white panel (DESIGN.md "Panels and people"): each kid's bundle
+          // and name, then what you can do with their list. The actions sit under the name until
+          // the panel itself (not the window: the Add a kid rail shares it) has room for both.
+          <ul
+            aria-label="Kids I manage"
+            className="@container grid rounded-panel bg-surface shadow-panel [&>li+li]:border-t [&>li+li]:border-line"
+          >
             {kids.map((kid) => (
-              <li key={kid.id} className="grid gap-2 border-b-2 border-line py-3">
-                <div className="flex min-h-12 items-center gap-4">
+              <li
+                key={kid.id}
+                className="grid gap-x-4 gap-y-2 py-3 pr-3 pl-2.5 @min-[40rem]:grid-cols-[minmax(0,1fr)_fit-content(60%)] @min-[40rem]:items-center laptop:pr-[18px] laptop:pl-3.5"
+              >
+                <div className="flex min-h-14 min-w-0 items-center gap-3">
                   <PersonBundle memberId={kid.id} size={56} />
-                  <span className="grid min-w-0 flex-1">
-                    <span className="truncate font-bold">{kid.displayName}</span>
-                    <span className="flex items-center gap-1.5 text-aside text-ink-soft">
-                      <span className="rounded-control bg-berry-wash px-[7px] text-meta font-bold text-berry">
-                        Kid
-                      </span>
-                      <span>{wishCount(kid.itemCount)}</span>
-                    </span>
+                  <span className="grid min-w-0">
+                    <b className="text-[16px] font-semibold wrap-anywhere">{kid.displayName}</b>
+                    <small className="text-aside text-ink-soft">
+                      Kid · {wishCount(kid.itemCount)}
+                    </small>
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1 sm:pl-14">
+                <div className="flex flex-wrap items-center gap-1.5 min-[480px]:pl-[68px] @min-[40rem]:justify-end @min-[40rem]:pl-0">
+                  {/* A long name wraps inside the button rather than push the page sideways. */}
                   <Link
                     href={kidListPath(kid.id)}
-                    className={cx(buttonClasses("quiet", "sm"), "mr-1")}
+                    className={cx(
+                      buttonClasses("quiet", "sm"),
+                      "max-w-full py-2 whitespace-normal!",
+                    )}
                   >
-                    <Icon name="edit" />
-                    <span>Edit {kid.displayName}&apos;s list</span>
+                    <Icon name="edit" size={18} />
+                    <span className="min-w-0 wrap-anywhere">
+                      Edit {kid.displayName}&apos;s list
+                    </span>
                   </Link>
                   <Button
                     variant="plain"
@@ -110,7 +123,7 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
                     aria-label={`Remove ${kid.displayName}`}
                     onClick={() => show({ kind: "remove", kid })}
                   >
-                    <Icon name="trash" />
+                    <Icon name="trash" size={18} />
                     <span>Remove</span>
                   </Button>
                 </div>
@@ -148,9 +161,10 @@ function AddKidForm({ nameField }: { nameField: RefObject<HTMLInputElement | nul
   const id = useId();
   const error = state.status === "invalid" ? state.error : undefined;
   return (
-    <section
+    <Card
+      role="region"
       aria-labelledby={`${id}-title`}
-      className="grid content-start gap-3 self-start rounded-panel bg-sunk p-[18px]"
+      className="grid content-start gap-3 p-4 laptop:sticky laptop:top-6 laptop:p-5"
     >
       <div>
         <h2 id={`${id}-title`} className="font-display text-section">
@@ -173,7 +187,7 @@ function AddKidForm({ nameField }: { nameField: RefObject<HTMLInputElement | nul
           <span>Add kid</span>
         </button>
       </form>
-    </section>
+    </Card>
   );
 }
 
@@ -194,7 +208,7 @@ function NameField({
 }) {
   return (
     <div className="grid gap-1.5">
-      <label htmlFor={id} className="text-label font-bold">
+      <label htmlFor={id} className={LABEL}>
         {label}
       </label>
       <input
@@ -210,7 +224,7 @@ function NameField({
         className={FIELD}
       />
       {error && (
-        <p id={`${id}-error`} className="text-label font-bold text-berry">
+        <p id={`${id}-error`} className="text-label font-semibold text-berry">
           {error}
         </p>
       )}
@@ -239,7 +253,7 @@ function RenameForm({
   return (
     <form action={action} noValidate className="grid gap-4 px-6 pt-6 pb-7">
       <input type="hidden" name="kidId" value={kid.id} />
-      <h2 id={titleId} className="font-display text-[28px] leading-[1.1] break-words">
+      <h2 id={titleId} className="font-display text-title break-words">
         Rename {kid.displayName}
       </h2>
       <NameField
@@ -279,7 +293,7 @@ function RemoveConfirm({
       className="grid gap-4 px-6 pt-6 pb-7"
     >
       <input type="hidden" name="kidId" value={kid.id} />
-      <h2 id={titleId} className="font-display text-[28px] leading-[1.1] break-words">
+      <h2 id={titleId} className="font-display text-title break-words">
         Remove {kid.displayName}?
       </h2>
       <p className="text-ink-soft">

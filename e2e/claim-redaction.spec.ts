@@ -627,3 +627,49 @@ test("a stale shopping list's Bought is a 404 once its claim is gone, and marks 
   expect(await pressBought(stale, socksRow(stale))).toBe(404);
   await ben.context().close();
 });
+
+test("a shopping row wraps a long gift name at 375px, and a short one is still a full target", async ({
+  page: ann,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const run = runId(testInfo);
+  const long = "WirelessHeadphones2026";
+  await ann.setViewportSize({ width: 375, height: 812 });
+  await ann.goto("/");
+  await signInHere(ann, `ann-${run}@example.test`, "Ann Whitfield");
+  await ann.getByLabel("Family name").fill("Whitfield");
+  await ann.getByRole("button", { name: "Create family" }).click();
+  await expect(
+    ann.getByRole("heading", { level: 1, name: "The Whitfield family", exact: true }),
+  ).toBeVisible();
+  await ann.goto("/test/seed-list");
+  const items = [
+    { title: long, url: "https://audio.example/headphones", priceCents: 249_99 },
+    { title: "TV", url: "https://tv.example/tv", priceCents: 1_299_00 },
+  ];
+  await ann.getByLabel("Seed JSON").fill(JSON.stringify({ kids: [{ name: "Maya", items }] }));
+  await ann.getByRole("button", { name: "Seed" }).click();
+  await expect(ann).toHaveURL(`${TEST_AUTH_URL}/`);
+  // Ann may claim for the kid she manages; her shopping list then has both.
+  await openList(ann, "Maya");
+  await claim(ann, long);
+  await claim(ann, "TV");
+
+  await ann.goto("/shopping");
+  const rows = ann.getByRole("list", { name: "Gifts for Maya" }).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await ann.evaluate(() => document.fonts.ready);
+  // Soft, so one run reports both rows.
+  expect.soft(await ann.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  const longRow = rows.filter({ hasText: long });
+  const price = await longRow.getByText("$249.99").boundingBox();
+  expect.soft(price!.x + price!.width, "the price stays on screen").toBeLessThanOrEqual(375);
+
+  const tv = await rows
+    .filter({ hasText: "TV" })
+    .getByRole("link", { name: "TV", exact: true })
+    .boundingBox();
+  expect.soft(tv!.width, "TV link width").toBeGreaterThanOrEqual(44);
+  expect.soft(tv!.height, "TV link height").toBeGreaterThanOrEqual(44);
+  await shoot(ann, testInfo, "shopping-long-name");
+});
