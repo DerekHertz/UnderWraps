@@ -102,18 +102,6 @@ function washStyle(cloth: Cloth): CSSProperties {
   } as CSSProperties;
 }
 
-/**
- * Just the bar's strip of night sky, ending in the snow sheet's curved edge: for pages whose title
- * still sits in their own content (the list screens until #71).
- */
-export function SlimBand() {
-  return (
-    <div aria-hidden="true" className="band band-sky band-slim">
-      <div className="band-in" />
-    </div>
-  );
-}
-
 /** The snow sheet: the page's ground, overlapping the band by 28px with 26px top corners. */
 export function SnowSheet({ className, children }: { className?: string; children: ReactNode }) {
   return (

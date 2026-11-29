@@ -51,16 +51,26 @@ export function WelcomeLayout({
   );
 }
 
-/** The mark and wordmark, large, at the top of a welcome screen without a brand bar. */
-export function BrandLockup() {
-  return (
-    <Link
-      href="/"
-      className="inline-flex min-h-11 items-center gap-2.5 font-display text-[24px] leading-none font-bold tracking-[0.005em] no-underline"
-    >
+const LOCKUP =
+  "inline-flex min-h-11 items-center gap-2.5 font-display text-[24px] leading-none font-bold tracking-[0.005em] no-underline";
+
+/**
+ * The mark and wordmark, large, at the top of a welcome screen without a brand bar: a link home,
+ * or (`link={false}`, on sign-in, where home leads back) plain text. Never the page's heading.
+ */
+export function BrandLockup({ link = true }: { link?: boolean }) {
+  const lockup = (
+    <>
       <Mark size={36} />
       {APP_NAME}
+    </>
+  );
+  return link ? (
+    <Link href="/" className={LOCKUP}>
+      {lockup}
     </Link>
+  ) : (
+    <p className={cx(LOCKUP, "m-0")}>{lockup}</p>
   );
 }
 

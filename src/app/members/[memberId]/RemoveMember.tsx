@@ -33,7 +33,7 @@ export function RemoveMember({ member, blockedBy }: { member: Target; blockedBy:
       <button
         ref={opener}
         type="button"
-        className={buttonClasses("on-cloth", "sm")}
+        className={buttonClasses("quiet-on-cloth", "sm")}
         onClick={() => {
           setShowing((n) => n + 1);
           setOpen(true);

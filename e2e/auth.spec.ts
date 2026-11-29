@@ -1,13 +1,26 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { APP_NAME } from "../src/config/app";
 import { TEST_AUTH_URL } from "./servers";
+
+/**
+ * Sign-in's headings (#85): the pitch is the page's one h1, so a screen reader lands on what the
+ * page is for; the wordmark above it is a lockup, shown but not a heading.
+ */
+async function expectSignInHeadings(page: Page) {
+  const headings = page.getByRole("heading");
+  await expect(headings).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Everyone’s wishes in one place. Who’s getting what stays under wraps.",
+  );
+  await expect(page.getByRole("main").getByText(APP_NAME, { exact: true })).toBeVisible();
+}
 
 test("signed-out user visiting / is redirected to /sign-in", async ({ page }, testInfo) => {
   // The production build: the real guard, with no test sign-in on offer.
   await page.goto("/");
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(page).toHaveTitle("Sign in · Under Wraps");
-  await expect(page.getByRole("heading", { level: 1, name: APP_NAME, exact: true })).toBeVisible();
+  await expectSignInHeadings(page);
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await expect(page.getByRole("form", { name: "Test sign-in" })).toHaveCount(0);
 

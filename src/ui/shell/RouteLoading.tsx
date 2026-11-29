@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cx } from "../cx";
 import { LoadingStatus, Skeleton } from "../Skeleton";
-import { Band, SlimBand, SnowSheet } from "./Band";
+import { Band, SnowSheet } from "./Band";
 
 // What a page shows while its data loads (#75): its route's loading.tsx on a tap, and its own
 // Suspense fallback on a first load. Each keeps its page's frame (the band, the sheet, where the
@@ -217,36 +217,5 @@ export function BandPageLoading({
         <SnowSheet className={sheet}>{children}</SnowSheet>
       </LoadingStatus>
     </main>
-  );
-}
-
-/** The column widths the slim-band pages use. */
-const COLUMNS = {
-  settings: "mx-auto grid w-full max-w-[640px] content-start gap-4 px-4 pt-2 pb-16 laptop:pt-6",
-} as const;
-
-/**
- * A page under the slim band (family settings): the back link's place, then `children`, in a
- * loading status named `label`.
- */
-export function SlimPageLoading({
-  label,
-  column = "settings",
-  children,
-}: {
-  label: string;
-  column?: keyof typeof COLUMNS;
-  children: ReactNode;
-}) {
-  return (
-    <>
-      <SlimBand />
-      <main aria-busy="true" data-route-loading="">
-        <LoadingStatus label={label} className={COLUMNS[column]}>
-          <Skeleton className="h-11 w-24" />
-          {children}
-        </LoadingStatus>
-      </main>
-    </>
   );
 }

@@ -3,7 +3,9 @@ import { APP_NAME } from "../src/config/app";
 
 test("home page renders APP_NAME", async ({ page }, testInfo) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: APP_NAME, exact: true })).toBeVisible();
+  // Signed out, "/" is sign-in: the wordmark leads it, above the pitch (the page's h1).
+  await expect(page.getByRole("main").getByText(APP_NAME, { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Everyone’s wishes/);
 
   // No horizontal scroll at any project viewport (design brief #1).
   const overflow = await page.evaluate(

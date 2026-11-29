@@ -34,6 +34,15 @@ export function privacyNote(name: string): string {
   return `${who} can’t see any of the wrapping.`;
 }
 
+/**
+ * A member page's tab title: "Ann Lindqvist's list". Only for the giver's view of someone else's
+ * list, where naming the owner tells the viewer nothing they can't already see. The owner's own
+ * pages and the kid editor keep fixed titles.
+ */
+export function listTitle(name: string): string {
+  return `${name}'s list`;
+}
+
 /** "Managed by Ann", "Managed by you and Ben", "Managed by Ann, Ben and Cal". */
 export function managedBy(managers: Person[], viewerId: MemberId): string {
   const names = managers.map((m) => (m.id === viewerId ? "you" : m.displayName));

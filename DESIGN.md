@@ -236,6 +236,8 @@ Squared-off and calm, with one soft object. Controls are 11px rectangles, never 
 - **Primary:** night ink fill, white text. One per view.
 - **Quiet:** transparent with a 1.5px line border; hover fills with sunk.
 - **On cloth:** white fill, night ink text, for actions inside a cloth header.
+- **Quiet on cloth:** a white 1.5px border, white text and no fill, for an action on a cloth header that shouldn't be its loudest control (the creator's Remove from family). Hover darkens the cloth; it never washes it white.
+- **Plain on cloth:** an icon action in white on a cloth (the edit sheet's Close), with the same darkening hover.
 - **Hover / active:** primary warms 14% toward berry; press scales to 0.98.
 
 ### State chips
@@ -244,7 +246,7 @@ White with night ink text for someone else's claim ("Marcus has it"). Night ink 
 
 ### Panels and people
 
-People are rows in a white 18px panel, divided by hairlines; two columns on desktop. Each row: the person's bundle (56px), name, a chevron, and for other members only "7 wishes · 3 still open" plus a "You're getting 2" chip when relevant. The viewer's own row shows only the wish count, "7 wishes", never an open or claimed count. (Kids' rows follow the other-members rule: managers see claims on their kids' lists.) Do not nest panels.
+People are rows in a white 18px panel, divided by hairlines; two columns on desktop. An odd row out at the end takes the whole last row, so there is never an empty half-cell. Each row: the person's bundle (56px), name, a chevron, and for other members only "7 wishes · 3 still open" plus a "You're getting 2" chip when relevant. The viewer's own row shows only the wish count, "7 wishes", never an open or claimed count. (Kids' rows follow the other-members rule: managers see claims on their kids' lists.) Do not nest panels.
 
 ### Inputs
 

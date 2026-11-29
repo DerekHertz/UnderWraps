@@ -37,6 +37,7 @@
   --color-white: #ffffff; /* text on cloth and on the night sky */
   --color-night-ink: #141a36; /* text on white over cloth (on-cloth buttons, mine chip) */
   --color-snow: #eef1f6; /* on-cloth hover, the bundle's circle in the brand bar */
+  --color-cloth-shade: rgb(0 0 0 / 0.22); /* hover on a cloth: darkens it, never washes it white */
   --color-night: #131a3d; /* the night sky, the app icon */
   --color-sky-top: #0d1330;
   --color-sky-mid: #1b2658;

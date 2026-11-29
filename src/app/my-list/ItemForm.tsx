@@ -302,7 +302,9 @@ export function ItemForm({
                 inputMode="url"
                 autoComplete="off"
                 placeholder="https://"
-                data-autofocus
+                // A new wish starts at its link; an edit starts at its name (#85), since someone
+                // fixing a title or price shouldn't land at the end of a long URL.
+                data-autofocus={item ? undefined : true}
                 onPaste={(event) => {
                   const input = event.currentTarget;
                   // The pasted text lands in the field after this event.
@@ -351,6 +353,7 @@ export function ItemForm({
               {...field("title")}
               ref={title}
               maxLength={TITLE_MAX}
+              data-autofocus={item ? true : undefined}
               autoComplete="off"
               className={INPUT}
             />
@@ -521,9 +524,9 @@ export function ItemForm({
             {heading}
           </h2>
           <Button
-            variant="plain"
+            variant="plain-on-cloth"
             aria-label="Close"
-            className="-mt-1 -mr-3 text-white hover:bg-white/15"
+            className="-mt-1 -mr-3"
             onClick={onDone}
           >
             <Icon name="close" />
