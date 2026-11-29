@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { getKidListEditor } from "@/items/editor";
 import { memberIdInput } from "@/kids/input";
 import { clothFor } from "@/ui/cloth/cloth";
-import { ListEditorLoading } from "../../../my-list/ListEditorLoading";
+import { ListEditorSkeleton } from "@/ui/shell/RouteLoading";
 import { MyListEditor } from "../../../my-list/MyListEditor";
 import { SignedInHeader } from "../../../SignedInHeader";
 
@@ -18,7 +18,7 @@ export default function KidListPage({ params }: PageProps<"/members/[memberId]/e
         <SignedInHeader />
       </Suspense>
       <main>
-        <Suspense fallback={<ListEditorLoading />}>
+        <Suspense fallback={<ListEditorSkeleton label="Loading their list" back />}>
           <KidList params={params} />
         </Suspense>
       </main>

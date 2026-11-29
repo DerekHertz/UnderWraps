@@ -11,13 +11,15 @@ import { joinNames } from "@/ui/claim";
 import { clothFor } from "@/ui/cloth/cloth";
 import { PersonBundle } from "@/ui/cloth/PersonBundle";
 import { EmptyState } from "@/ui/EmptyState";
+import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { formatPrice, shortName } from "@/ui/gift";
 import { Icon } from "@/ui/icons";
-import { Band, ClothStrip, SnowSheet } from "@/ui/shell/Band";
-import { Skeleton } from "@/ui/Skeleton";
+import { ClothStrip, SnowSheet } from "@/ui/shell/Band";
+import { ShoppingSkeleton } from "@/ui/shell/RouteLoading";
 import { StateChip } from "@/ui/StateChip";
 import { SignedInHeader } from "../SignedInHeader";
 import { BoughtToggle } from "./BoughtToggle";
+import { SHOPPING_SHEET, ShoppingBand } from "./ShoppingBand";
 
 export const metadata: Metadata = { title: "My shopping list" };
 
@@ -33,19 +35,11 @@ export default function ShoppingPage() {
       <Suspense>
         <SignedInHeader current="shopping" />
       </Suspense>
+      <FreshOnReturn />
       <main>
-        <Band back={{ href: "/", label: "Family" }}>
-          <div className="band-row">
-            <div className="min-w-0">
-              <h1>My shopping list</h1>
-              <p className="band-sub">
-                Everything you&apos;re getting, by who it&apos;s for. Only you see this list.
-              </p>
-            </div>
-          </div>
-        </Band>
-        <SnowSheet className="grid gap-[30px] laptop:grid-cols-[minmax(0,1fr)_340px] laptop:items-start laptop:gap-10">
-          <Suspense fallback={<Skeleton className="h-64 w-full rounded-panel laptop:col-span-2" />}>
+        <ShoppingBand />
+        <SnowSheet className={SHOPPING_SHEET}>
+          <Suspense fallback={<ShoppingSkeleton />}>
             <Shopping />
           </Suspense>
         </SnowSheet>

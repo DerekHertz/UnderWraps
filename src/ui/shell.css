@@ -183,6 +183,36 @@ body:has(.tabs) {
   margin-top: 6px;
   text-wrap: balance;
 }
+/* A person's name as the title (the member page, and its skeleton): a box at least two display lines
+   tall on a phone and one on a desktop, the name set at the foot of it. A name too long for them is
+   set smaller, to the width nameFit (src/ui/shell/nameFit.ts) works out for it, but never below
+   --name-floor. On a narrow phone a typical long name ("Maximilian Featherstonehaugh-Ellsworth")
+   takes three lines at the floor, so the box is also at least --floor-lines lines at the floor,
+   whichever is taller. Past those a name wraps onto more lines and the box grows, as it does under
+   a reader's own text spacing. */
+.band-name-box {
+  flex: 1 1 0%;
+  container-type: inline-size;
+}
+.band .band-name {
+  --name-lines: 2;
+  --name-floor: 24px;
+  --floor-lines: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  /* Up to a whole pixel: each line's box snaps to the layout's 1/64px grid, and two of them can
+     come out a fraction taller than the exact sum. */
+  min-height: round(
+    up,
+    max(var(--name-lines) * var(--text-h1), var(--floor-lines) * var(--name-floor)) *
+      var(--text-h1--line-height),
+    1px
+  );
+  font-size: max(var(--name-floor), min(var(--text-h1), 100cqi / var(--name-em-2, 1)));
+  line-height: var(--text-h1--line-height);
+}
 .band .band-sub {
   margin-top: 9px;
   font-size: 15.5px;
@@ -196,8 +226,16 @@ body:has(.tabs) {
   gap: 18px 24px;
   margin-top: 22px;
 }
-.band-back + .band-row {
+.band-back + .band-row,
+.band-top + .band-row {
   margin-top: 0;
+}
+/* The back link with a control across from it, in the back link's own 46px. */
+.band-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 /* A page whose title lives in its own content (transitional screens): just the bar on the sky. */
@@ -240,6 +278,12 @@ body:has(.tabs) {
   }
   .band-row {
     margin-top: 22px;
+  }
+  .band .band-name {
+    --name-lines: 1;
+    --name-floor: 36px;
+    --floor-lines: 1;
+    font-size: max(var(--name-floor), min(var(--text-h1), 100cqi / var(--name-em-1, 1)));
   }
   .snow-sheet {
     margin-top: -30px;

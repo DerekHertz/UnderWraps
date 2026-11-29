@@ -78,6 +78,15 @@ describe("getDb on Neon", () => {
     expect(a).toBe(b);
   });
 
+  it("keeps a released connection open between taps (#75)", async () => {
+    const { getDb } = await freshModule();
+    await getDb();
+
+    const [pool] = fake.pools as { options: { idleTimeoutMillis: number } }[];
+    // A few seconds' pause on a list must not cost a new connection to Neon.
+    expect(pool.options.idleTimeoutMillis).toBeGreaterThanOrEqual(30_000);
+  });
+
   it("gives each DATABASE_URL its own pool, across module copies", async () => {
     vi.stubEnv("DATABASE_URL", URL_A);
     const copyA = await freshModule();

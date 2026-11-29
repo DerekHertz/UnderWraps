@@ -36,6 +36,9 @@ async function openDb(env: NodeJS.ProcessEnv): Promise<Db> {
   return openSharedPglite(env.PGLITE_DATA_DIR);
 }
 
+/** Idle connections close after this long (see openNeonDb). */
+export const POOL_IDLE_TIMEOUT_MS = 30_000;
+
 const NEON_KEY = Symbol.for("gift-app.db.neon-pools");
 type NeonRegistry = Map<string, Promise<Db>>;
 
@@ -74,9 +77,12 @@ async function openNeonDb(connectionString: string): Promise<Db> {
   const pool = new Pool({
     connectionString,
     max: 10,
-    // attachDatabasePool keeps the instance alive this long after a client is released, so
-    // idle connections close cleanly before Vercel suspends it instead of leaking.
-    idleTimeoutMillis: 5_000,
+    // How long a released connection stays open for the next request. Someone reading a list for
+    // a few seconds before the next tap should find it still open: a new connection costs a TCP
+    // and TLS handshake plus Postgres startup, several round trips before the first query (#75).
+    // attachDatabasePool keeps the instance alive this long after a client is released, so idle
+    // connections still close cleanly before Vercel suspends it instead of leaking.
+    idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS,
     // A suspended Neon compute takes a few hundred ms to wake; fail a request rather than hang.
     connectionTimeoutMillis: 10_000,
   });

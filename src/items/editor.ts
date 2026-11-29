@@ -1,11 +1,11 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
-import { getCurrentMember, getCurrentUser, memberOfUser, type AdultMember } from "@/auth/current";
+import { getCurrentUser, type AdultMember } from "@/auth/current";
 import { signInRedirectPath } from "@/auth/paths";
 import { getDb } from "@/db";
 import type { ItemId, MemberId } from "@/db/ids";
-import { getMyFamily } from "@/family/queries";
-import { familyOfUser } from "@/family/store";
+import { getMyMember, membershipOf } from "@/family/queries";
+import { timed } from "@/perf/timing";
 import { memberIdInput } from "@/kids/input";
 import { kidListPath } from "@/kids/paths";
 import { getListView, type OwnerListView } from "@/lists/listView";
@@ -25,8 +25,7 @@ export const MY_LIST_PATH = "/my-list";
  */
 export async function requireEditor(returnTo = MY_LIST_PATH): Promise<AdultMember> {
   if (!(await getCurrentUser())) redirect(signInRedirectPath(returnTo, ""));
-  const family = await getMyFamily();
-  const me = family && (await getCurrentMember(family.id));
+  const me = await getMyMember();
   if (me?.kind !== "adult") notFound();
   return { id: me.id, familyId: me.familyId, kind: "adult" };
 }
@@ -62,6 +61,25 @@ export async function getMyListEditor(
   const view = await getListView(await getDb(), editor, editor.id);
   if (view?.viewerIs !== "owner") notFound();
   return { items: view.items };
+}
+
+/**
+ * Everything `/my-list` shows: getMyListEditor()'s wishes and how many drafts wait for approval,
+ * read side by side once the editor is known.
+ */
+export async function getMyListPage(
+  returnTo = MY_LIST_PATH,
+): Promise<{ memberId: MemberId; items: OwnerListView["items"]; draftsWaiting: number }> {
+  const editor = await requireEditor(returnTo);
+  const db = await getDb();
+  const [view, draftsWaiting] = await timed("my-list", () =>
+    Promise.all([
+      getListView(db, editor, editor.id),
+      requireListOfMember(editor, editor.id).then((list) => countDrafts(db, list)),
+    ]),
+  );
+  if (view?.viewerIs !== "owner") notFound();
+  return { memberId: editor.id, items: view.items, draftsWaiting };
 }
 
 /**
@@ -108,11 +126,11 @@ export async function kidListPage(rawMemberId: string): Promise<KidListPage> {
   if (!kidId.success) return { to: "not-found" };
   const user = await getCurrentUser();
   if (!user) return { to: "sign-in" };
-  const db = await getDb();
-  const family = await familyOfUser(db, user.id);
-  const me = family && (await memberOfUser(family.id, user.id));
+  // Who you are in your family first: without an adult membership the list asked for is never read.
+  const me = (await membershipOf(user.id))?.member;
   if (me?.kind !== "adult") return { to: "not-found" };
   if (kidId.data === me.id) return { to: "own" };
+  const db = await getDb();
   const list = await listOfMember(db, kidId.data);
   const editor: AdultMember = { id: me.id, familyId: me.familyId, kind: "adult" };
   if (!list || !(await canEditList(db, editor, list))) return { to: "not-found" };

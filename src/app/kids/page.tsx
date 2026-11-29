@@ -3,9 +3,10 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getMyFamily } from "@/family/queries";
 import { getKidsIManage } from "@/kids/queries";
-import { Skeleton } from "@/ui/Skeleton";
+import { KidsSkeleton } from "@/ui/shell/RouteLoading";
 import { SignedInHeader } from "../SignedInHeader";
-import { Band, SnowSheet } from "@/ui/shell/Band";
+import { SnowSheet } from "@/ui/shell/Band";
+import { KidsBand } from "./KidsBand";
 import { KidsManager } from "./KidsManager";
 
 export const metadata: Metadata = { title: "Kids I manage" };
@@ -17,18 +18,9 @@ export default function KidsPage() {
         <SignedInHeader />
       </Suspense>
       <main>
-        <Band back={{ href: "/", label: "Family" }}>
-          <div className="band-row">
-            <div className="min-w-0">
-              <h1>Kids I manage</h1>
-              <p className="band-sub max-w-[52ch]">
-                Kids don&apos;t sign in. Add them here and keep their wishlists for them.
-              </p>
-            </div>
-          </div>
-        </Band>
+        <KidsBand />
         <SnowSheet>
-          <Suspense fallback={<Skeleton className="h-64 w-full rounded-panel" />}>
+          <Suspense fallback={<KidsSkeleton />}>
             <Kids />
           </Suspense>
         </SnowSheet>

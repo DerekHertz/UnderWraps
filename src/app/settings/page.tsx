@@ -9,7 +9,7 @@ import { buttonClasses } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { cx } from "@/ui/cx";
 import { Icon } from "@/ui/icons";
-import { Skeleton } from "@/ui/Skeleton";
+import { PanelLoading } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
 import { SlimBand } from "@/ui/shell/Band";
 import { CopyInviteLink } from "./CopyInviteLink";
@@ -32,7 +32,7 @@ export default function SettingsPage() {
           <span>Family</span>
         </Link>
         <h1>Family settings</h1>
-        <Suspense fallback={<Skeleton className="h-64 w-full rounded-panel" />}>
+        <Suspense fallback={<PanelLoading label="Loading family settings" />}>
           <InviteSettings />
         </Suspense>
       </main>

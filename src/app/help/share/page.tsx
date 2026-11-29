@@ -5,7 +5,7 @@ import { APP_NAME } from "@/config/app";
 import { requestOrigin } from "@/config/origin";
 import { ADD_PATH, MY_LIST_IMPORT_PATH } from "@/drafts/paths";
 import { Card } from "@/ui/Card";
-import { Skeleton } from "@/ui/Skeleton";
+import { PanelLoading } from "@/ui/Skeleton";
 import { SignedInHeader } from "../../SignedInHeader";
 import { Band, SnowSheet } from "@/ui/shell/Band";
 
@@ -37,7 +37,11 @@ export default function ShareHelpPage() {
           </div>
         </Band>
         <SnowSheet className="grid gap-[30px] [&>*]:max-w-[760px]">
-          <Suspense fallback={<Skeleton className="h-96 w-full rounded-panel" />}>
+          <Suspense
+            fallback={
+              <PanelLoading label="Loading the steps" className="h-96 w-full rounded-panel" />
+            }
+          >
             <Steps />
           </Suspense>
         </SnowSheet>

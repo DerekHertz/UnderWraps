@@ -2,16 +2,14 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getCurrentUser } from "@/auth/current";
 import { signInRedirectPath } from "@/auth/paths";
-import { getDb } from "@/db";
-import { countDrafts } from "@/drafts/store";
 import { getMyFamily } from "@/family/queries";
-import { getMyListEditor, requireEditor, requireListOfMember } from "@/items/editor";
+import { getMyListPage } from "@/items/editor";
 import type { SharedLink } from "@/links/extract";
 import { MY_LIST_PATH } from "@/lists/paths";
 import { clothFor } from "@/ui/cloth/cloth";
+import { ListEditorSkeleton } from "@/ui/shell/RouteLoading";
 import { SignedInHeader } from "../SignedInHeader";
 import { MyListEditor } from "./MyListEditor";
-import { ListEditorLoading } from "./ListEditorLoading";
 
 /**
  * My list: at /my-list, or at /add with a shared link (#59), which opens the new-wish sheet on it.
@@ -31,7 +29,7 @@ export function MyListScreen({
         <SignedInHeader current="my-list" returnTo={returnTo} />
       </Suspense>
       <main>
-        <Suspense fallback={<ListEditorLoading />}>
+        <Suspense fallback={<ListEditorSkeleton label="Loading your list" />}>
           <MyList share={share} returnTo={returnTo} />
         </Suspense>
       </main>
@@ -53,14 +51,11 @@ async function MyList({
   const back = await returnTo;
   if (!(await getCurrentUser())) redirect(signInRedirectPath(back, ""));
   if (!(await getMyFamily())) redirect("/");
-  const { items } = await getMyListEditor(back);
-  const editor = await requireEditor();
-  const list = await requireListOfMember(editor, editor.id);
-  const draftsWaiting = await countDrafts(await getDb(), list);
+  const { memberId, items, draftsWaiting } = await getMyListPage(back);
   return (
     <MyListEditor
       items={items}
-      cloth={clothFor(editor.id)}
+      cloth={clothFor(memberId)}
       draftsWaiting={draftsWaiting}
       share={await share}
     />

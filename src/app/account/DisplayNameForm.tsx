@@ -2,7 +2,7 @@
 
 import { useActionState, useId } from "react";
 import { renameSelfAction, type DisplayNameState } from "@/account/actions";
-import { DISPLAY_NAME_MAX } from "@/account/input";
+import { DISPLAY_NAME_MAX } from "@/account/limits";
 import type { MemberId } from "@/db/ids";
 import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";

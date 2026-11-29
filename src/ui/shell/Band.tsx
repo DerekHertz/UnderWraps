@@ -13,16 +13,32 @@ import { Icon } from "../icons";
 export function Band({
   cloth,
   back,
+  action,
   className,
   children,
 }: {
   /** Whose page this is; the night sky when absent. */
   cloth?: Cloth;
-  back?: { href: string; label: string };
+  /** The back link, or (in a loading skeleton) a placeholder of its size. */
+  back?: { href: string; label: string } | ReactNode;
+  /**
+   * A control across from the back link, at most its 44px tall (the creator's Remove from family).
+   * It sits in the back link's row, so the title below is where it would be without it.
+   */
+  action?: ReactNode;
   className?: string;
   children?: ReactNode;
 }) {
   const style = cloth ? washStyle(cloth) : undefined;
+  const backLink =
+    back && typeof back === "object" && "href" in back ? (
+      <Link href={back.href} className="band-back">
+        <Icon name="back" size={20} strokeWidth={1.7} />
+        <span>{back.label}</span>
+      </Link>
+    ) : (
+      back
+    );
   return (
     <div className={cx("band", cloth ? "band-cloth" : "band-sky", className)} style={style}>
       {cloth ? (
@@ -36,11 +52,13 @@ export function Band({
         <div aria-hidden="true" className="snow xmas" />
       )}
       <div className="band-in">
-        {back && (
-          <Link href={back.href} className="band-back">
-            <Icon name="back" size={20} strokeWidth={1.7} />
-            <span>{back.label}</span>
-          </Link>
+        {action ? (
+          <div className="band-top">
+            {backLink}
+            {action}
+          </div>
+        ) : (
+          backLink
         )}
         {children}
       </div>

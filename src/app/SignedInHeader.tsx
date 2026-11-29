@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { getCurrentMember, getCurrentUser } from "@/auth/current";
+import { getCurrentUser } from "@/auth/current";
 import { signInRedirectPath, SIGN_IN_PATH } from "@/auth/paths";
-import { getMyFamily } from "@/family/queries";
+import { getMyMember } from "@/family/queries";
 import { AppBar, type Destination } from "@/ui/shell/AppBar";
 
 /**
@@ -23,7 +23,6 @@ export async function SignedInHeader({
   const name = user.name ?? user.email ?? "You";
   // Your cloth is your member's, the one the family sees on your bundle; before you join a family
   // there is no member yet, and your account's id stands in.
-  const family = await getMyFamily();
-  const member = family && (await getCurrentMember(family.id));
+  const member = await getMyMember();
   return <AppBar current={current} viewer={{ name, clothKey: member?.id ?? user.id }} />;
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { firstName, managedBy, storeOf, wishCount } from "@/lists/labels";
+import { managedBy, privacyNote, storeOf, wishCount } from "@/lists/labels";
 import type { ItemClaim } from "@/lists/listView";
 import { getMemberList } from "@/lists/queries";
 import { GiverBundle } from "@/ui/bundle/GiverBundle";
@@ -10,9 +10,11 @@ import { giverWrap } from "@/ui/bundle/wrap";
 import { claimedBy, claimedByMe, type Claim } from "@/ui/claim";
 import { clothFor } from "@/ui/cloth/cloth";
 import { EmptyState } from "@/ui/EmptyState";
+import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { Icon } from "@/ui/icons";
 import { Band, SnowSheet } from "@/ui/shell/Band";
-import { Skeleton } from "@/ui/Skeleton";
+import { nameFit } from "@/ui/shell/nameFit";
+import { MemberListSkeleton } from "@/ui/shell/RouteLoading";
 import { SignedInHeader } from "../../SignedInHeader";
 import { ClaimControl } from "./ClaimControl";
 import { RemoveMember } from "./RemoveMember";
@@ -30,8 +32,9 @@ export default function MemberListPage({ params }: PageProps<"/members/[memberId
       <Suspense>
         <SignedInHeader current="family" />
       </Suspense>
+      <FreshOnReturn />
       <main>
-        <Suspense fallback={<ListLoading />}>
+        <Suspense fallback={<MemberListSkeleton />}>
           <MemberList params={params} />
         </Suspense>
       </main>
@@ -43,16 +46,28 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
   const { viewerId, list, removal } = await getMemberList((await params).memberId);
   const { owner, items, wrapCloths } = list;
   const ownerCloth = clothFor(owner.id);
-  const first = firstName(owner.displayName);
   const open = items.filter((item) => !item.claim).length;
   const yours = items.filter((item) => item.claim?.byMe || item.claim?.group?.imIn).length;
   const kid = owner.kind === "kid";
   return (
     <>
-      <Band cloth={ownerCloth} back={{ href: "/", label: "Family" }}>
+      <Band
+        cloth={ownerCloth}
+        back={{ href: "/", label: "Family" }}
+        action={
+          removal && (
+            <RemoveMember
+              member={{ id: owner.id, displayName: owner.displayName, itemCount: items.length }}
+              blockedBy={removal.blockedBy}
+            />
+          )
+        }
+      >
         <div className="band-row">
-          <div className="min-w-0">
-            <h1 className="wrap-anywhere">{owner.displayName}</h1>
+          <div className="band-name-box">
+            <h1 className="band-name wrap-anywhere" style={nameFit(owner.displayName)}>
+              {owner.displayName}
+            </h1>
             <p className="band-sub">
               {kid && <>Kid · {managedBy(owner.managers, viewerId)} · </>}
               {wishCount(items.length)}
@@ -60,12 +75,6 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
               {yours > 0 && <> · you’re getting {yours}</>}
             </p>
           </div>
-          {removal && (
-            <RemoveMember
-              member={{ id: owner.id, displayName: owner.displayName, itemCount: items.length }}
-              blockedBy={removal.blockedBy}
-            />
-          )}
         </div>
       </Band>
       <SnowSheet>
@@ -77,9 +86,9 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
           <PileFilter
             counts={{ all: items.length, open, wrapped: items.length - open }}
             note={
-              <p className="secret">
+              <p className="secret secret-name">
                 <Icon name="lock" size={17} strokeWidth={1.7} />
-                {first} can’t see any of the wrapping.
+                {privacyNote(owner.displayName)}
               </p>
             }
           >
@@ -129,23 +138,4 @@ function claimOf(claim: ItemClaim | null): Claim {
   return claim.byMe
     ? claimedByMe({ bought, group }).claim
     : claimedBy(claim.claimerName, { bought, group }).claim;
-}
-
-function ListLoading() {
-  return (
-    <>
-      <Band>
-        <div className="band-row">
-          <Skeleton className="h-12 w-64 opacity-40" />
-        </div>
-      </Band>
-      <SnowSheet>
-        <Skeleton className="h-12 w-full max-w-[420px]" />
-        <div className="pile">
-          <Skeleton className="aspect-square rounded-[18px_18px_26px_26px]" />
-          <Skeleton className="aspect-square rounded-[18px_18px_26px_26px]" />
-        </div>
-      </SnowSheet>
-    </>
-  );
 }

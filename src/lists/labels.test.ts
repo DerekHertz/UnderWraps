@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MemberId } from "@/db/ids";
-import { firstName, managedBy, storeOf, wishCount } from "./labels";
+import { firstName, managedBy, privacyNote, storeOf, wishCount } from "./labels";
 
 const person = (id: string, displayName: string) => ({ id: id as MemberId, displayName });
 const me = "me" as MemberId;
@@ -17,6 +17,16 @@ describe("list labels", () => {
         "Jo-Anne Smith",
       ].map(firstName),
     ).toEqual(["Ruth", "Daniel", "Ruth", "Sam", "Priya", "Jo-Anne"]);
+  });
+
+  it("names the member in the privacy note, unless their first name is too long for it", () => {
+    expect(privacyNote("Ann Lindqvist")).toBe("Ann can’t see any of the wrapping.");
+    const compound =
+      "Jean-Christophe-Emmanuel Montgomery-Williams de la Roche Saint-André de Beaumont";
+    expect(privacyNote(compound)).toBe("Jean-Christophe-Emmanuel can’t see any of the wrapping.");
+    expect(privacyNote("W".repeat(24))).toBe(`${"W".repeat(24)} can’t see any of the wrapping.`);
+    expect(privacyNote("W".repeat(25))).toBe("They can’t see any of the wrapping.");
+    expect(privacyNote("W".repeat(80))).toBe("They can’t see any of the wrapping.");
   });
 
   it("counts wishes", () => {

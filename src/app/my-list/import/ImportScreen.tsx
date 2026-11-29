@@ -11,7 +11,7 @@ import { kidListPath } from "@/kids/paths";
 import { MY_LIST_PATH } from "@/lists/paths";
 import { clothFor } from "@/ui/cloth/cloth";
 import { Band, SnowSheet } from "@/ui/shell/Band";
-import { Skeleton } from "@/ui/Skeleton";
+import { PanelLoading } from "@/ui/Skeleton";
 import { SignedInHeader } from "../../SignedInHeader";
 import { ImportWishes } from "./ImportWishes";
 
@@ -88,7 +88,10 @@ function ImportLoading() {
         <h1>{TITLE}</h1>
       </Band>
       <SnowSheet>
-        <Skeleton className="h-64 w-full max-w-[720px] rounded-panel" />
+        <PanelLoading
+          label="Loading your links"
+          className="h-64 w-full max-w-[720px] rounded-panel"
+        />
       </SnowSheet>
     </>
   );

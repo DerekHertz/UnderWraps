@@ -10,7 +10,7 @@ import { clothFor } from "@/ui/cloth/cloth";
 import { cx } from "@/ui/cx";
 import { Icon } from "@/ui/icons";
 import { Band, SnowSheet } from "@/ui/shell/Band";
-import { Skeleton } from "@/ui/Skeleton";
+import { PanelLoading } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
 import { DisplayNameForm } from "./DisplayNameForm";
 import { LeaveFamily } from "./LeaveFamily";
@@ -49,7 +49,7 @@ function AccountLoading() {
         <Title />
       </Band>
       <SnowSheet className="max-w-[640px]">
-        <Skeleton className="h-64 w-full rounded-panel" />
+        <PanelLoading label="Loading your account" />
       </SnowSheet>
     </>
   );
