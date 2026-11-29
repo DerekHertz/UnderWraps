@@ -2,6 +2,7 @@ import {
   expect as baseExpect,
   test,
   type Browser,
+  type Locator,
   type Page,
   type TestInfo,
 } from "@playwright/test";
@@ -39,11 +40,18 @@ function contextOptions(testInfo: TestInfo) {
   return { baseURL: TEST_AUTH_URL, viewport, isMobile, hasTouch, userAgent, deviceScaleFactor };
 }
 
+/** The family's two names: short, or long enough to wrap past one line on a phone. */
+const SHORT = { ann: "Ann Lindqvist", ben: "Ben Okafor" };
+const WRAPPING = {
+  ann: "Alexandra Montgomery-Williams",
+  ben: "Maximilian Featherstonehaugh-Ellsworth",
+};
+
 /** Ann starts the family with her wishes; Ben joins through her invite link. Returns Ben. */
-async function benInAnnsFamily(ann: Page, browser: Browser, testInfo: TestInfo) {
+async function benInAnnsFamily(ann: Page, browser: Browser, testInfo: TestInfo, names = SHORT) {
   const run = runId(testInfo);
   await ann.goto("/");
-  await signInHere(ann, `ann-${run}@example.test`, "Ann Lindqvist");
+  await signInHere(ann, `ann-${run}@example.test`, names.ann);
   await ann.getByLabel("Family name").fill("Lindqvist");
   await ann.getByRole("button", { name: "Create family" }).click();
   await expect(ann.getByRole("heading", FAMILY_HEADING)).toBeVisible();
@@ -55,7 +63,7 @@ async function benInAnnsFamily(ann: Page, browser: Browser, testInfo: TestInfo) 
   const link = await ann.getByLabel("Invite link", { exact: true }).inputValue();
   const ben = await (await browser.newContext(contextOptions(testInfo))).newPage();
   await ben.goto(link);
-  await signInHere(ben, `ben-${run}@example.test`, "Ben Okafor");
+  await signInHere(ben, `ben-${run}@example.test`, names.ben);
   await ben.getByRole("button", { name: "Join the family" }).click();
   await expect(ben.getByRole("heading", FAMILY_HEADING)).toBeVisible();
   return ben;
@@ -77,6 +85,17 @@ async function box(page: Page, selector: string) {
   return found!;
 }
 
+/** How far `heading`'s text runs past its box, top or bottom, in px: 0 when it is read whole. */
+function overrun(heading: Locator) {
+  return heading.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const text = range.getBoundingClientRect();
+    const own = node.getBoundingClientRect();
+    return Math.max(0, own.top - text.top, text.bottom - own.bottom);
+  });
+}
+
 /**
  * `viewer` opens `owner`'s list, then the same page with JavaScript off, which stays on its loading
  * skeleton: where the filter and the pile start in each.
@@ -84,7 +103,9 @@ async function box(page: Page, selector: string) {
 async function pileRows(viewer: Page, owner: string, browser: Browser, testInfo: TestInfo) {
   await viewer.goto("/");
   await viewer.getByRole("link", { name: new RegExp(`^${owner}`) }).click();
-  await expect(viewer.getByRole("heading", { level: 1, name: owner, exact: true })).toBeVisible();
+  const heading = viewer.getByRole("heading", { level: 1, name: owner, exact: true });
+  await expect(heading).toBeVisible();
+  expect(await overrun(heading), `${owner}: the whole name shows`).toBe(0);
   const listPath = new URL(viewer.url()).pathname;
   const loaded = {
     filter: (await box(viewer, "main .pile-toolbar")).y,
@@ -101,30 +122,35 @@ async function pileRows(viewer: Page, owner: string, browser: Browser, testInfo:
   return { loaded, loading };
 }
 
-test("a member's list loads in the room it will take, for any viewer: the pile stays put", async ({
-  page: ann,
-  browser,
-}, testInfo) => {
-  test.setTimeout(180_000);
-  const ben = await benInAnnsFamily(ann, browser, testInfo);
-  await ben.goto("/test/seed-list");
-  await ben.getByLabel("Seed JSON").fill(JSON.stringify({ items: WISHES }));
-  await ben.getByRole("button", { name: "Seed" }).click();
-  await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
+for (const [names, kind] of [
+  [SHORT, "short names"],
+  [WRAPPING, "names that wrap on a phone"],
+] as const) {
+  test(`a member's list loads in the room it will take, for any viewer: the pile stays put (${kind})`, async ({
+    page: ann,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    const ben = await benInAnnsFamily(ann, browser, testInfo, names);
+    await ben.goto("/test/seed-list");
+    await ben.getByLabel("Seed JSON").fill(JSON.stringify({ items: WISHES }));
+    await ben.getByRole("button", { name: "Seed" }).click();
+    await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
 
-  // Ben, a regular member, on Ann's list; Ann, who started the family, on Ben's, where she also
-  // gets Remove from family.
-  const regular = await pileRows(ben, "Ann Lindqvist", browser, testInfo);
-  await ann.goto("/");
-  const creator = await pileRows(ann, "Ben Okafor", browser, testInfo);
-  await expect(ann.getByRole("button", { name: "Remove from family" })).toBeVisible();
+    // Ben, a regular member, on Ann's list; Ann, who started the family, on Ben's, where she also
+    // gets Remove from family.
+    const regular = await pileRows(ben, names.ann, browser, testInfo);
+    await ann.goto("/");
+    const creator = await pileRows(ann, names.ben, browser, testInfo);
+    await expect(ann.getByRole("button", { name: "Remove from family" })).toBeVisible();
 
-  expect({ regular: regular.loading, creator: creator.loading }, "skeleton → loaded").toEqual({
-    regular: regular.loaded,
-    creator: creator.loaded,
+    expect({ regular: regular.loading, creator: creator.loading }, "skeleton → loaded").toEqual({
+      regular: regular.loaded,
+      creator: creator.loaded,
+    });
+    await ben.context().close();
   });
-  await ben.context().close();
-});
+}
 
 test("every page's loading fallback tells a screen reader it is loading", async ({
   page: ann,

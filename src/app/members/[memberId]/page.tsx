@@ -13,6 +13,7 @@ import { EmptyState } from "@/ui/EmptyState";
 import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { Icon } from "@/ui/icons";
 import { Band, SnowSheet } from "@/ui/shell/Band";
+import { nameFit } from "@/ui/shell/nameFit";
 import { MemberListSkeleton } from "@/ui/shell/RouteLoading";
 import { SignedInHeader } from "../../SignedInHeader";
 import { ClaimControl } from "./ClaimControl";
@@ -64,8 +65,10 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
         }
       >
         <div className="band-row">
-          <div className="min-w-0">
-            <h1 className="wrap-anywhere">{owner.displayName}</h1>
+          <div className="band-name-box">
+            <h1 className="band-name wrap-anywhere" style={nameFit(owner.displayName)}>
+              {owner.displayName}
+            </h1>
             <p className="band-sub">
               {kid && <>Kid · {managedBy(owner.managers, viewerId)} · </>}
               {wishCount(items.length)}

@@ -26,12 +26,15 @@ export function BackPlaceholder() {
   );
 }
 
-/** The band's title row: a line of display type, and a line of the band's sub text under it. */
-export function BandTitleSkeleton({ sub = true }: { sub?: boolean }) {
+/**
+ * The band's title row: a line of display type, and a line of the band's sub text under it. `name`
+ * for a person's name, which has a box of its own height (`.band-name`, shell.css).
+ */
+export function BandTitleSkeleton({ sub = true, name = false }: { sub?: boolean; name?: boolean }) {
   return (
     <div className="band-row" aria-hidden="true">
-      <div className="min-w-0">
-        <p className="mt-1.5 font-display text-h1 font-bold">
+      <div className={name ? "band-name-box" : "min-w-0"}>
+        <p className={cx("mt-1.5 font-display font-bold", name ? "band-name" : "text-h1")}>
           <BandBar>Ann Lindqvist</BandBar>
         </p>
         {sub && (
@@ -77,7 +80,7 @@ export function MemberListSkeleton() {
   return (
     <LoadingStatus label="Loading their list">
       <Band back={<BackPlaceholder />}>
-        <BandTitleSkeleton />
+        <BandTitleSkeleton name />
       </Band>
       <SnowSheet>
         <div className="pile-toolbar" aria-hidden="true">
