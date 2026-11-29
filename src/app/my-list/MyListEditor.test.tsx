@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ItemId } from "@/db/ids";
+import type { EditorItem } from "@/items/store";
+import type { Cloth } from "@/ui/cloth/cloth";
+import { OPEN_AFTER_MS } from "@/ui/motion";
+import { installDialogPolyfill, setReducedMotion } from "@/test/dom";
+import { MyListEditor } from "./MyListEditor";
+
+// The owner's untie (#71): the editor owns its timer, so anything opened before it fires cancels it.
+// The server actions are never reached here.
+vi.mock("@/items/actions", () => ({ saveItem: vi.fn(), removeItem: vi.fn() }));
+vi.mock("@/drafts/actions", () => ({ approveDraft: vi.fn() }));
+vi.mock("@/links/actions", () => ({ previewLink: vi.fn() }));
+
+const CLOTH: Cloth = { pattern: "seigaiha", dye: "beni" };
+const wish = (id: string, title: string): EditorItem => ({
+  id: id as ItemId,
+  title,
+  url: `https://shop.example.test/${id}`,
+  priceCents: 20_00,
+  note: null,
+  imageUrl: null,
+  priority: false,
+});
+const SWEATER = wish("w1", "Everlane Alpaca Crew, Oat");
+const MUG = wish("w2", "Enamel trail mug");
+
+const user = () => userEvent.setup();
+const bundle = (title: string) => screen.getByRole("button", { name: new RegExp(`^${title}`) });
+const stateOf = (title: string) => bundle(title).closest("li")!.dataset.state;
+/** Longer than the untie, so a timer that wasn't cancelled has fired. */
+const pastUntie = () => new Promise((resolve) => setTimeout(resolve, OPEN_AFTER_MS + 150));
+
+beforeAll(installDialogPolyfill);
+beforeEach(() => setReducedMotion(false));
+afterEach(cleanup);
+
+describe("MyListEditor untie", () => {
+  it("unties a wish, then opens it to edit after OPEN_AFTER_MS", async () => {
+    render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
+    await user().click(bundle(SWEATER.title));
+    expect(stateOf(SWEATER.title)).toBe("untying");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    const sheet = await screen.findByRole("dialog", {}, { timeout: OPEN_AFTER_MS + 400 });
+    expect(sheet.querySelector("h2")!.textContent).toBe("Edit wish");
+    expect(screen.getByLabelText<HTMLInputElement>("What is it?").value).toBe(SWEATER.title);
+    expect(stateOf(SWEATER.title)).toBe("untied");
+  });
+
+  it("Add a wish pressed mid-untie cancels it: the new draft stays, the wish ties back up", async () => {
+    render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
+    await user().click(bundle(SWEATER.title));
+    expect(stateOf(SWEATER.title)).toBe("untying");
+    await user().click(screen.getByRole("button", { name: "Add a wish" }));
+    await user().type(screen.getByLabelText("What is it?"), "A new draft");
+
+    await pastUntie();
+    const sheet = screen.getByRole("dialog");
+    expect(sheet.querySelector("h2")!.textContent).toBe("Add a wish");
+    expect(screen.getByLabelText<HTMLInputElement>("What is it?").value).toBe("A new draft");
+    expect(stateOf(SWEATER.title)).toBe("tied");
+  });
+
+  it("a second wish tapped mid-untie replaces the first: only the last one opens", async () => {
+    render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
+    await user().click(bundle(SWEATER.title));
+    await user().click(bundle(MUG.title));
+    expect(stateOf(SWEATER.title)).toBe("tied");
+    expect(stateOf(MUG.title)).toBe("untying");
+
+    await screen.findByRole("dialog", {}, { timeout: OPEN_AFTER_MS + 400 });
+    await pastUntie();
+    expect(screen.getByLabelText<HTMLInputElement>("What is it?").value).toBe(MUG.title);
+    expect(stateOf(SWEATER.title)).toBe("tied");
+    expect(stateOf(MUG.title)).toBe("untied");
+  });
+
+  it("opens at once under reduced motion", async () => {
+    setReducedMotion(true);
+    render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
+    await user().click(bundle(SWEATER.title));
+    expect(screen.getByRole("dialog").querySelector("h2")!.textContent).toBe("Edit wish");
+  });
+});

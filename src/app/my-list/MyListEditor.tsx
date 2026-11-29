@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { kidImportPath, MY_LIST_IMPORT_PATH } from "@/drafts/paths";
 import { removeItem } from "@/items/actions";
@@ -17,6 +17,7 @@ import type { Cloth } from "@/ui/cloth/cloth";
 import { EmptyState } from "@/ui/EmptyState";
 import { Icon } from "@/ui/icons";
 import { Band, SnowSheet } from "@/ui/shell/Band";
+import { OPEN_AFTER_MS, prefersReducedMotion } from "@/ui/motion";
 import { Sheet } from "@/ui/Sheet";
 import { ItemForm } from "./ItemForm";
 import { listWords, type ListWords } from "./listWords";
@@ -80,7 +81,25 @@ export function MyListEditor({
   const addButton = useRef<HTMLButtonElement>(null);
   const sheetTitle = useId();
 
+  // The wish whose untie is playing; its editor opens when the untie finishes (OPEN_AFTER_MS). Any
+  // sheet shown in the meantime cancels it, so a late untie can never replace a newer sheet, and a
+  // second wish tapped mid-untie replaces the first (the last tap wins).
+  const [untying, setUntying] = useState<EditorItem | null>(null);
+  const untied = useEffectEvent((item: EditorItem) => show({ kind: "edit", item }));
+  useEffect(() => {
+    if (!untying) return;
+    const timer = window.setTimeout(() => untied(untying), OPEN_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [untying]);
+
+  function untie(item: EditorItem) {
+    if (open) return;
+    if (prefersReducedMotion()) show({ kind: "edit", item });
+    else setUntying(item);
+  }
+
   function show(next: Content) {
+    setUntying(null);
     opener.current = document.activeElement as HTMLElement | null;
     const id = ++shown.current;
     showing.current = id;
@@ -213,8 +232,10 @@ export function MyListEditor({
                     priority: item.priority,
                   }}
                   cloth={cloth}
-                  opened={editing === item.id}
-                  onOpen={() => show({ kind: "edit", item })}
+                  state={
+                    untying?.id === item.id ? "untying" : editing === item.id ? "untied" : "tied"
+                  }
+                  onOpen={() => untie(item)}
                 />
               ))}
             </Pile>

@@ -259,11 +259,11 @@ describe("OwnerBundle", () => {
     priority: true,
   };
 
-  it("is open, in the owner's cloth, with no chip, and opens to edit after the untie", async () => {
+  it("is open, in the owner's cloth, with no chip, and a tap asks the editor to open it", async () => {
     let opened = 0;
-    render(
+    const { rerender } = render(
       <Pile label="My wishes" cloth={DEE}>
-        <OwnerBundle wish={mine} cloth={DEE} opened={false} onOpen={() => opened++} />
+        <OwnerBundle wish={mine} cloth={DEE} state="tied" onOpen={() => opened++} />
       </Pile>,
     );
     const button = screen.getByRole("button", { name: /^AeroPress Go/ });
@@ -273,18 +273,14 @@ describe("OwnerBundle", () => {
     expect(li.querySelector(".flap, [data-chip], .cover")).toBeNull();
 
     await user().click(button);
+    expect(opened).toBe(1);
+    // The untie and its timing belong to the editor (src/app/my-list/MyListEditor.test.tsx).
+    rerender(
+      <Pile label="My wishes" cloth={DEE}>
+        <OwnerBundle wish={mine} cloth={DEE} state="untying" onOpen={() => opened++} />
+      </Pile>,
+    );
     expect(li.dataset.state).toBe("untying");
-    expect(opened).toBe(0);
-    await new Promise((resolve) => setTimeout(resolve, OPEN_AFTER_MS + 50));
-    expect(opened).toBe(1);
-  });
-
-  it("opens at once under reduced motion", async () => {
-    setReducedMotion(true);
-    let opened = 0;
-    render(<OwnerBundle wish={mine} cloth={DEE} opened={false} onOpen={() => opened++} />);
-    await user().click(screen.getByRole("button"));
-    expect(opened).toBe(1);
   });
 
   it("can't be handed a giver's wish or a wrap (type-level)", () => {
@@ -292,9 +288,9 @@ describe("OwnerBundle", () => {
     const element = (
       <>
         {/* @ts-expect-error: an owner's bundle takes no wrap, so no claim can reach it. */}
-        <OwnerBundle wish={mine} cloth={DEE} opened={false} onOpen={() => {}} wrap={OPEN_WRAP} />
+        <OwnerBundle wish={mine} cloth={DEE} state="tied" onOpen={() => {}} wrap={OPEN_WRAP} />
         {/* @ts-expect-error: nor a wish that carries a claim key. */}
-        <OwnerBundle wish={withClaim} cloth={DEE} opened={false} onOpen={() => {}} />
+        <OwnerBundle wish={withClaim} cloth={DEE} state="tied" onOpen={() => {}} />
       </>
     );
     expect(element).toBeTruthy();

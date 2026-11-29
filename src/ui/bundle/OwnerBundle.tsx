@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useState } from "react";
 import type { Cloth } from "../cloth/cloth";
-import { OPEN_AFTER_MS, prefersReducedMotion } from "../motion";
 import { Bundle, type BundleState } from "./Bundle";
 import { bundleLabel, type BundleWish } from "./wrap";
 
@@ -20,39 +18,20 @@ export type OwnerWish = BundleWish & {
 /**
  * A wish on its owner's own pile (DESIGN.md: "The owner view uses the Open form for every wish,
  * always"): open, in the owner's cloth, no chip, no flap, and the same untie for every wish. Its props
- * have nowhere to put claim data. A tap unties it and `onOpen` opens the wish to edit; `opened` keeps
- * it untied while that's showing. Under reduced motion it opens straight away.
+ * have nowhere to put claim data. The editor owns `state` and the untie's timer (MyListEditor), so
+ * opening anything else cancels an untie that hasn't finished; a tap here only calls `onOpen`.
  */
 export function OwnerBundle({
   wish,
   cloth,
-  opened,
+  state,
   onOpen,
 }: {
   wish: OwnerWish;
   cloth: Cloth;
-  opened: boolean;
+  state: BundleState;
   onOpen: () => void;
 }) {
-  const [untying, setUntying] = useState(false);
-  const opening = useEffectEvent(() => {
-    setUntying(false);
-    onOpen();
-  });
-
-  useEffect(() => {
-    if (!untying) return;
-    const timer = window.setTimeout(opening, OPEN_AFTER_MS);
-    return () => window.clearTimeout(timer);
-  }, [untying]);
-
-  function open() {
-    if (untying || opened) return;
-    if (prefersReducedMotion()) onOpen();
-    else setUntying(true);
-  }
-
-  const state: BundleState = untying ? "untying" : opened ? "untied" : "tied";
   // Only the wish's own fields reach the markup.
   const own: BundleWish = {
     id: wish.id,
@@ -70,7 +49,7 @@ export function OwnerBundle({
       chip={null}
       label={bundleLabel(own, null, "Open to edit")}
       state={state}
-      onClick={open}
+      onClick={onOpen}
     />
   );
 }
