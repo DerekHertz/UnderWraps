@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { navTimingLines, navTimingOn, quantile, watchNavTaps, type NavSample } from "./navTiming";
+import { navTimingLines, navTimingOn, quantile, watchNavTaps, type NavSample } from "./tapTiming";
 
 describe("navTimingOn", () => {
   it("is off unless asked for", () => {

@@ -7,7 +7,7 @@ import {
   navTimingOn,
   type NavSample,
   watchNavTaps,
-} from "./navTiming";
+} from "./tapTiming";
 
 function storedSwitch(): string | null {
   try {
@@ -27,7 +27,7 @@ function storeSwitch(on: boolean) {
 }
 
 /**
- * The tap timing readout (src/perf/navTiming.ts): nothing at all unless this tab was opened with
+ * The tap timing readout (src/perf/tapTiming.ts): nothing at all unless this tab was opened with
  * `?navtiming=1`. Read once, on the first page this tab loads; the tabs drop the query, so the
  * choice is kept for the tab in sessionStorage.
  */
