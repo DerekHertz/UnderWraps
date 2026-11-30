@@ -1,6 +1,5 @@
 "use server";
 
-import { refresh } from "next/cache";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { getCurrentUser } from "@/auth/current";
@@ -20,6 +19,7 @@ import { memberIdInput } from "@/kids/input";
 import { extractLinks, PASTE_MAX } from "@/links/extract";
 import { previewUrl } from "@/links/preview";
 import { previewOptions } from "@/links/test-fixture";
+import { refreshTabs } from "@/perf/tabCache";
 import { DRAFTS_MAX, LOOKUP_CHUNK } from "./limits";
 
 export type { ImportResult };
@@ -73,7 +73,7 @@ export async function importLinks(input: {
   const result = await queueImport(await getDb(), editor, list, user.id, found);
   // The list (or the right to edit it) went while the import waited for it.
   if (!result) notFound();
-  if (result.status === "imported" && result.added > 0) refresh();
+  if (result.status === "imported" && result.added > 0) refreshTabs();
   return result;
 }
 
@@ -107,7 +107,7 @@ export async function lookUpDrafts(input: { kidId?: unknown; ids?: unknown }): P
     });
     if (!stored) notFound();
   }
-  refresh();
+  refreshTabs();
 }
 
 /**
@@ -130,7 +130,7 @@ export async function approveDraft(
     { draftId, input: input.data },
   ]);
   if (approved !== 1) notFound();
-  refresh();
+  refreshTabs();
   return { status: "saved" };
 }
 
@@ -142,7 +142,7 @@ export async function discardDraft(input: { kidId?: unknown; draftId?: unknown }
     deleteDraft(tx, list, draftId),
   );
   if (!discarded) notFound();
-  refresh();
+  refreshTabs();
 }
 
 // Only the shape is checked here. Each draft's values go through `itemInput` on their own, so one
@@ -195,6 +195,6 @@ export async function approveAllDrafts(input: {
   }
   const approved = await approveDrafts(await getDb(), editor, list, valid);
   if (approved === null) notFound();
-  refresh();
+  refreshTabs();
   return { approved, invalid };
 }

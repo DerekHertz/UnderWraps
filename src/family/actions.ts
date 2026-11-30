@@ -1,6 +1,5 @@
 "use server";
 
-import { refresh } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentMember, getCurrentUser } from "@/auth/current";
 import { signInRedirectPath } from "@/auth/paths";
@@ -9,6 +8,7 @@ import { getDb } from "@/db";
 import { requireEditor } from "@/items/editor";
 import { memberIdInput } from "@/kids/input";
 import { memberPath } from "@/lists/paths";
+import { refreshTabs } from "@/perf/tabCache";
 import { confirmNameInput, familyIdInput, familyNameInput, inviteTokenInput } from "./input";
 import {
   createFamilyWithOwner,
@@ -37,6 +37,7 @@ export async function createFamily(
     return { error: name.error.issues[0].message, name: typeof raw === "string" ? raw : "" };
   }
   await createFamilyWithOwner(await getDb(), user, name.data);
+  refreshTabs();
   redirect("/");
 }
 
@@ -49,6 +50,7 @@ export async function joinFamily(formData: FormData) {
   const token = inviteTokenInput.safeParse(raw);
   if (!token.success) redirect(invitePath);
   const decision = await joinByInvite(await getDb(), user, token.data);
+  refreshTabs();
   redirect(decision.status === "member" ? "/" : invitePath);
 }
 
@@ -60,6 +62,7 @@ export async function resetInvite(formData: FormData) {
   if (!me) notFound();
   // Null when a leave, remove or family deletion got there first.
   if (!(await rotateInvite(await getDb(), familyId.data, me.id))) notFound();
+  refreshTabs();
   redirect("/settings");
 }
 
@@ -98,11 +101,13 @@ export async function leaveFamilyAction(
       // A typed name means the sheet asked to delete the family: tell them it's still there, and
       // bring the page under the notice up to date (you're not in a family any more).
       if (typed !== null) {
-        refresh();
+        refreshTabs();
         return { status: "left_family_kept" };
       }
+      refreshTabs();
       redirect("/");
     case "family_deleted":
+      refreshTabs();
       redirect("/");
     case "not_member":
       notFound();
@@ -116,7 +121,7 @@ export async function leaveFamilyAction(
         mismatch: typed !== null,
       };
     case "retry":
-      refresh();
+      refreshTabs();
       return { status: "retry" };
   }
 }
@@ -142,8 +147,9 @@ export async function removeMemberAction(
   if (result.status === "not_found") notFound();
   if (result.status === "blocked") return { status: "blocked", kids: result.kids };
   if (result.status === "retry") {
-    refresh();
+    refreshTabs();
     return { status: "retry" };
   }
+  refreshTabs();
   redirect("/");
 }

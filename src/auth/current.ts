@@ -5,6 +5,7 @@ import { cache } from "react";
 import { getDb } from "@/db";
 import type { FamilyId, MemberId } from "@/db/ids";
 import { members } from "@/db/schema";
+import { insideViewerCache } from "@/perf/tabCache";
 import { timed } from "@/perf/timing";
 import { auth } from "./index";
 
@@ -29,8 +30,9 @@ export type AdultMember = { id: MemberId; familyId: FamilyId; kind: "adult" };
  * or the session expired. The only source of a user id: nothing takes one from the client.
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  // A session is checked against the clock and the database, so it can never be prerendered.
-  await connection();
+  // A session is checked against the clock and the database, so it can never be prerendered. A
+  // tab's private cache (src/perf/tabCache.ts) only ever runs at request time, and refuses this.
+  if (!insideViewerCache()) await connection();
   const user = (await timed("auth", () => auth()))?.user;
   if (!user?.id) return null;
   return {

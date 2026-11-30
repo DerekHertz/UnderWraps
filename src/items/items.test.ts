@@ -34,7 +34,7 @@ vi.mock("next/server", async (importOriginal) => ({
   connection: async () => {},
 }));
 // refresh() re-renders the page after an action; outside a real request there is no page.
-vi.mock("next/cache", () => ({ refresh: () => {} }));
+vi.mock("next/cache", () => ({ updateTag: () => {} }));
 
 vi.stubEnv("AUTH_SECRET", "unit-test-only-not-a-secret");
 

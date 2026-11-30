@@ -33,6 +33,8 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   connection: async () => {},
 }));
+// A write drops the browser's cached tabs (src/perf/tabCache.ts); only a server action can.
+vi.mock("next/cache", () => ({ updateTag: () => {} }));
 
 vi.stubEnv("AUTH_SECRET", "unit-test-only-not-a-secret");
 

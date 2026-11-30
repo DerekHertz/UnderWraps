@@ -1,10 +1,10 @@
 "use server";
 
-import { refresh } from "next/cache";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
 import { requireEditor } from "@/items/editor";
 import { memberIdInput } from "@/kids/input";
+import { refreshTabs } from "@/perf/tabCache";
 import { displayNameInput } from "./input";
 import { ACCOUNT_PATH } from "./paths";
 import { renameSelf } from "./store";
@@ -34,6 +34,6 @@ export async function renameSelfAction(
     };
   }
   if (!(await renameSelf(await getDb(), me, memberId.data, name.data))) notFound();
-  refresh();
+  refreshTabs();
   return { status: "saved" };
 }

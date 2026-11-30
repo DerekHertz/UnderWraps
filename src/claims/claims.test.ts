@@ -40,10 +40,10 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   connection: async () => {},
 }));
-const refresh = vi.hoisted(() => vi.fn());
+const updateTag = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/cache")>()),
-  refresh,
+  updateTag,
 }));
 
 vi.stubEnv("AUTH_SECRET", "unit-test-only-not-a-secret");
@@ -57,7 +57,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   requestCookie = "";
-  refresh.mockClear();
+  updateTag.mockClear();
 });
 
 const adult = (m: TestMember): AdultMember => ({ id: m.id, familyId: m.familyId, kind: "adult" });
@@ -223,7 +223,7 @@ describe("claim server actions", () => {
     expect(await claimsOn(item)).toEqual([expect.objectContaining({ claimerMemberId: ben.id })]);
     expect(await actions.unclaimItem(item, (await claimOn(item)).id)).toEqual({ ok: true });
     expect(await claimsOn(item)).toEqual([]);
-    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(updateTag).toHaveBeenCalledTimes(2);
   });
 
   it("bought, chip-in and leave as the signed-in member, refreshing the page", async () => {
@@ -240,7 +240,7 @@ describe("claim server actions", () => {
     expect(await contributorsOn(item)).toEqual([cal.id]);
     expect(await actions.leaveChipIn(item, seen)).toEqual({ ok: true });
     expect(await contributorsOn(item)).toEqual([]);
-    expect(refresh).toHaveBeenCalledTimes(4);
+    expect(updateTag).toHaveBeenCalledTimes(4);
     expect(await claimOn(item)).toEqual(
       expect.objectContaining({ boughtAt: expect.any(Date), chipInOpen: true }),
     );
@@ -261,7 +261,7 @@ describe("claim server actions", () => {
     expect(await claimOn(item)).toEqual(
       expect.objectContaining({ boughtAt: null, chipInOpen: false }),
     );
-    expect(refresh).not.toHaveBeenCalled();
+    expect(updateTag).not.toHaveBeenCalled();
   });
 
   it("a page's claim that was unclaimed and claimed again is a 404, and the new claim stays as it is", async () => {
@@ -275,7 +275,7 @@ describe("claim server actions", () => {
     expect(await actions.claimItem(item)).toEqual({ ok: true });
     const replacement = await claimOn(item);
     expect(replacement.id).not.toBe(stale);
-    refresh.mockClear();
+    updateTag.mockClear();
 
     // Every organizer switch from the stale tab.
     expect(await outcome(actions.setBought(item, stale, true))).toEqual(NOT_FOUND);
@@ -288,7 +288,7 @@ describe("claim server actions", () => {
 
     expect(await claimOn(item)).toEqual(replacement);
     expect(await contributorsOn(item)).toEqual([]);
-    expect(refresh).not.toHaveBeenCalled();
+    expect(updateTag).not.toHaveBeenCalled();
   });
 
   it("a claim id from another wish, or a role the caller no longer has, is a 404", async () => {
@@ -336,7 +336,7 @@ describe("claim server actions", () => {
     expect(await outcome(actions.leaveChipIn(item, seen))).toEqual(NOT_FOUND);
     expect(await outcome(actions.claimItem(item))).toEqual(NOT_FOUND);
     expect(await claimsOn(item)).toEqual([]);
-    expect(refresh).not.toHaveBeenCalled();
+    expect(updateTag).not.toHaveBeenCalled();
   });
 
   it("the owner's responses carry nothing about a bought group gift on their wish", async () => {
@@ -364,7 +364,7 @@ describe("claim server actions", () => {
     expect(responses).toEqual(Array(7).fill({ ok: false, reason: "own_item" }));
     const json = JSON.stringify(responses);
     for (const leak of ["Ben", "Cal", ben.id, cal.id, row.id]) expect(json).not.toContain(leak);
-    expect(refresh).not.toHaveBeenCalled();
+    expect(updateTag).not.toHaveBeenCalled();
     expect(await claimOn(item)).toEqual(
       expect.objectContaining({ boughtAt: expect.any(Date), chipInOpen: true }),
     );
@@ -391,7 +391,7 @@ describe("claim server actions", () => {
     expect(json).not.toContain(ben.id);
     expect(json).not.toContain(row.id);
     // Nothing changed, so the owner's page isn't re-rendered into the response either.
-    expect(refresh).not.toHaveBeenCalled();
+    expect(updateTag).not.toHaveBeenCalled();
   });
 
   it("signed out, or a malformed item id, is a 404 and changes nothing", async () => {

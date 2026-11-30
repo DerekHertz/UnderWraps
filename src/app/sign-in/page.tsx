@@ -8,6 +8,7 @@ import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
 import { FIELD, LABEL } from "@/ui/Field";
 import { GoogleMark } from "@/ui/GoogleMark";
+import { SessionKey } from "@/ui/shell/SessionKey";
 import { BrandLockup, WELCOME_TITLE, WelcomeLayout } from "@/ui/WelcomeLayout";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -24,6 +25,8 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   if (await getCurrentUser()) redirect(callbackPath);
   return (
     <WelcomeLayout>
+      {/* Signed out: another tab of the app drops what it kept for whoever was signed in. */}
+      <SessionKey viewer={null} />
       {/* The pitch is the page's heading; the wordmark is a lockup, as on the other welcome
           screens. It isn't a link here: every way into the app comes back to this page. */}
       <BrandLockup link={false} />

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { getMyShoppingList } from "@/claims/queries";
 import type { ShoppingEntry, ShoppingPerson, ShoppingTotals } from "@/claims/totals";
 import { memberPath } from "@/lists/paths";
 import { BundleThumb } from "@/ui/bundle/BundleThumb";
@@ -18,6 +17,7 @@ import { ClothStrip, SnowSheet } from "@/ui/shell/Band";
 import { ShoppingSkeleton } from "@/ui/shell/RouteLoading";
 import { StateChip } from "@/ui/StateChip";
 import { SignedInHeader } from "../SignedInHeader";
+import { shoppingTab } from "../tabData";
 import { BoughtToggle } from "./BoughtToggle";
 import { EntryTitle } from "./EntryTitle";
 import { SHOPPING_SHEET, ShoppingBand } from "./ShoppingBand";
@@ -48,7 +48,7 @@ export default function ShoppingPage() {
 }
 
 async function Shopping() {
-  const { people, totals } = await getMyShoppingList();
+  const { people, totals } = await shoppingTab();
   if (people.length === 0) {
     return (
       <EmptyState title="Nothing to buy yet" cloth="lattice" className="laptop:col-span-2">

@@ -3,7 +3,9 @@ import { Suspense } from "react";
 import { getCurrentUser } from "@/auth/current";
 import { signInRedirectPath, SIGN_IN_PATH } from "@/auth/paths";
 import { getMyMember } from "@/family/queries";
+import { viewerKey } from "@/perf/tabCache";
 import { AppBar, ViewerBadge, type Destination } from "@/ui/shell/AppBar";
+import { SessionKey } from "@/ui/shell/SessionKey";
 
 type HeaderProps = {
   current?: Destination;
@@ -43,5 +45,10 @@ async function SignedInViewer({ returnTo }: Pick<HeaderProps, "returnTo">) {
   // Your cloth is your member's, the one the family sees on your bundle; before you join a family
   // there is no member yet, and your account's id stands in.
   const member = await getMyMember();
-  return <ViewerBadge name={name} clothKey={member?.id ?? user.id} />;
+  return (
+    <>
+      <ViewerBadge name={name} clothKey={member?.id ?? user.id} />
+      <SessionKey viewer={viewerKey(user.id)} />
+    </>
+  );
 }

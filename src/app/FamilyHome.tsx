@@ -2,13 +2,13 @@ import Link from "next/link";
 import { SHOPPING_PATH } from "@/claims/paths";
 import { shoppingSummary } from "@/claims/summary";
 import type { ShoppingList } from "@/claims/totals";
-import type { FamilyId, MemberId } from "@/db/ids";
+import type { MemberId } from "@/db/ids";
 import { ADD_PATH } from "@/drafts/paths";
+import type { FamilySummary } from "@/family/store";
 import { KIDS_PATH } from "@/kids/paths";
 import { managedBy, wishCount } from "@/lists/labels";
-import type { MemberCard, OtherMemberCard } from "@/lists/listView";
+import type { FamilyHomeView, MemberCard, OtherMemberCard } from "@/lists/listView";
 import { MY_LIST_PATH, memberPath } from "@/lists/paths";
-import { getHome } from "@/lists/queries";
 import { buttonClasses } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { PersonBundle } from "@/ui/cloth/PersonBundle";
@@ -25,8 +25,15 @@ import { Band, SnowSheet } from "@/ui/shell/Band";
  * Owner privacy: your own row says only how many wishes you have. "Still open" and "you're getting"
  * are only ever about other people's lists (the home view gives your own card no such field).
  */
-export async function FamilyHome({ familyId }: { familyId: FamilyId }) {
-  const { family, home, shopping } = await getHome(familyId);
+export function FamilyHome({
+  family,
+  home,
+  shopping,
+}: {
+  family: FamilySummary;
+  home: FamilyHomeView;
+  shopping: ShoppingList;
+}) {
   const adults = home.others.filter((card) => card.kind === "adult");
   const kids = home.others.filter((card) => card.kind === "kid");
   const people = home.others.length + 1;

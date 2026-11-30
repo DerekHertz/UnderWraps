@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getCurrentMember } from "@/auth/current";
 import { getDb } from "@/db";
 import { getMyFamily } from "@/family/queries";
+import { refreshTabs } from "@/perf/tabCache";
 import { isSeedEnabled, seedInput, seedList } from "./testSeed";
 
 /**
@@ -17,5 +18,6 @@ export async function seedListAction(formData: FormData) {
   const member = family && (await getCurrentMember(family.id));
   if (!member) throw new Error("Sign in and join a family first");
   await seedList(await getDb(), member, input);
+  refreshTabs();
   redirect("/");
 }

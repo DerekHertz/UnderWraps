@@ -1,9 +1,9 @@
 "use server";
 
-import { refresh } from "next/cache";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
 import { requireEditor } from "@/items/editor";
+import { refreshTabs } from "@/perf/tabCache";
 import { kidNameInput, memberIdInput } from "./input";
 import { KIDS_PATH } from "./paths";
 import { addKid, removeKid, renameKid } from "./store";
@@ -43,7 +43,7 @@ export async function addKidAction(
   if (!parsed.ok) return parsed.state;
   // Null when the manager left or was removed (#50) after requireEditor found them.
   if (!(await addKid(await getDb(), manager, parsed.name))) notFound();
-  refresh();
+  refreshTabs();
   return { status: "saved" };
 }
 
@@ -57,7 +57,7 @@ export async function renameKidAction(
   const parsed = nameFrom(formData);
   if (!parsed.ok) return parsed.state;
   if (!(await renameKid(await getDb(), manager, kidId, parsed.name))) notFound();
-  refresh();
+  refreshTabs();
   return { status: "saved" };
 }
 
@@ -66,5 +66,5 @@ export async function removeKidAction(formData: FormData): Promise<void> {
   const manager = await requireEditor(KIDS_PATH);
   const kidId = kidIdFrom(formData);
   if (!(await removeKid(await getDb(), manager, kidId))) notFound();
-  refresh();
+  refreshTabs();
 }
