@@ -10,7 +10,7 @@ import { PROD_SESSIONS_URL } from "./servers";
 export const PROD_FAMILY = "Lindqvist";
 
 /** One family per test that needs one. */
-export const PROD_SLOTS = ["others", "own", "owner", "session", "flash", "back"] as const;
+export const PROD_SLOTS = ["others", "own", "owner", "session", "invite", "flash", "back"] as const;
 export type ProdSlot = (typeof PROD_SLOTS)[number];
 
 type Adult = { memberId: string; kidIds: string[]; sessionToken: string };

@@ -210,9 +210,11 @@ test("an owner's cached and prefetched tabs never carry a claim", async ({ brows
   const { ann, ben, wishes } = prodFamily(testInfo, "owner");
   const page = await prodPerson(browser, testInfo, ann);
   const responses = recordResponses(page);
+  // Waited for from before the page loads: the prefetch can be in before the heading shows.
+  const myListReady = tabPrefetched(page, "My list");
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: FAMILY_H1 })).toBeVisible();
-  await tabPrefetched(page, "My list").catch(() => {});
+  await myListReady;
 
   const ben1 = await prodPerson(browser, testInfo, ben);
   await claimOnAnnsList(ben1, ann.memberId, wishes[0]);
@@ -285,6 +287,40 @@ test("signing out, or someone else signing in, in another tab drops this tab's c
   await context.close();
 });
 
+/** The viewer key this tab's pages last recorded for the browser (src/ui/shell/SessionKey.tsx). */
+function recordedViewer(page: Page) {
+  return page.evaluate(() => window.localStorage.getItem("underwraps:viewer"));
+}
+
+test("someone else signing in through an invite, in another tab, drops this tab's cache", async ({
+  browser,
+}, testInfo) => {
+  const { ann, ben } = prodFamily(testInfo, "invite");
+  const here = await prodPerson(browser, testInfo, ann);
+  await here.goto("/shopping");
+  await expect(here.getByRole("heading", { level: 1, name: "My shopping list" })).toBeVisible();
+  await expect.poll(() => recordedViewer(here)).toMatch(/^[\w-]{22}$/);
+  const annsKey = await recordedViewer(here);
+
+  // Ben signs in, in another tab of the same browser, and the sign-in comes back to an invite: a
+  // page without the signed-in header.
+  const context = here.context();
+  await signInOnProd(context, ben);
+  const reloaded = here.waitForEvent("load");
+  const there = await context.newPage();
+  await there.goto("/join/review-invitation");
+  await expect(
+    there.getByRole("heading", { level: 1, name: "This invite link isn't valid anymore" }),
+  ).toBeVisible();
+  // The invite records Ben, and this tab reloads as him.
+  await expect.poll(() => recordedViewer(there)).toMatch(/^[\w-]{22}$/);
+  expect(await recordedViewer(there)).not.toBe(annsKey);
+  await reloaded;
+  await tabLink(here, "Account").click();
+  await expect(here.getByText("Ben Okafor, in the Lindqvist family")).toBeVisible();
+  await context.close();
+});
+
 test("Back and Forward still ask the server: a claim made meanwhile shows", async ({
   browser,
 }, testInfo) => {
@@ -339,9 +375,20 @@ for (const warm of [false, true]) {
     let from: Tab = "Family";
     for (const to of [...sequence, ...sequence]) {
       const mark = await frames.mark();
+      // The tap's own request, held back 400 ms above: the target can show before it is answered.
+      const answered = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === TABS[to].path &&
+          isNavigationRequest(response.request().headers(), response.request().method()),
+      );
       await tabLink(page, to).click();
       await expect(page.getByRole("heading", { level: 1, name: TABS[to].h1 })).toBeVisible();
       await expect(page.locator(LOADING).filter({ visible: true })).toHaveCount(0);
+      // Sampled until the answer is in and painted, so a flash it brings late is caught too.
+      await (await answered).finished();
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
       const allowed = new Set<string>([TABS[from].h1, TABS[to].h1]);
       const others = (await frames.since(mark)).filter((f) => f.h1s.some((h) => !allowed.has(h)));
       expect(others, `${from} → ${to}`).toEqual([]);
