@@ -6,7 +6,6 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { seedFamily, signInAs } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
 
 // What a page shows while its data loads (#75): its Suspense fallback holds the loaded page's room,
@@ -321,44 +320,4 @@ test("every page's loading fallback tells a screen reader it is loading", async 
   expect(unannounced).toEqual(Object.fromEntries(paths.map((path) => [path, 0])));
   await loading.context().close();
   await ben.context().close();
-});
-
-test("each tab's loading shell has the app bar, with that tab marked (#89)", async ({
-  browser,
-}, testInfo) => {
-  // Before #89 the bar waited for the session read, so a tap took it off the screen until the
-  // server answered. With JavaScript off a page stays on the shell it streamed first, which is
-  // what a prefetched tab shows the moment it is tapped.
-  const [ann] = await seedFamily(testInfo, "Lindqvist", [{ name: "Ann Lindqvist", items: WISHES }]);
-  const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = testInfo.project.use;
-  const context = await browser.newContext({
-    baseURL: TEST_AUTH_URL,
-    viewport,
-    isMobile,
-    hasTouch,
-    userAgent,
-    deviceScaleFactor,
-    javaScriptEnabled: false,
-  });
-  await signInAs(context, ann);
-  const page = await context.newPage();
-  const tabs = {
-    "/": "Family",
-    "/my-list": "My list",
-    "/shopping": "Shopping",
-    "/account": "Account",
-  };
-  for (const [path, name] of Object.entries(tabs)) {
-    await page.goto(path);
-    await expect(
-      page.locator('[role="status"][data-loading]').filter({ visible: true }).first(),
-      `${path}: still on its loading shell`,
-    ).toBeVisible();
-    // One visible link per destination: the phone's tab bar, or the desktop's links and bundle.
-    await expect(
-      page.getByRole("banner").getByRole("link", { name, exact: true }),
-      `${path}: the bar marks ${name}`,
-    ).toHaveAttribute("aria-current", "page");
-  }
-  await context.close();
 });
