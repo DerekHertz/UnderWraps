@@ -1,23 +1,36 @@
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { getCurrentUser } from "@/auth/current";
 import { signInRedirectPath, SIGN_IN_PATH } from "@/auth/paths";
 import { getMyMember } from "@/family/queries";
 import { AppBar, type Destination } from "@/ui/shell/AppBar";
 
-/**
- * The brand bar for the signed-in person. Reads the session, so render it inside <Suspense>; it
- * sits over the page's band, so its fallback can be nothing. A cookie whose session is gone
- * (expired, signed out elsewhere) passes the proxy's optimistic check; this is where it is caught
- * and sent to sign-in, and back to `returnTo` after (a page whose address carries something to keep,
- * like /add's shared link, passes it).
- */
-export async function SignedInHeader({
-  current,
-  returnTo,
-}: {
+type HeaderProps = {
   current?: Destination;
   returnTo?: Promise<string>;
-}) {
+};
+
+/**
+ * The brand bar for the signed-in person. The bar itself, with its tabs and `current` marked, is in
+ * the page's static shell, so it's there the moment a tab is tapped (#89): only the viewer's own
+ * bundle waits for the session. Before, the whole bar waited for it, so every tap took the tab bar
+ * off the screen for a server round trip and lit the tapped tab only when the data came.
+ */
+export function SignedInHeader(props: HeaderProps) {
+  return (
+    <Suspense fallback={<AppBar current={props.current} />}>
+      <ViewerHeader {...props} />
+    </Suspense>
+  );
+}
+
+/**
+ * The bar with the viewer in it. A cookie whose session is gone (expired, signed out elsewhere)
+ * passes the proxy's optimistic check; this is where it is caught and sent to sign-in, and back to
+ * `returnTo` after (a page whose address carries something to keep, like /add's shared link, passes
+ * it).
+ */
+async function ViewerHeader({ current, returnTo }: HeaderProps) {
   const user = await getCurrentUser();
   if (!user) redirect(returnTo ? signInRedirectPath(await returnTo, "") : SIGN_IN_PATH);
   const name = user.name ?? user.email ?? "You";

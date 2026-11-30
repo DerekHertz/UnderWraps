@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Albert_Sans, Kaisei_Opti } from "next/font/google";
 import { APP_DESCRIPTION, APP_NAME } from "@/config/app";
+import { NavTiming } from "@/perf/NavTiming";
 import { BundleSprite } from "@/ui/cloth/PersonBundle";
 import { WINTER } from "@/ui/winter/winter";
 import "./globals.css";
@@ -49,6 +50,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col">
         <BundleSprite />
         {children}
+        {/* Off unless opened with ?navtiming=1: a tap timing readout for checking #89 on a phone. */}
+        <NavTiming />
       </body>
     </html>
   );

@@ -25,9 +25,7 @@ export function MyListScreen({
 }) {
   return (
     <>
-      <Suspense>
-        <SignedInHeader current="my-list" returnTo={returnTo} />
-      </Suspense>
+      <SignedInHeader current="my-list" returnTo={returnTo} />
       <main>
         <Suspense fallback={<ListEditorSkeleton label="Loading your list" />}>
           <MyList share={share} returnTo={returnTo} />

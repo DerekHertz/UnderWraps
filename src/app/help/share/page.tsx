@@ -21,9 +21,7 @@ const SHORTCUT_NAME = `Add to ${APP_NAME}`;
 export default function ShareHelpPage() {
   return (
     <>
-      <Suspense>
-        <SignedInHeader />
-      </Suspense>
+      <SignedInHeader />
       <main>
         <Band back={{ href: MY_LIST_IMPORT_PATH, label: "Add wishes from links" }}>
           <div className="band-row">

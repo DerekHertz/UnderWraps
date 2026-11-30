@@ -31,9 +31,7 @@ export function ImportScreen({
 }) {
   return (
     <>
-      <Suspense>
-        <SignedInHeader current={current} returnTo={returnTo(kidId)} />
-      </Suspense>
+      <SignedInHeader current={current} returnTo={returnTo(kidId)} />
       <main>
         <Suspense fallback={<ImportLoading />}>
           <Import kidId={kidId} />

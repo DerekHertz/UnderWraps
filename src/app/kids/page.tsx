@@ -14,9 +14,7 @@ export const metadata: Metadata = { title: "Kids I manage" };
 export default function KidsPage() {
   return (
     <>
-      <Suspense>
-        <SignedInHeader />
-      </Suspense>
+      <SignedInHeader />
       <main>
         <KidsBand />
         <SnowSheet>

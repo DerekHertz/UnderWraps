@@ -32,9 +32,7 @@ export const metadata: Metadata = { title: "My shopping list" };
 export default function ShoppingPage() {
   return (
     <>
-      <Suspense>
-        <SignedInHeader current="shopping" />
-      </Suspense>
+      <SignedInHeader current="shopping" />
       <FreshOnReturn />
       <main>
         <ShoppingBand />

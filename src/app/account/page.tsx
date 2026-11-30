@@ -24,9 +24,7 @@ const BACK = { href: "/", label: "Family" };
 export default function AccountPage() {
   return (
     <>
-      <Suspense>
-        <SignedInHeader current="account" />
-      </Suspense>
+      <SignedInHeader current="account" />
       <main>
         <LeftFamilyKept>
           <Suspense fallback={<AccountLoading />}>

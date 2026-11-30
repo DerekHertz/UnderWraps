@@ -25,6 +25,10 @@ const DESTINATIONS: { key: Destination; label: string; href: string; icon: IconN
  * Both are in this one header (the page's banner), and CSS shows one or the other.
  *
  * Every page lays it over the top of its band (src/ui/shell/Band.tsx), which leaves room for it.
+ *
+ * Without `viewer` it is the bar as it is before the session is read (src/app/SignedInHeader.tsx):
+ * the same links and the same current one, with the account disc empty until the viewer's bundle
+ * fills it. Its size is fixed, so nothing moves when it does.
  */
 export function AppBar({
   current,
@@ -33,14 +37,14 @@ export function AppBar({
 }: {
   current?: Destination;
   /** Who is signed in; the account link names them. `clothKey` picks their cloth (a member id). */
-  viewer: { name: string; clothKey: string };
+  viewer?: { name: string; clothKey: string };
   /** Other addresses for some destinations (the /dev gallery points them at its own examples). */
   hrefs?: Partial<Record<Destination, string>>;
 }) {
   const items = DESTINATIONS.map((d) => ({ ...d, href: hrefs[d.key] ?? d.href }));
   const here = (key: Destination) => (key === current ? ("page" as const) : undefined);
   const account = items[3];
-  const signedInAs = `Signed in as ${viewer.name}`;
+  const signedInAs = viewer && `Signed in as ${viewer.name}`;
   return (
     <header className="appbar">
       <div className="appbar-in">
@@ -63,7 +67,7 @@ export function AppBar({
           aria-current={here("account")}
           className="me"
         >
-          <PersonBundle memberId={viewer.clothKey} size={34} />
+          {viewer && <PersonBundle memberId={viewer.clothKey} size={34} />}
         </Link>
       </div>
       <nav aria-label="Main" className="tabs">
