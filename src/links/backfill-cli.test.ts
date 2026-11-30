@@ -17,6 +17,7 @@ import {
   fingerprint,
   loadEnvFiles,
   openExistingDb,
+  parsePostgresUrl,
   runBackfillCli,
   type CliDeps,
   type EnvFile,
@@ -36,6 +37,7 @@ import {
 
 const FILE_URL = "postgres://owner:file-secret@ep-file.db.example.test/neondb";
 const SHELL_URL = "postgres://owner:shell-secret@ep-shell.db.example.test/neondb";
+const FILE_TARGET = { host: "ep-file.db.example.test", port: 5432, database: "neondb" };
 const SECRETS = ["file-secret", "shell-secret", "ep-file", "ep-shell", FILE_URL, SHELL_URL];
 
 let scratch: string;
@@ -92,6 +94,31 @@ const productionFile = (env: Record<string, string>): EnvFile => ({
   env,
 });
 
+/**
+ * Takes the test runner's own markers out of process.env, for tests that use Next's real loader:
+ * under NODE_ENV=test it reads only .env.test files, and the CLI refuses CI, TEST_POSTGRES_URL and
+ * any PG* variable. The caller restores process.env.
+ */
+function clearRunnerEnv() {
+  for (const key of Object.keys(process.env)) {
+    if (["NODE_ENV", "CI", "TEST_POSTGRES_URL"].includes(key) || /^PG(?!LITE_)/i.test(key)) {
+      delete process.env[key];
+    }
+  }
+}
+
+/** `fn` with process.env as clearRunnerEnv leaves it, restored afterwards. */
+async function withRunnerEnvCleared<T>(fn: () => Promise<T>): Promise<T> {
+  const saved = { ...process.env };
+  try {
+    clearRunnerEnv();
+    return await fn();
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  }
+}
+
 describe("--production picks .env.production.local's database, or refuses", () => {
   it("refuses a shell DATABASE_URL that differs from the file's, before opening anything", async () => {
     const { code, out, open } = await cli(["--production", "--apply"], {
@@ -113,7 +140,7 @@ describe("--production picks .env.production.local's database, or refuses", () =
     const saved = { ...process.env };
     try {
       // Under NODE_ENV=test the loader reads only .env.test files, and the CLI refuses any of these.
-      for (const key of ["NODE_ENV", "CI", "TEST_POSTGRES_URL"]) delete process.env[key];
+      clearRunnerEnv();
       process.env.DATABASE_URL = SHELL_URL;
       const { code, out, open } = await cli(["--production", "--apply"], {
         env: { DATABASE_URL: SHELL_URL },
@@ -130,7 +157,7 @@ describe("--production picks .env.production.local's database, or refuses", () =
         loadEnv: (production) => loadEnvFiles(root, production),
       });
       expect(clean.code).toBe(0);
-      expect(clean.open).toHaveBeenCalledWith(expect.objectContaining({ url: FILE_URL }));
+      expect(clean.open).toHaveBeenCalledWith(expect.objectContaining(FILE_TARGET));
     } finally {
       for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
       Object.assign(process.env, saved);
@@ -144,7 +171,7 @@ describe("--production picks .env.production.local's database, or refuses", () =
         files: [productionFile({ DATABASE_URL: FILE_URL })],
       });
       expect(code).toBe(0);
-      expect(open).toHaveBeenCalledWith(expect.objectContaining({ url: FILE_URL }));
+      expect(open).toHaveBeenCalledWith(expect.objectContaining(FILE_TARGET));
       expect(out).toContain("Database: Postgres from .env.production.local");
       for (const secret of SECRETS) expect(out).not.toContain(secret);
     }
@@ -158,6 +185,158 @@ describe("--production picks .env.production.local's database, or refuses", () =
       });
       expect(code).toBe(2);
       expect(open).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("one explicit target, or a refusal before any fingerprint (#100 review, round 2)", () => {
+  const refusedUnopened = (result: Awaited<ReturnType<typeof cli>>) => {
+    expect(result.code).toBe(2);
+    expect(result.open).not.toHaveBeenCalled();
+    expect(result.out).not.toContain("fingerprint");
+    expect(result.out).not.toContain("Database:");
+  };
+
+  it("a URL without a database name is refused, whatever PGDATABASE says", async () => {
+    // Codex's probe: the same file, PGDATABASE changed between the dry run and the apply. pg
+    // used PGDATABASE, the fingerprint hashed the empty name: two databases, one fingerprint.
+    const files = [productionFile({ DATABASE_URL: FILE_URL.replace("/neondb", "/") })];
+    for (const PGDATABASE of ["review_one", "review_two", undefined]) {
+      const result = await cli(["--production", "--apply"], { env: { PGDATABASE }, files });
+      refusedUnopened(result);
+      for (const secret of SECRETS) expect(result.out).not.toContain(secret);
+    }
+    refusedUnopened(
+      await cli(["--production"], {
+        files: [productionFile({ DATABASE_URL: FILE_URL.replace("/neondb", "") })],
+      }),
+    );
+  });
+
+  it("refuses any libpq variable, from the shell or a file, even with a full URL", async () => {
+    for (const name of [
+      "PGDATABASE",
+      "PGHOST",
+      "PGHOSTADDR",
+      "PGPORT",
+      "PGUSER",
+      "PGSERVICE",
+      "PGSERVICEFILE",
+      "PGOPTIONS",
+      "PGSSLMODE",
+      "pgdatabase",
+    ]) {
+      const fromShell = await cli(["--production", "--apply"], {
+        env: { [name]: "review_two" },
+        files: [productionFile({ DATABASE_URL: FILE_URL })],
+      });
+      refusedUnopened(fromShell);
+      expect(fromShell.out).toContain(`${name} is set`);
+      expect(fromShell.out).not.toContain("review_two");
+
+      const fromFile = await cli(["--apply"], {
+        files: [{ name: ".env.local", env: { DATABASE_URL: FILE_URL, [name]: "review_two" } }],
+      });
+      refusedUnopened(fromFile);
+    }
+    // PGlite reads no PG* variable: those don't stop it.
+    const pglite = await cli([], {
+      env: { PGDATABASE: "x", PGLITE_DATA_DIR: path.join(scratch, "pg-vars") },
+      openDb: async () => {
+        throw new Error("not opened");
+      },
+    });
+    expect(pglite.out).toContain("Database: local PGlite");
+  });
+
+  it("a malformed URL is refused, and its password never reaches a fingerprint", async () => {
+    // Codex's probe: an out-of-range port made the old fingerprint hash the whole string, so the
+    // printed digest changed with the password.
+    for (const password of ["rotate-one", "rotate-two"]) {
+      const result = await cli(["--production"], {
+        files: [
+          productionFile({
+            DATABASE_URL: `postgres://owner:${password}@ep-file.db.example.test:99999/neondb`,
+          }),
+        ],
+      });
+      refusedUnopened(result);
+      expect(result.out).not.toContain(password);
+    }
+  });
+
+  it("refuses every other shape that isn't one explicit host and database", async () => {
+    for (const url of [
+      "postgres://owner:pw@ep-file.db.example.test:port/neondb",
+      "postgres://owner:pw@ep-file.db.example.test:0/neondb",
+      "postgres://owner:pw@/neondb",
+      "postgres:///neondb",
+      "postgres://owner:pw@%2Ftmp/neondb",
+      "mysql://owner:pw@ep-file.db.example.test/neondb",
+      "ep-file.db.example.test/neondb",
+      "/var/run/postgresql neondb",
+      "postgres://owner:pw@ep-file.db.example.test/neondb/extra",
+      "postgres://owner:pw@ep-file.db.example.test/neondb?host=other.example.test",
+      "postgres://owner:pw@ep-file.db.example.test/neondb?port=6543",
+      "postgres://owner:pw@ep-file.db.example.test/neondb?options=-csearch_path%3Dx",
+      "postgres://owner:pw@ep-file.db.example.test/neondb?sslmode=require&sslmode=disable",
+      "postgres://owner:pw@ep-file.db.example.test/neondb?sslmode=sometimes",
+      "postgres://owner:pw@ep-file.db.example.test/neondb#frag",
+      "postgres://owner:pw@ep-file.db.example.test/%E0%A4%A",
+      " postgres://owner:pw@ep-file.db.example.test/neondb",
+    ]) {
+      const result = await cli(["--production"], {
+        files: [productionFile({ DATABASE_URL: url })],
+      });
+      refusedUnopened(result);
+      expect(result.out).toContain("DATABASE_URL");
+      expect(result.out).not.toContain("ep-file");
+    }
+  });
+
+  it("refuses a `$` in the file's value, which Next would expand and the CLI wouldn't", async () => {
+    // Codex's probe, through Next's real loader: DATABASE_URL ending in /$TARGET_DB. Next's app
+    // would use review_two; the old CLI opened a database literally named $TARGET_DB.
+    for (const text of [
+      `TARGET_DB=review_two\nDATABASE_URL="postgres://owner:file-secret@ep-file.db.example.test/$TARGET_DB"\n`,
+      `TARGET_DB=review_two\nDATABASE_URL="postgres://owner:file-secret@ep-file.db.example.test/\${TARGET_DB}"\n`,
+      `DATABASE_URL="postgres://owner:file$secret@ep-file.db.example.test/neondb"\n`,
+    ]) {
+      const root = mkdtempSync(path.join(scratch, "env-dollar-"));
+      writeFileSync(path.join(root, ".env.production.local"), text);
+      const result = await withRunnerEnvCleared(() =>
+        cli(["--production", "--apply"], {
+          loadEnv: (production) => loadEnvFiles(root, production),
+        }),
+      );
+      refusedUnopened(result);
+      expect(result.out).toContain("contains `$`");
+      for (const secret of [...SECRETS, "review_two", "TARGET_DB"]) {
+        expect(result.out).not.toContain(secret);
+      }
+    }
+  });
+
+  it("opens exactly what the URL names: Neon's own URL, postgresql://, a port, an address", async () => {
+    const cases: [string, object][] = [
+      [
+        "postgresql://owner:p%40ss@ep-file.db.example.test/neondb?sslmode=require&channel_binding=require",
+        { ...FILE_TARGET, user: "owner", password: "p@ss", ssl: true },
+      ],
+      [
+        "postgres://owner@EP-FILE.db.example.test:6543/neon%20db?sslmode=disable",
+        { host: "ep-file.db.example.test", port: 6543, database: "neon db", ssl: false },
+      ],
+      ["postgres://owner@[::1]:5517/app", { host: "::1", port: 5517, database: "app", ssl: false }],
+      ["postgres://127.0.0.1/app", { host: "127.0.0.1", port: 5432, database: "app" }],
+    ];
+    for (const [url, target] of cases) {
+      const result = await cli(["--production"], {
+        files: [productionFile({ DATABASE_URL: url })],
+      });
+      expect(result.code).toBe(0);
+      expect(result.open).toHaveBeenCalledWith(expect.objectContaining(target));
+      expect(result.out).toMatch(/fingerprint [0-9a-f]{10}/);
     }
   });
 });
@@ -223,7 +402,7 @@ describe("the database line", () => {
   });
 
   it("the same database gives the same fingerprint, another database another one", () => {
-    const fp = (url: string) => fingerprint({ driver: "postgres", url, source: "DATABASE_URL" });
+    const fp = (url: string) => fingerprint({ ...parsePostgresUrl(url), source: "DATABASE_URL" });
     expect(fp(FILE_URL)).toBe(fp(FILE_URL.replace("file-secret", "rotated")));
     expect(fp(FILE_URL)).not.toBe(fp(SHELL_URL));
     expect(fp(FILE_URL)).not.toBe(fp(FILE_URL.replace("/neondb", "/other")));

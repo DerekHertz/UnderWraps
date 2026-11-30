@@ -286,22 +286,23 @@ describe("being polite to shops", () => {
     expect(sleep.mock.calls).toEqual([[1234], [1234]]);
   });
 
-  it("stops looking up a host after its limit; other hosts go on", async () => {
+  it("stops the run at the first wish whose host reached its limit", async () => {
     const a = [];
     for (let i = 0; i < 3; i++) {
       a.push(await seedWish(db, owner, { url: shop.url("/full") }));
     }
-    const b = await seedWish(db, owner, { url: shop.url("/full", "other") });
+    await seedWish(db, owner, { url: shop.url("/full", "other") });
 
     const report = await run({ perHostLimit: 2 });
 
-    expect(shop.requests).toHaveLength(3);
+    // The other host's wish comes after the stop, so it waits for the resumed run.
+    expect(shop.requests).toHaveLength(2);
     expect(report.wishes.map((w) => [w.id, w.outcome])).toEqual([
       [a[0], "would-fill"],
       [a[1], "would-fill"],
-      [a[2], "host-limit"],
-      [b, "would-fill"],
     ]);
+    expect(report.resumeFrom).toBe((await wishRow(db, a[2])).seq);
+    expect(report.scanned).toBe(2);
   });
 });
 
@@ -360,15 +361,15 @@ describe("resuming past the per-host limit (#100 review)", () => {
     const last = await seedWish(db, owner, { url: shop.url("/full") });
 
     const first = await run({ apply: true });
-    expect(first.wishes.filter((w) => w.outcome === "nothing-found")).toHaveLength(25);
-    expect(first.wishes.at(-1)).toMatchObject({ id: last, outcome: "host-limit" });
+    expect(first.wishes).toHaveLength(25);
+    expect(first.wishes.every((w) => w.outcome === "nothing-found")).toBe(true);
     expect((await wishRow(db, last)).priceCents).toBeNull();
     expect(first.resumeFrom).toBe((await wishRow(db, last)).seq);
     expect(formatReport(first).join("\n")).toContain(`--from ${first.resumeFrom}`);
 
-    // The same run again starts over and is cut off at the same place.
+    // The same run again starts over and stops at the same place.
     const again = await run({ apply: true });
-    expect(again.wishes.at(-1)).toMatchObject({ id: last, outcome: "host-limit" });
+    expect(again.resumeFrom).toBe(first.resumeFrom);
 
     shop.requests.length = 0;
     const resumed = await run({ apply: true, from: first.resumeFrom });
@@ -383,6 +384,35 @@ describe("resuming past the per-host limit (#100 review)", () => {
     expect(resumed.resumeFrom).toBeUndefined();
     expect((await wishRow(db, last)).priceCents).toBe(2499);
     expect(formatReport(resumed).join("\n")).not.toContain("--from");
+  });
+});
+
+describe("resuming never repeats a lookup (#100 review, round 2)", () => {
+  it("host B after a capped host A is looked up once across the run and its resume", async () => {
+    // Codex's probe: more wishes on A than its limit, then a wish on B that finds nothing. The old
+    // run skipped A's extra wish, went on to look B up, and printed --from at A's wish, so the
+    // resumed run looked B up again.
+    const a = [];
+    for (let i = 0; i < 3; i++) a.push(await seedWish(db, owner, { url: shop.url("/empty") }));
+    await seedWish(db, owner, { url: shop.url("/empty", "other") });
+
+    const lookups = new Map<string, number>();
+    const lookup: BackfillOptions["lookup"] = (url) => {
+      const host = new URL(url).hostname;
+      lookups.set(host, (lookups.get(host) ?? 0) + 1);
+      return fixtureLookup(url);
+    };
+    const hostA = new URL(shop.url("/")).hostname;
+    const hostB = new URL(shop.url("/", "other")).hostname;
+
+    const first = await run({ apply: true, perHostLimit: 2, lookup });
+    const from = Number(/--from (\d+)/.exec(formatReport(first).join("\n"))?.[1]);
+    expect(from).toBe((await wishRow(db, a[2])).seq);
+
+    const resumed = await run({ apply: true, perHostLimit: 2, lookup, from });
+    expect(resumed.resumeFrom).toBeUndefined();
+    expect(lookups.get(hostB)).toBe(1);
+    expect(lookups.get(hostA)).toBe(3);
   });
 });
 

@@ -22,8 +22,22 @@ type Env = Readonly<Record<string, string | undefined>>;
 /** An environment file as Next's loader read it: its name and the values it set. */
 export type EnvFile = { name: string; env: Env };
 
-export type Target =
-  { driver: "postgres"; url: string; source: string } | { driver: "pglite"; dataDir: string };
+/**
+ * A Postgres database, every part of it explicit: the CLI connects with exactly these values (no
+ * connection string, no libpq environment defaults), and fingerprints the same host, port and name.
+ */
+export type PostgresTarget = {
+  driver: "postgres";
+  source: string;
+  host: string;
+  port: number;
+  database: string;
+  user?: string;
+  password?: string;
+  ssl: boolean;
+};
+
+export type Target = PostgresTarget | { driver: "pglite"; dataDir: string };
 
 export type CliDeps = {
   argv: string[];
@@ -79,7 +93,9 @@ export const PRODUCTION_ENV_FILE = ".env.production.local";
 /**
  * The database to open. With `production`, only `.env.production.local`'s DATABASE_URL, and only
  * when the shell doesn't carry a different one (which would otherwise win, silently). Without it,
- * the environment `pnpm dev` uses: its DATABASE_URL, or the local PGlite database.
+ * the environment `pnpm dev` uses: its DATABASE_URL, or the local PGlite database. A Postgres
+ * target must be one explicit URL (see parsePostgresUrl), with no libpq variable in the
+ * environment that could pick another host, port or database.
  */
 export function resolveTarget(
   production: boolean,
@@ -101,31 +117,129 @@ export function resolveTarget(
           "Unset it in this shell (or make the two match) and run again.",
       );
     }
-    return { driver: "postgres", url, source: PRODUCTION_ENV_FILE };
+    return postgresTarget(url, PRODUCTION_ENV_FILE, [shellEnv, loaded.env]);
   }
   if (loaded.env.DATABASE_URL) {
-    return { driver: "postgres", url: loaded.env.DATABASE_URL, source: "DATABASE_URL" };
+    return postgresTarget(loaded.env.DATABASE_URL, "DATABASE_URL", [shellEnv, loaded.env]);
   }
   return { driver: "pglite", dataDir: path.resolve(root, loaded.env.PGLITE_DATA_DIR || ".pglite") };
 }
 
-/**
- * A short, non-secret name for the database: the same database gives the same fingerprint, so a
- * dry run and an apply can be checked against each other. A hash of host, port and database name
- * for Postgres (no user, no password), of the data directory for PGlite.
- */
-export function fingerprint(target: Target): string {
-  let key: string;
-  if (target.driver === "pglite") {
-    key = `pglite:${existsSync(target.dataDir) ? realpathSync.native(target.dataDir) : target.dataDir}`;
-  } else {
-    try {
-      const url = new URL(target.url);
-      key = `postgres:${url.hostname.toLowerCase()}:${url.port || "5432"}/${url.pathname.slice(1)}`;
-    } catch {
-      key = `postgres:${target.url}`;
+function postgresTarget(url: string, source: string, envs: Env[]): PostgresTarget {
+  for (const env of envs) {
+    const name = libpqVariable(env);
+    if (name) {
+      throw new Refusal(
+        `${name} is set. Postgres clients read it to pick or change the database, so this script ` +
+          "won't run with it: unset it (in the shell and the environment files) and run again.",
+      );
     }
   }
+  return { ...parsePostgresUrl(url), source };
+}
+
+/** The first libpq variable (`PGHOST`, `PGDATABASE`, `PGSERVICE`, …) set in `env`, if any. */
+export function libpqVariable(env: Env): string | null {
+  for (const [name, value] of Object.entries(env)) {
+    if (value !== undefined && /^PG/i.test(name) && !/^PGLITE_/i.test(name)) return name;
+  }
+  return null;
+}
+
+const SSL_MODES: Record<string, boolean> = {
+  disable: false,
+  prefer: true,
+  require: true,
+  "verify-ca": true,
+  "verify-full": true,
+};
+const CHANNEL_BINDING = new Set(["disable", "prefer", "require"]);
+
+/**
+ * DATABASE_URL as one explicit target, or a Refusal that names no part of it. It must be a
+ * `postgres://` or `postgresql://` URL with a host and a database name, written out in full: no
+ * `$` (a variable reference some loaders expand and others don't), no whitespace, no fragment, and
+ * no query parameter but `sslmode` and `channel_binding` (a `host`, `port` or `options` parameter
+ * would override the URL's own). Only this function reads the string; the connection and the
+ * fingerprint both use what it returns.
+ */
+export function parsePostgresUrl(value: string): Omit<PostgresTarget, "source"> {
+  const refuse = (why: string): never => {
+    throw new Refusal(
+      `DATABASE_URL ${why}. It must be a postgres:// URL with a host and a database name, ` +
+        "written out in full. Nothing was opened.",
+    );
+  };
+  if (value.includes("$")) {
+    refuse("contains `$` (a variable reference). Write the value out; a `$` in a password is %24");
+  }
+  if (/[\s\x00-\x1f\x7f]/.test(value)) refuse("contains whitespace or a control character");
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return refuse("isn't a well-formed URL (check the port)");
+  }
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+    refuse("isn't a postgres:// or postgresql:// URL");
+  }
+  if (url.hash) refuse("has a #fragment");
+
+  const bracketed = /^\[([0-9a-f:.]+)\]$/i.exec(url.hostname);
+  const host = (bracketed ? bracketed[1] : url.hostname).toLowerCase();
+  if (!bracketed && !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host)) {
+    refuse("has no host, or one that isn't a plain host name or address");
+  }
+  const port = url.port === "" ? 5432 : Number(url.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) refuse("has a port out of range");
+
+  const decode = (part: string, what: string): string => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return refuse(`has a badly encoded ${what}`);
+    }
+  };
+  const segment = /^\/([^/]+)$/.exec(url.pathname);
+  const database = segment ? decode(segment[1], "database name") : "";
+  if (!database) refuse("has no database name (or more than one path segment)");
+
+  let ssl = false;
+  const seen = new Set<string>();
+  for (const [key, setting] of url.searchParams) {
+    if (seen.has(key)) refuse("repeats a query parameter");
+    seen.add(key);
+    if (key === "sslmode" && setting in SSL_MODES) ssl = SSL_MODES[setting];
+    // The app's own pg client ignores channel_binding too: accepted so Neon's URL works as given.
+    else if (key !== "channel_binding" || !CHANNEL_BINDING.has(setting)) {
+      refuse(
+        "has a query parameter other than sslmode or channel_binding, or a value they don't take",
+      );
+    }
+  }
+
+  return {
+    driver: "postgres",
+    host,
+    port,
+    database,
+    ...(url.username && { user: decode(url.username, "user name") }),
+    ...(url.password && { password: decode(url.password, "password") }),
+    ssl,
+  };
+}
+
+/**
+ * A short, non-secret name for the database: the same database gives the same fingerprint, so a
+ * dry run and an apply can be checked against each other. For Postgres, a hash of the target's
+ * host, port and database name, the values the connection uses (never the string, never a user or
+ * password); for PGlite, of the data directory.
+ */
+export function fingerprint(target: Target): string {
+  const key =
+    target.driver === "pglite"
+      ? `pglite:${existsSync(target.dataDir) ? realpathSync.native(target.dataDir) : target.dataDir}`
+      : `postgres:${target.host}:${target.port}/${target.database}`;
   return createHash("sha256").update(key).digest("hex").slice(0, 10);
 }
 
@@ -240,8 +354,15 @@ export async function openExistingDb(target: Target): Promise<Db> {
   if (target.driver === "postgres") {
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
+    // Exactly the parsed target, no connection string: pg takes no host, port or database from the
+    // environment (and resolveTarget refused any PG* variable anyway).
     const pool = new Pool({
-      connectionString: target.url,
+      host: target.host,
+      port: target.port,
+      database: target.database,
+      user: target.user,
+      password: target.password,
+      ssl: target.ssl,
       max: 2,
       connectionTimeoutMillis: 10_000,
     });

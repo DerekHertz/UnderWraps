@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createTestDatabase, waitFor, type TestDatabase } from "@/db/test-postgres";
 import { backfillPreviews, type BackfillOptions } from "./backfill";
-import { closeDb, openExistingDb, runBackfillCli } from "./backfill-cli";
+import { closeDb, openExistingDb, parsePostgresUrl, runBackfillCli } from "./backfill-cli";
 import {
   allWishes,
   editWish,
@@ -224,6 +224,25 @@ describe.skipIf(!serverUrl)("link details backfill on a real Postgres server", (
     } finally {
       await legacy.drop();
       rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("connects to exactly the parsed target, whatever libpq variables the process has", async () => {
+    // The CLI refuses PG* variables before this point; the pool also never reads them, because it
+    // gets host, port and database explicitly instead of a connection string.
+    const target = { ...parsePostgresUrl(testDb.url), source: "DATABASE_URL" };
+    const saved = { ...process.env };
+    Object.assign(process.env, { PGDATABASE: "postgres", PGHOST: "192.0.2.1", PGPORT: "1" });
+    let opened: Db | undefined;
+    try {
+      opened = await openExistingDb(target);
+      const result = await opened.execute(sql`select current_database() as name`);
+      const [row] = (result as unknown as { rows: { name: string }[] }).rows;
+      expect(row.name).toBe(target.database);
+    } finally {
+      if (opened) await closeDb(opened);
+      for (const key of ["PGDATABASE", "PGHOST", "PGPORT"]) delete process.env[key];
+      Object.assign(process.env, saved);
     }
   }, 60_000);
 });

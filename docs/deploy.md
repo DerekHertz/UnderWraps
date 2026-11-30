@@ -139,7 +139,7 @@ Some wishes were saved with a link before autofill could read their page, so the
 - the picture, when there is none;
 - the name, only when it is just the link itself. A name someone typed is never changed.
 
-It uses the same lookup as the wish editor, with the same safety checks and time limits. It looks up one page at a time, waits 1.5 seconds between lookups, and looks up at most 25 wishes per shop in a run. Wishes over that limit are listed as skipped, and the report ends with the command to continue: the same command with `--from <position>` added, which starts the next run at the first skipped wish. Running it again without `--from` starts from the top and stops at the same place.
+It uses the same lookup as the wish editor, with the same safety checks and time limits. It looks up one page at a time, waits 1.5 seconds between lookups, and looks up at most 25 wishes per shop in a run. Wishes are handled in the order they were saved. When the next wish is on a shop that has already had its 25 lookups, the run stops there: nothing from that wish on is looked up, for any shop. The report then ends with the command to continue: the same command with `--from <position>` added, which starts the next run at that wish. Everything before it was handled, so no page is ever looked up twice. Running it again without `--from` starts from the top and stops at the same place.
 
 It is a dry run unless you add `--apply`. A dry run writes nothing at all. The script opens the database as it is and never migrates it; if the database isn't at this checkout's latest migration, it stops before reading any wishes and says which migration it found. The report lists each wish by id with the shop's host name and the fields it would set. It never prints a full link, a wish name, a connection string, or a file path. Running `--apply` twice is safe: the second run finds nothing left to fill.
 
@@ -155,7 +155,14 @@ Run it yourself from a clone of the repo on your laptop. Agents never handle pro
 
    If `DATABASE_URL` comes back empty (Vercel doesn't hand out Sensitive values), open `.env.production.local` and set `DATABASE_URL` to the Neon pooled URL (step 1.3) yourself.
 
-2. Run the dry run and read the report. With `--production` the database comes only from `DATABASE_URL` in `.env.production.local`. It refuses to run if that file has none, or if your shell has a different `DATABASE_URL` exported (unset it with `unset DATABASE_URL`, or `Remove-Item Env:DATABASE_URL` in PowerShell). The first lines say which environment files it loaded, `Database: Postgres from .env.production.local (fingerprint 1a2b3c4d5e)`, and the migration the database is at. The fingerprint is a short hash of the database's host, port and name: no password, nothing secret. Write it down.
+2. Run the dry run and read the report. With `--production` the database comes only from `DATABASE_URL` in `.env.production.local`, and it has to name the database in full. The script refuses to run, before it connects or prints a fingerprint, if:
+
+   - the file has no `DATABASE_URL`, or your shell exports a different one (unset it with `unset DATABASE_URL`, or `Remove-Item Env:DATABASE_URL` in PowerShell);
+   - the URL isn't a well-formed `postgres://` or `postgresql://` URL with a host and a database name, for example a bad port or a missing `/neondb`. The only query parameters it accepts are `sslmode` and `channel_binding`, as in Neon's URL;
+   - the value contains `$`. Next would expand `$NAME` from other variables and the script won't, so write the URL out in full. Write a `$` in the password as `%24`;
+   - any `PG…` variable (`PGHOST`, `PGDATABASE`, `PGPORT`, `PGUSER`, `PGSERVICE`, `PGOPTIONS` and the rest) is set in your shell or an environment file. Postgres clients read those to pick or change the database. Unset them.
+
+   It then connects to exactly the host, port and database in the URL. The first lines say which environment files it loaded, `Database: Postgres from .env.production.local (fingerprint 1a2b3c4d5e)`, and the migration the database is at. The fingerprint is a short hash of that same host, port and database name: no user, no password, nothing secret. Write it down.
 
    ```sh
    pnpm backfill:previews --production
@@ -173,7 +180,7 @@ Run it yourself from a clone of the repo on your laptop. Agents never handle pro
 
 6. Delete `.env.production.local` when you're done.
 
-Without `--production`, the script uses the same environment as `pnpm dev`: `.env.local`, or the local PGlite database in `./.pglite` (`Database: local PGlite`). It won't create a PGlite database that isn't there. It refuses to run at all under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`, so a test or CI job never opens an app database.
+Without `--production`, the script uses the same environment as `pnpm dev`: `.env.local`, or the local PGlite database in `./.pglite` (`Database: local PGlite`). A Postgres `DATABASE_URL` there follows the same rules as above. It won't create a PGlite database that isn't there. It refuses to run at all under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`, so a test or CI job never opens an app database.
 
 ## Roll back
 

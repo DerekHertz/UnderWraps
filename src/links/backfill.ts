@@ -14,9 +14,10 @@ import type { LinkPreview } from "./parse";
 // a wish whose link changed since the scan is skipped, and a field is written only if it still
 // holds what the scan saw, so an edit that lands mid-run is never overwritten. Running it twice
 // changes nothing the second time. Shops get one lookup at a time, `delayMs` apart, at most
-// `perHostLimit` per host per run; wishes are scanned in `seq` order, and the report gives the
-// position to resume from (`from`) when the limit cut a host short. The report names wishes by id
-// and links by host only: no paths, no queries, no titles.
+// `perHostLimit` per host per run. Wishes are handled in `seq` order, and the run stops at the
+// first wish whose host is already at the limit: everything before that position was handled,
+// nothing from it on was, so resuming there (`from`) never looks a page up twice. The report names
+// wishes by id and links by host only: no paths, no queries, no titles.
 
 export type Field = "title" | "price" | "picture";
 
@@ -26,8 +27,6 @@ export type Outcome =
   | "filled"
   /** The lookup failed, or the page had nothing for the empty fields. Nothing written. */
   | "nothing-found"
-  /** Over `perHostLimit` for its host this run: not looked up. Rerun from `resumeFrom`. */
-  | "host-limit"
   /** The link has no host this script can read. Not looked up. */
   | "bad-link"
   /**
@@ -40,7 +39,7 @@ export type WishResult = { id: ItemId; host: string | null; outcome: Outcome; fi
 
 export type BackfillReport = {
   apply: boolean;
-  /** Wishes with a link. */
+  /** Wishes with a link this run handled: all of them, or those before `resumeFrom`. */
   scanned: number;
   /** Of those, wishes with nothing to fill. Never looked up. */
   complete: number;
@@ -48,10 +47,12 @@ export type BackfillReport = {
   /** The scan started at this position (`seq`), when a run resumed. */
   from?: number;
   /**
-   * The position of the first wish skipped over the per-host limit: run again with `from` set to
-   * it to continue. Unset when nothing was skipped.
+   * Set when the run stopped early: the position of the first wish whose host had reached
+   * `perHostLimit`. Nothing from it on was looked up; run again with `from` set to it to continue.
    */
   resumeFrom?: number;
+  /** With `resumeFrom`: that wish's host. */
+  limitHost?: string;
   /** Every wish with something to fill, in the order it was handled. */
   wishes: WishResult[];
 };
@@ -163,7 +164,7 @@ export async function backfillPreviews(db: Db, options: BackfillOptions): Promis
 
   const report: BackfillReport = {
     apply: options.apply,
-    scanned: rows.length,
+    scanned: 0,
     complete: 0,
     perHostLimit,
     ...(options.from !== undefined && { from: options.from }),
@@ -173,21 +174,23 @@ export async function backfillPreviews(db: Db, options: BackfillOptions): Promis
   let lookups = 0;
 
   for (const row of rows) {
+    const host = hostOf(row.url);
     const empty = emptyFields(row);
+    if (empty.length > 0 && host && (perHost.get(host) ?? 0) >= perHostLimit) {
+      // Stop here, not skip: a later wish looked up now would be looked up again on resume.
+      report.resumeFrom = row.seq;
+      report.limitHost = host;
+      break;
+    }
+    report.scanned++;
     if (empty.length === 0) {
       report.complete++;
       continue;
     }
-    const host = hostOf(row.url);
     const result = (outcome: Outcome, fields: Field[] = []) =>
       report.wishes.push({ id: row.id, host, outcome, fields });
     if (!host) {
       result("bad-link");
-      continue;
-    }
-    if ((perHost.get(host) ?? 0) >= perHostLimit) {
-      report.resumeFrom ??= row.seq;
-      result("host-limit");
       continue;
     }
     if (lookups > 0) await sleep(delayMs);
@@ -244,7 +247,6 @@ const LABEL: Record<Outcome, string> = {
   "would-fill": "would set",
   filled: "set",
   "nothing-found": "nothing found",
-  "host-limit": "skipped: over the per-host limit",
   "bad-link": "skipped: unreadable link",
   "changed-meanwhile": "skipped: changed since the lookup",
 };
@@ -261,12 +263,11 @@ export function formatReport(report: BackfillReport): string[] {
       ? "Applied: each wish below marked 'set' was written in its own transaction."
       : "Dry run: nothing was written. Review it, then run again with --apply to write it.",
     "",
-    `Wishes with a link: ${report.scanned}`,
+    `Wishes with a link${report.resumeFrom === undefined ? "" : ", up to the stop"}: ${report.scanned}`,
     `  already complete: ${report.complete}`,
     `  ${report.apply ? "filled" : "would fill"}: ${count(report.apply ? "filled" : "would-fill")}` +
       ` (title ${fieldCount("title")}, price ${fieldCount("price")}, picture ${fieldCount("picture")})`,
     `  nothing found: ${count("nothing-found")}`,
-    `  over the per-host limit of ${report.perHostLimit}: ${count("host-limit")}`,
     `  unreadable link: ${count("bad-link")}`,
   ];
   if (report.from !== undefined) lines.splice(2, 0, `Resumed from position ${report.from}.`, "");
@@ -281,7 +282,9 @@ export function formatReport(report: BackfillReport): string[] {
   if (report.resumeFrom !== undefined) {
     lines.push(
       "",
-      `Not finished: the per-host limit skipped ${count("host-limit")} wish(es).`,
+      `Not finished: stopped at position ${report.resumeFrom}, the next wish on ` +
+        `${report.limitHost}, which reached the per-host limit of ${report.perHostLimit} lookups. ` +
+        "Nothing from there on was looked up.",
       `To continue, run the same command again with --from ${report.resumeFrom} added.`,
     );
   }
