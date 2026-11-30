@@ -2,10 +2,12 @@
 // review: a conflicting shell DATABASE_URL, a test or CI run, and an older schema are all refused
 // before anything is written, and the database is opened as it is, never migrated.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -409,9 +411,95 @@ describe("the database line", () => {
       database: "postgres",
       role: "postgres",
       schema: "public",
+      branch: null,
       fingerprint: expect.stringMatching(/^[0-9a-f]{10}$/),
     });
     expect((await identifyServer(memDb as unknown as Db)).fingerprint).toBe(server.fingerprint);
+  });
+
+  describe("Neon branches (#100 review, round 4)", () => {
+    const db = () => memDb as unknown as Db;
+    const value = async (query: ReturnType<typeof sql>) =>
+      ((await db().execute(query)) as unknown as { rows: { v: string }[] }).rows[0].v;
+    /** Sets this session's Neon ids, as Neon's compute does in postgresql.conf. */
+    const neon = async (project: string, branch: string) => {
+      await db().execute(sql`select set_config('neon.project_id', ${project}, false)`);
+      await db().execute(sql`select set_config('neon.branch_id', ${branch}, false)`);
+    };
+    afterAll(async () => {
+      await db().execute(sql`reset neon.project_id`);
+      await db().execute(sql`reset neon.branch_id`);
+    });
+
+    /** The round-3 key, which a server without Neon's settings must keep. */
+    async function round3Fingerprint() {
+      let cluster: string;
+      try {
+        cluster = `system ${await value(sql`select system_identifier::text as v from pg_control_system()`)}`;
+      } catch {
+        const [row] = (
+          (await db().execute(
+            sql`select host(inet_server_addr()) as addr, inet_server_port() as port`,
+          )) as unknown as { rows: { addr: string | null; port: number | null }[] }
+        ).rows;
+        cluster = `address ${row.addr} ${row.port}`;
+      }
+      const key = JSON.stringify([
+        cluster,
+        await value(sql`select oid::text as v from pg_database where datname = current_database()`),
+        "postgres",
+        "postgres",
+        "public",
+        await value(sql`select 'public.items'::regclass::oid::text as v`),
+      ]);
+      return createHash("sha256").update(key).digest("hex").slice(0, 10);
+    }
+
+    it("without Neon's settings, the fingerprint is the one round 3 printed", async () => {
+      expect(await value(sql`select current_setting('neon.branch_id', true) as v`)).toBeNull();
+      const server = await identifyServer(db());
+      expect(server.fingerprint).toBe(await round3Fingerprint());
+      expect(server.branch).toBeNull();
+    });
+
+    it("two branches of one project print two fingerprints; one branch prints one", async () => {
+      // Codex's repro: a Neon branch keeps its parent's system identifier and oids, so a preview
+      // branch and production printed one fingerprint. Only Neon's branch id tells them apart.
+      const vanilla = (await identifyServer(db())).fingerprint;
+      await neon("proj-1", "br-production");
+      const production = await identifyServer(db());
+      await neon("proj-1", "br-preview");
+      const preview = await identifyServer(db());
+      await neon("proj-1", "br-production");
+      const productionAgain = await identifyServer(db());
+      await neon("proj-2", "br-production");
+      const otherProject = await identifyServer(db());
+
+      expect(preview.fingerprint).not.toBe(production.fingerprint);
+      expect(productionAgain.fingerprint).toBe(production.fingerprint);
+      expect(otherProject.fingerprint).not.toBe(production.fingerprint);
+      expect(production.fingerprint).not.toBe(vanilla);
+      expect(production.branch).toBe("br-production");
+      expect(preview.branch).toBe("br-preview");
+
+      // Reset, the settings read as '' rather than null: still absent, the vanilla fingerprint.
+      await db().execute(sql`reset neon.project_id`);
+      await db().execute(sql`reset neon.branch_id`);
+      const reset = await identifyServer(db());
+      expect(reset.branch).toBeNull();
+      expect(reset.fingerprint).toBe(vanilla);
+    });
+
+    it("prints the branch id on the Connected line", async () => {
+      await neon("proj-1", "br-preview");
+      const files = [productionFile({ DATABASE_URL: FILE_URL })];
+      const { out } = await cli(["--production"], { files });
+      expect(out).toMatch(
+        /^Connected: database "postgres" as role "postgres", schema public, Neon branch "br-preview" \(fingerprint [0-9a-f]{10}\)$/m,
+      );
+      await db().execute(sql`reset neon.project_id`);
+      await db().execute(sql`reset neon.branch_id`);
+    });
   });
 
   it("a dry run and an apply against one file print one fingerprint", async () => {

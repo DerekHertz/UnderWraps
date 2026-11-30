@@ -264,7 +264,7 @@ describe.skipIf(!serverUrl)("link details backfill on a real Postgres server", (
       });
       const out = lines.join("\n");
       const connected =
-        /^Connected: database "(.*)" as role "(.*)", schema (\S+) \(fingerprint ([0-9a-f]{10})\)$/m.exec(
+        /^Connected: database "(.*)" as role "(.*)", schema ([^\s,]+)(?:, Neon branch "(.*)")? \(fingerprint ([0-9a-f]{10})\)$/m.exec(
           out,
         );
       return {
@@ -273,7 +273,8 @@ describe.skipIf(!serverUrl)("link details backfill on a real Postgres server", (
         database: connected?.[1],
         role: connected?.[2],
         schema: connected?.[3],
-        fingerprint: connected?.[4],
+        branch: connected?.[4],
+        fingerprint: connected?.[5],
       };
     }
 
@@ -387,6 +388,50 @@ describe.skipIf(!serverUrl)("link details backfill on a real Postgres server", (
         await admin.query(`drop owned by ${role}`);
         await admin.query(`alter role ${role} in database ${database} reset all`);
         await admin.query(`drop role ${role}`);
+      }
+    }, 60_000);
+
+    it("two Neon branches of one database print two fingerprints (#100 review, round 4)", async () => {
+      // Codex's repro: a Neon branch inherits its parent's system identifier, database oid and
+      // `items` oid, so a preview branch and production printed one fingerprint. Here one database
+      // plays both: only Neon's settings, which its compute writes for every session, differ.
+      const database = new URL(testDb.url).pathname.slice(1);
+      const admin = await testDb.connect();
+      const asBranch = async (branch: string | null) => {
+        await admin.query(
+          branch
+            ? `alter database "${database}" set neon.project_id = 'proj-review'`
+            : `alter database "${database}" reset neon.project_id`,
+        );
+        await admin.query(
+          branch
+            ? `alter database "${database}" set neon.branch_id = '${branch}'`
+            : `alter database "${database}" reset neon.branch_id`,
+        );
+        return cliOn(testDb.url);
+      };
+      try {
+        const vanilla = await asBranch(null);
+        const production = await asBranch("br-production");
+        const preview = await asBranch("br-preview");
+        const productionAgain = await asBranch("br-production");
+        const vanillaAgain = await asBranch(null);
+
+        for (const result of [vanilla, production, preview, productionAgain, vanillaAgain]) {
+          expect(result.code).toBe(0);
+          expect(result.fingerprint).toMatch(/^[0-9a-f]{10}$/);
+        }
+        expect(preview.fingerprint).not.toBe(production.fingerprint);
+        expect(productionAgain.fingerprint).toBe(production.fingerprint);
+        expect(production.fingerprint).not.toBe(vanilla.fingerprint);
+        expect(vanilla.branch).toBeUndefined();
+        expect(production.branch).toBe("br-production");
+        expect(preview.branch).toBe("br-preview");
+        expect(vanillaAgain.branch).toBeUndefined();
+        expect(vanillaAgain.fingerprint).toBe(vanilla.fingerprint);
+      } finally {
+        await admin.query(`alter database "${database}" reset neon.project_id`);
+        await admin.query(`alter database "${database}" reset neon.branch_id`);
       }
     }, 60_000);
   });

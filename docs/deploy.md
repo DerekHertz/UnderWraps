@@ -162,7 +162,9 @@ Run it yourself from a clone of the repo on your laptop. Agents never handle pro
    - the value contains `$`. Next would expand `$NAME` from other variables and the script won't, so write the URL out in full. Write a `$` in the password as `%24`;
    - any `PG…` variable (`PGHOST`, `PGDATABASE`, `PGPORT`, `PGUSER`, `PGSERVICE`, `PGOPTIONS` and the rest) is set in your shell or an environment file. Postgres clients read those to pick or change the database. Unset them.
 
-   It then connects with the URL exactly as the app does, and asks the server what it reached. The first lines say which environment files it loaded, then `Connected: database "neondb" as role "neondb_owner", schema public (fingerprint 1a2b3c4d5e)`, then the migration the database is at. The database and role are the server's own answer, and the script always reads and writes the app's tables in the `public` schema, whatever the role's own search path says. The fingerprint is a short hash of the server's answer: the cluster's identity, the database, the role, the schema and the wishes table. It holds no password and nothing else secret. Write down the database, the role and the fingerprint.
+   It then connects with the URL exactly as the app does, and asks the server what it reached. The first lines say which environment files it loaded, then `Connected: database "neondb" as role "neondb_owner", schema public, Neon branch "br-…" (fingerprint 1a2b3c4d5e)`, then the migration the database is at. The database, role and branch are the server's own answer, and the script always reads and writes the app's tables in the `public` schema, whatever the role's own search path says. The fingerprint is a short hash of the server's answer: the cluster's identity, the database, the role, the schema, the wishes table and, on Neon, the project and branch ids. A Neon branch (a Vercel preview's, say) copies everything else from its parent, so check that the branch is production's, as the Neon console names it. On Postgres outside Neon there's no `Neon branch` part. The fingerprint holds no password and nothing else secret. Write down the database, the role, the branch and the fingerprint.
+
+   The cluster's identity is its system identifier when the role may read `pg_control_system()`, and otherwise the server's address and port. So if that permission changes between two runs (a grant or a revoke), the fingerprint changes too, though the database, role, branch and table are the same. Runs with the same permission print the same fingerprint. If a fingerprint changes and nobody touched the database, ask whether anyone changed that role's privileges before you go on.
 
    ```sh
    pnpm backfill:previews --production
@@ -170,7 +172,7 @@ Run it yourself from a clone of the repo on your laptop. Agents never handle pro
 
 3. Review it. Check that the counts look right and that the hosts are shops you expect. Nothing has been written yet.
 
-4. Apply it. Each wish is written in its own transaction under its family's lock, so the app can stay live while it runs. Before it gets far, check that the `Connected:` line shows the same database, role and fingerprint as the dry run. If any of them differs, you are writing to a different database, or as a different role, from the one you reviewed: press Ctrl+C and find out why.
+4. Apply it. Each wish is written in its own transaction under its family's lock, so the app can stay live while it runs. Before it gets far, check that the `Connected:` line shows the same database, role, branch and fingerprint as the dry run. If any of them differs, you are writing to a different database, or as a different role, from the one you reviewed: press Ctrl+C and find out why.
 
    ```sh
    pnpm backfill:previews --production --apply

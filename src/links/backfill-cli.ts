@@ -220,6 +220,8 @@ export type ServerIdentity = {
   database: string;
   role: string;
   schema: string;
+  /** Neon's branch id (`neon.branch_id`), or null on a server that doesn't set one. */
+  branch: string | null;
   fingerprint: string;
 };
 
@@ -234,6 +236,12 @@ async function rows<T>(db: Pick<Db, "execute">, query: SQL): Promise<T[]> {
  * the database's name and oid, the role, the pinned search_path and the oid of the `items` table it
  * resolves to. A dry run and an apply print one fingerprint only if they reached the same database
  * as the same role and read the same table.
+ *
+ * A Neon branch inherits all of that from its parent (Neon's control file keeps the parent's system
+ * identifier), so two writable branches, a Vercel preview's and production, would print one
+ * fingerprint. Neon's compute writes its project and branch ids into the server's settings
+ * (`neon.project_id`, `neon.branch_id`): where they're set they join the key, and the branch id is
+ * printed. A server without them (vanilla Postgres, PGlite) keeps the key it had before.
  */
 export async function identifyServer(db: Db): Promise<ServerIdentity> {
   const [session] = await db.transaction(async (tx) => {
@@ -244,14 +252,21 @@ export async function identifyServer(db: Db): Promise<ServerIdentity> {
       search_path: string;
       database_oid: string;
       items_oid: string | null;
+      neon_project: string | null;
+      neon_branch: string | null;
     }>(
       tx,
       sql`select current_database() as database, current_user as role,
         current_setting('search_path') as search_path,
         (select oid::text from pg_database where datname = current_database()) as database_oid,
-        to_regclass('items')::oid::text as items_oid`,
+        to_regclass('items')::oid::text as items_oid,
+        current_setting('neon.project_id', true) as neon_project,
+        current_setting('neon.branch_id', true) as neon_branch`,
     );
   });
+  // Unset, the setting reads as null; set once in a session and reset, as ''. Both mean absent.
+  const project = session.neon_project || null;
+  const branch = session.neon_branch || null;
   let cluster: string;
   try {
     const [row] = await rows<{ id: string }>(
@@ -273,11 +288,13 @@ export async function identifyServer(db: Db): Promise<ServerIdentity> {
     session.role,
     session.search_path,
     session.items_oid,
+    ...(project || branch ? [["neon", project, branch]] : []),
   ]);
   return {
     database: session.database,
     role: session.role,
     schema: session.search_path,
+    branch,
     fingerprint: createHash("sha256").update(key).digest("hex").slice(0, 10),
   };
 }
@@ -375,8 +392,9 @@ export async function runBackfillCli(deps: CliDeps): Promise<number> {
       const server = await identifyServer(db);
       deps.log(
         `Connected: database ${JSON.stringify(server.database)} as role ` +
-          `${JSON.stringify(server.role)}, schema ${server.schema} ` +
-          `(fingerprint ${server.fingerprint})`,
+          `${JSON.stringify(server.role)}, schema ${server.schema}` +
+          (server.branch ? `, Neon branch ${JSON.stringify(server.branch)}` : "") +
+          ` (fingerprint ${server.fingerprint})`,
       );
     }
     const tag = await checkSchema(db, deps.migrationsFolder ?? MIGRATIONS_FOLDER);
