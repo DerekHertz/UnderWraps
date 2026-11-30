@@ -270,10 +270,8 @@ describe("an imported draft (#59)", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Add to my list" }));
     expect(screen.getByText("Say what it is.")).toBeTruthy();
     expect(approveDraft).not.toHaveBeenCalled();
-  });
 
-  it("still needs its link: a wish may have none (#90), a draft can't", async () => {
-    const form = renderForm(null, { draft: DRAFT });
+    // A wish may have no link (#90), but a draft is its link: its field isn't optional.
     expect(screen.getByLabelText("Product link")).toBe(form.link);
     const user = userEvent.setup();
     await user.clear(form.link);
