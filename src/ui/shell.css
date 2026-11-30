@@ -70,11 +70,12 @@
   white-space: nowrap;
 }
 /* The Account disc and the viewer's bundle over it (AppBar.tsx), both in the slot's one cell, so
-   their centres can't drift apart (#96). */
+   their centres can't drift apart (#96). The 10px on the right stands in for the bar's gap after the
+   disc, from when the bundle was a flex item of its own, so the disc and the countdown stay put. */
 .me-slot {
   display: none;
   grid-template: 44px / 44px;
-  margin-left: 14px;
+  margin: 0 10px 0 14px;
   flex: none;
 }
 .me,

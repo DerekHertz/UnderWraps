@@ -393,23 +393,37 @@ for (const path of [LIST, OWNER]) {
   });
 }
 
-test("the viewer's bundle sits dead centre in the Account disc, at 900 and 1440, light and dark (#96)", async ({
+test("the viewer's bundle sits dead centre in the Account disc, and the disc and countdown stay put, at 900 to 1920, light and dark (#96)", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name === "phone", "the disc is the laptop bar's");
-  const disc = page.getByRole("banner").locator("a.me");
-  const viewerBundle = page.getByRole("banner").locator(".me-viewer svg");
+  const banner = page.getByRole("banner");
+  const bar = banner.locator(".appbar-in");
+  const disc = banner.locator("a.me");
+  const viewerBundle = banner.locator(".me-viewer svg");
+  const countdown = banner.locator(".appbar .days");
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const width of [900, 1440]) {
+    for (const width of [900, 1100, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(LIST);
+      const r = (await bar.boundingBox())!;
       const d = (await disc.boundingBox())!;
       const b = (await viewerBundle.boundingBox())!;
+      const c = (await countdown.boundingBox())!;
       const where = `${scheme} at ${width}px`;
       expect(d.width, `${where}: the disc is 44px`).toBe(44);
       expect(Math.abs(b.x + b.width / 2 - (d.x + d.width / 2)), `${where}: across`).toBeLessThan(1);
       expect(Math.abs(b.y + b.height / 2 - (d.y + d.height / 2)), `${where}: down`).toBeLessThan(1);
+      // Where main put them: the bar's 18px padding and 10px gap after the disc, and the disc's
+      // 14px margin and the 10px gap before it.
+      const barEnd = r.x + r.width;
+      expect(barEnd - (d.x + d.width), `${where}: the disc's right edge`).toBeCloseTo(18 + 10, 1);
+      expect(d.y - r.y, `${where}: the disc's top`).toBeCloseTo((60 - 44) / 2, 1);
+      expect(barEnd - (c.x + c.width), `${where}: the countdown's right edge`).toBeCloseTo(
+        18 + 10 + 44 + 14 + 10,
+        1,
+      );
     }
   }
   await page.emulateMedia({ colorScheme: null });
