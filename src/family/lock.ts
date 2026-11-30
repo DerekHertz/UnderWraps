@@ -10,8 +10,9 @@ import { families, members, users } from "@/db/schema";
 // claim_contributors, wish_drafts, invites, the family itself) first locks that family's row
 // through lockFamily or withFamilyWrite, then rechecks with plain reads whatever it is acting on,
 // then writes. The only other explicit locks, each one row taken after the family row by an
-// ordinary write, are claim writes' claim rows (src/claims/store.ts) and draft writes' list row
-// (src/drafts/store.ts). The mode says what kind of write it is:
+// ordinary write, are claim writes' claim rows (src/claims/store.ts), draft writes' list row
+// (src/drafts/store.ts) and the link details backfill's wish row (src/links/backfill.ts). The mode
+// says what kind of write it is:
 //
 // - "write" (FOR SHARE): ordinary writes that never add or remove a member or a manager link:
 //   claim, unclaim, bought, chip-in open/close/join/leave (#52), wish add/edit/delete (Top wish

@@ -36,6 +36,7 @@ import { withEditableList } from "@/items/can-edit-list";
 import { itemInput } from "@/items/input";
 import { addItem, deleteItem, listOfMember, updateItem } from "@/items/store";
 import { addKid, removeKid, renameKid } from "@/kids/store";
+import { backfillPreviews } from "@/links/backfill";
 import { seedList } from "@/lists/testSeed";
 import { withFamilyWrite } from "./lock";
 import {
@@ -228,6 +229,13 @@ describe("the family lock guard", () => {
       expect(await approveDrafts(db, editor, list, [{ draftId: lamp, input: WISH }])).toBe(1);
       expect(await draftsOnList(db, list)).toHaveLength(1);
     }
+    // The link details backfill (#98) fills the wishes' empty prices, each under its family's lock.
+    const backfilled = await backfillPreviews(db, {
+      apply: true,
+      lookup: async () => ({ priceCents: 1299 }),
+      sleep: async () => {},
+    });
+    expect(backfilled.wishes.filter((w) => w.outcome === "filled").length).toBeGreaterThan(0);
     // Deleting a group gift's wish cascades to its claim and contributors, an ordinary write too.
     expect(await claimItem(db, cleo, kid)).toEqual({ ok: true });
     expect(await setChipIn(db, cleo, kid, true)).toEqual({ ok: true });
@@ -266,6 +274,7 @@ describe("which modules write family rows", () => {
     "src/family/store.ts",
     "src/items/store.ts", // called only inside withEditableList (./can-edit-list.ts) or the seed
     "src/kids/store.ts",
+    "src/links/backfill.ts", // pnpm backfill:previews (#98): each wish inside withFamilyWrite
     "src/lists/testSeed.ts",
   ];
   const TABLES = [

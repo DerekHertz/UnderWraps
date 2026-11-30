@@ -131,6 +131,46 @@ Use the same `https://<domain>` for every check.
 3. On your laptop, open `https://<domain>` and sign in with Google.
 4. Take screenshots of the signed-in app at phone width (390 px) and laptop width (1440 px). Post them on issue #12 with the live URL and the smoke output.
 
+## Backfill link details (one time)
+
+Some wishes were saved with a link before autofill could read their page, so their price or picture is missing. `pnpm backfill:previews` looks up each wish that has a link and fills only what's empty:
+
+- the price, when there is none;
+- the picture, when there is none;
+- the name, only when it is just the link itself. A name someone typed is never changed.
+
+It uses the same lookup as the wish editor, with the same safety checks and time limits. It looks up one page at a time, waits 1.5 seconds between lookups, and looks up at most 25 wishes per shop in a run. Wishes over that limit are listed as skipped; run it again later to pick them up.
+
+It is a dry run unless you add `--apply`. The report lists each wish by id with the shop's host name and the fields it would set. It never prints a full link, a wish name, or a connection string. Running `--apply` twice is safe: the second run finds nothing left to fill.
+
+Run it yourself from a clone of the repo on your laptop. Agents never handle production credentials.
+
+1. Pull the production environment into a file that stays on your laptop. Every `.env.*` file is gitignored.
+
+   ```sh
+   vercel env pull .env.production.local --environment=production
+   ```
+
+   If `DATABASE_URL` comes back empty (Vercel doesn't hand out Sensitive values), open `.env.production.local` and set `DATABASE_URL` to the Neon pooled URL (step 1.3) yourself.
+
+2. Run the dry run and read the report. `--production` loads `.env.production.local` first and refuses to run without a `DATABASE_URL`. The first lines say which environment files it loaded and that it is using `Postgres at DATABASE_URL`.
+
+   ```sh
+   pnpm backfill:previews --production
+   ```
+
+3. Review it. Check that the counts look right and that the hosts are shops you expect. Nothing has been written yet.
+
+4. Apply it. Each wish is written in its own transaction under its family's lock, so the app can stay live while it runs.
+
+   ```sh
+   pnpm backfill:previews --production --apply
+   ```
+
+5. Delete `.env.production.local` when you're done.
+
+Without `--production`, the script uses the same environment as `pnpm dev`: `.env.local`, or the local PGlite database in `./.pglite`.
+
 ## Roll back
 
 - **Bad code.** In Vercel, open **Deployments**, choose the last good production deployment, and click **Instant Rollback**. The site switches in seconds.
