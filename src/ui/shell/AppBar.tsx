@@ -69,16 +69,19 @@ export function AppBar({
             ))}
           </nav>
           <DaysToChristmas className="days" />
-          <AccountLink
-            href={account.href}
-            aria-label={account.label}
-            aria-current={here("account")}
-            className="me"
-            data-tab=""
-          />
-          {/* Over the disc, not in it: a link's children that wait for data hold up a client
-              navigation into the shell (#94). Taps go through it to the link. */}
-          <span className="me-viewer">{me ?? (viewer && <ViewerBadge {...viewer} />)}</span>
+          {/* The disc and the viewer share one grid cell, so the bundle sits dead centre (#96). */}
+          <span className="me-slot">
+            <AccountLink
+              href={account.href}
+              aria-label={account.label}
+              aria-current={here("account")}
+              className="me"
+              data-tab=""
+            />
+            {/* Over the disc, not in it: a link's children that wait for data hold up a client
+                navigation into the shell (#94). Taps go through it to the link. */}
+            <span className="me-viewer">{me ?? (viewer && <ViewerBadge {...viewer} />)}</span>
+          </span>
         </div>
         <nav aria-label="Main" className="tabs">
           {items.map((d) => {
