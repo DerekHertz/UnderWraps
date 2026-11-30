@@ -1,8 +1,8 @@
-import { and, asc, eq, gte, isNotNull } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { FamilyId, ItemId } from "@/db/ids";
 import { items } from "@/db/schema";
-import { withFamilyWrite } from "@/family/lock";
+import { lockFamily } from "@/family/lock";
 import { normalizeProductUrl } from "@/items/input";
 import type { LinkPreview } from "./parse";
 
@@ -17,7 +17,9 @@ import type { LinkPreview } from "./parse";
 // `perHostLimit` per host per run. Wishes are handled in `seq` order, and the run stops at the
 // first wish whose host is already at the limit: everything before that position was handled,
 // nothing from it on was, so resuming there (`from`) never looks a page up twice. The report names
-// wishes by id and links by host only: no paths, no queries, no titles.
+// wishes by id and links by host only: no paths, no queries, no titles. Every query runs in a
+// transaction pinned to the app's schema (pinAppSchema), so the login role's own search_path can't
+// point it at another schema's `items`.
 
 export type Field = "title" | "price" | "picture";
 
@@ -143,6 +145,18 @@ function hostOf(url: string): string | null {
   }
 }
 
+/** The schema the app's migrations create its tables in (they name it: "public"."users"). */
+export const APP_SCHEMA = "public";
+
+/**
+ * Pins this transaction's search_path to APP_SCHEMA, so its unqualified table names (drizzle's, and
+ * the triggers' it fires) mean the app's tables whatever the login role's own search_path says.
+ * Transaction-local, so it holds behind a transaction-mode pooler (Neon's PgBouncer) too.
+ */
+export async function pinAppSchema(tx: Db): Promise<void> {
+  await tx.execute(sql`select set_config('search_path', ${APP_SCHEMA}, true)`);
+}
+
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export async function backfillPreviews(db: Db, options: BackfillOptions): Promise<BackfillReport> {
@@ -151,16 +165,22 @@ export async function backfillPreviews(db: Db, options: BackfillOptions): Promis
   const sleep = options.sleep ?? wait;
 
   // `seq` is unique across all wishes and never reused, so a position resumes the same order.
-  const rows = (await db
-    .select(rowColumns)
-    .from(items)
-    .where(
-      and(
-        isNotNull(items.url),
-        options.from === undefined ? undefined : gte(items.seq, options.from),
-      ),
-    )
-    .orderBy(asc(items.seq))) as Row[];
+  const rows = await db.transaction(
+    async (tx) => {
+      await pinAppSchema(tx);
+      return (await tx
+        .select(rowColumns)
+        .from(items)
+        .where(
+          and(
+            isNotNull(items.url),
+            options.from === undefined ? undefined : gte(items.seq, options.from),
+          ),
+        )
+        .orderBy(asc(items.seq))) as Row[];
+    },
+    { accessMode: "read only" },
+  );
 
   const report: BackfillReport = {
     apply: options.apply,
@@ -214,15 +234,18 @@ export async function backfillPreviews(db: Db, options: BackfillOptions): Promis
 }
 
 /**
- * One wish's fill, in its own transaction: the family's row locked for an ordinary write, then the
- * wish's own row, then rechecked against `row`, the scan's snapshot from before the lookup. A
+ * One wish's fill, in its own transaction pinned to the app's schema: the family's row locked for an
+ * ordinary write (as withFamilyWrite would), then the wish's own row, then rechecked against `row`,
+ * the scan's snapshot from before the lookup. A
  * changed link means the page looked up is no longer the wish's, so nothing is written. Otherwise
  * each field of `fill` is written only if it still holds what the scan saw: a value typed, or
  * cleared, in the meantime stays as the editor left it. The fields written; none when the wish
  * (or family) is gone, its link changed, or every proposed field was edited.
  */
 async function writeFill(db: Db, row: Row, fill: Fill): Promise<Field[]> {
-  const written = await withFamilyWrite(db, row.familyId, "write", async (tx) => {
+  return db.transaction(async (tx) => {
+    await pinAppSchema(tx);
+    if (!(await lockFamily(tx, row.familyId, "write"))) return [];
     const [fresh] = await tx
       .select(rowColumns)
       .from(items)
@@ -240,7 +263,6 @@ async function writeFill(db: Db, row: Row, fill: Fill): Promise<Field[]> {
     if (fields.length > 0) await tx.update(items).set(still).where(eq(items.id, row.id));
     return fields;
   });
-  return written ?? [];
 }
 
 const LABEL: Record<Outcome, string> = {

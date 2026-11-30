@@ -155,13 +155,20 @@ describe("dry run and apply", () => {
     const id = await seedWish(db, owner, { title: shop.url("/full"), url: shop.url("/full") });
     const socks = await seedWish(db, owner, { title: "Socks", url: shop.url("/no-price") });
     const before = await allWishes(db);
-    const writes = vi.spyOn(db, "transaction");
+    const transactions = vi.spyOn(db, "transaction");
 
-    const report = await run();
+    let configs: unknown[];
+    let report: Awaited<ReturnType<typeof run>>;
+    try {
+      report = await run();
+      configs = transactions.mock.calls.map(([, config]) => config);
+    } finally {
+      transactions.mockRestore();
+    }
 
     expect(await allWishes(db)).toEqual(before);
-    expect(writes).not.toHaveBeenCalled();
-    writes.mockRestore();
+    // Only the scan's, and it is read only.
+    expect(configs).toEqual([{ accessMode: "read only" }]);
     expect(report.apply).toBe(false);
     expect(report.wishes).toEqual([
       expect.objectContaining({ id, outcome: "would-fill", fields: ["title", "price", "picture"] }),
@@ -267,10 +274,37 @@ describe("the family lock", () => {
         return result;
       })) as typeof db.transaction);
 
-    await run({ apply: true });
-    spy.mockRestore();
+    await run({ apply: true }).finally(() => spy.mockRestore());
 
-    expect(held.sort()).toEqual([`1:write:${owner.familyId}`, `1:write:${other.familyId}`].sort());
+    // The scan's transaction (no lock), then one per wish.
+    expect(held).toHaveLength(3);
+    expect(held.filter(Boolean).sort()).toEqual(
+      [`1:write:${owner.familyId}`, `1:write:${other.familyId}`].sort(),
+    );
+  });
+});
+
+describe("the app's schema, whatever the session's search_path (#100 review, round 3)", () => {
+  it("reads and writes public.items when the session's search_path finds another items first", async () => {
+    // Codex's probe: a login role whose search_path resolved `items` to its own schema's table.
+    const id = await seedWish(db, owner, { url: shop.url("/full") });
+    await db.execute(sql`create schema decoy`);
+    await db.execute(sql`create table decoy.items (like public.items including defaults)`);
+    await db.execute(sql`set search_path = decoy, public`);
+    try {
+      const dry = await run();
+      expect(dry.wishes).toEqual([expect.objectContaining({ id, outcome: "would-fill" })]);
+      const applied = await run({ apply: true });
+      expect(applied.wishes).toEqual([expect.objectContaining({ id, outcome: "filled" })]);
+      const [row] = (await db.execute(sql`select count(*)::int as n from decoy.items`)).rows as {
+        n: number;
+      }[];
+      expect(row.n).toBe(0);
+    } finally {
+      await db.execute(sql`set search_path = public`);
+      await db.execute(sql`drop schema decoy cascade`);
+    }
+    expect((await wishRow(db, id)).priceCents).toBe(2499);
   });
 });
 

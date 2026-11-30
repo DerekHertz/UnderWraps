@@ -14,10 +14,9 @@ import { MIGRATIONS_FOLDER } from "@/db/client";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
 import {
   closeDb,
-  fingerprint,
+  identifyServer,
   loadEnvFiles,
   openExistingDb,
-  parsePostgresUrl,
   runBackfillCli,
   type CliDeps,
   type EnvFile,
@@ -37,7 +36,7 @@ import {
 
 const FILE_URL = "postgres://owner:file-secret@ep-file.db.example.test/neondb";
 const SHELL_URL = "postgres://owner:shell-secret@ep-shell.db.example.test/neondb";
-const FILE_TARGET = { host: "ep-file.db.example.test", port: 5432, database: "neondb" };
+const FILE_TARGET = { driver: "postgres", url: FILE_URL };
 const SECRETS = ["file-secret", "shell-secret", "ep-file", "ep-shell", FILE_URL, SHELL_URL];
 
 let scratch: string;
@@ -284,7 +283,11 @@ describe("one explicit target, or a refusal before any fingerprint (#100 review,
       "postgres://owner:pw@ep-file.db.example.test/neondb?sslmode=constructor",
       "postgres://owner:pw@ep-file.db.example.test/neondb#frag",
       "postgres://owner:pw@ep-file.db.example.test/%E0%A4%A",
+      "postgres://owner:%E0%A4%A@ep-file.db.example.test/neondb",
       " postgres://owner:pw@ep-file.db.example.test/neondb",
+      // No user name: pg would log in as the OS user (#100 review, round 3).
+      "postgres://ep-file.db.example.test/neondb",
+      "postgres://:pw@ep-file.db.example.test/neondb",
     ]) {
       const result = await cli(["--production"], {
         files: [productionFile({ DATABASE_URL: url })],
@@ -318,25 +321,23 @@ describe("one explicit target, or a refusal before any fingerprint (#100 review,
     }
   });
 
-  it("opens exactly what the URL names: Neon's own URL, postgresql://, a port, an address", async () => {
-    const cases: [string, object][] = [
-      [
-        "postgresql://owner:p%40ss@ep-file.db.example.test/neondb?sslmode=require&channel_binding=require",
-        { ...FILE_TARGET, user: "owner", password: "p@ss", ssl: true },
-      ],
-      [
-        "postgres://owner@EP-FILE.db.example.test:6543/neon%20db?sslmode=disable",
-        { host: "ep-file.db.example.test", port: 6543, database: "neon db", ssl: false },
-      ],
-      ["postgres://owner@[::1]:5517/app", { host: "::1", port: 5517, database: "app", ssl: false }],
-      ["postgres://127.0.0.1/app", { host: "127.0.0.1", port: 5432, database: "app" }],
-    ];
-    for (const [url, target] of cases) {
+  it("opens the URL exactly as written: Neon's own URL, postgresql://, a port, an address", async () => {
+    // As the app opens it (src/db/index.ts): the string itself, so pg decodes it the same way.
+    for (const url of [
+      "postgresql://owner:p%40ss@ep-file.db.example.test/neondb?sslmode=require&channel_binding=require",
+      "postgres://owner@EP-FILE.db.example.test:6543/neon%20db?sslmode=disable",
+      "postgres://owner@[::1]:5517/app",
+      "postgres://owner@127.0.0.1/review%40group",
+    ]) {
       const result = await cli(["--production"], {
         files: [productionFile({ DATABASE_URL: url })],
       });
       expect(result.code).toBe(0);
-      expect(result.open).toHaveBeenCalledWith(expect.objectContaining(target));
+      expect(result.open).toHaveBeenCalledWith({
+        driver: "postgres",
+        source: ".env.production.local",
+        url,
+      });
       expect(result.out).toMatch(/fingerprint [0-9a-f]{10}/);
     }
   });
@@ -402,20 +403,25 @@ describe("the database line", () => {
     expect(out).not.toContain("fingerprint-dir");
   });
 
-  it("the same database gives the same fingerprint, another database another one", () => {
-    const fp = (url: string) => fingerprint({ ...parsePostgresUrl(url), source: "DATABASE_URL" });
-    expect(fp(FILE_URL)).toBe(fp(FILE_URL.replace("file-secret", "rotated")));
-    expect(fp(FILE_URL)).not.toBe(fp(SHELL_URL));
-    expect(fp(FILE_URL)).not.toBe(fp(FILE_URL.replace("/neondb", "/other")));
-    expect(fp(FILE_URL)).toMatch(/^[0-9a-f]{10}$/);
+  it("asks the server which database, role and schema it reached", async () => {
+    const server = await identifyServer(memDb as unknown as Db);
+    expect(server).toEqual({
+      database: "postgres",
+      role: "postgres",
+      schema: "public",
+      fingerprint: expect.stringMatching(/^[0-9a-f]{10}$/),
+    });
+    expect((await identifyServer(memDb as unknown as Db)).fingerprint).toBe(server.fingerprint);
   });
 
   it("a dry run and an apply against one file print one fingerprint", async () => {
     const files = [productionFile({ DATABASE_URL: FILE_URL })];
-    const line = (out: string) => out.split("\n").find((l) => l.startsWith("Database:"));
+    const line = (out: string) => out.split("\n").find((l) => l.startsWith("Connected:"));
     const dry = await cli(["--production"], { files });
     const applied = await cli(["--production", "--apply"], { files });
-    expect(line(dry.out)).toMatch(/fingerprint [0-9a-f]{10}/);
+    expect(line(dry.out)).toMatch(
+      /^Connected: database "postgres" as role "postgres", schema public \(fingerprint [0-9a-f]{10}\)$/,
+    );
     expect(line(applied.out)).toBe(line(dry.out));
   });
 });

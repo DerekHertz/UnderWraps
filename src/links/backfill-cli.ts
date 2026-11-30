@@ -3,16 +3,23 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { parseEnv } from "node:util";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import type { Db } from "@/db";
+import { neonPoolConfig, type Db } from "@/db";
 import { MIGRATIONS_FOLDER } from "@/db/client";
-import { backfillPreviews, formatReport, type BackfillOptions } from "./backfill";
+import {
+  APP_SCHEMA,
+  backfillPreviews,
+  formatReport,
+  pinAppSchema,
+  type BackfillOptions,
+} from "./backfill";
 
 // Entry for `pnpm backfill:previews` (scripts/backfill-previews.mjs runs this under tsx). Picks
-// the database before opening anything, opens it as it is (never migrating it), checks its schema
-// is this checkout's, then runs the backfill and prints its report. Prints wish ids, hosts, field
-// names and a short fingerprint of the database, never a full link, a title, a connection string,
+// the database before opening anything, opens it as it is (never migrating it), asks the server
+// which database, role and schema it reached, checks its schema is this checkout's, then runs the
+// backfill and prints its report. Prints wish ids, hosts, field names, the database and role names
+// and a short fingerprint of the server's answer, never a full link, a title, a connection string,
 // a path or an error message (a driver's message can name the database host).
 
 export const USAGE = "Usage: pnpm backfill:previews [--production] [--apply] [--from <position>]";
@@ -23,19 +30,10 @@ type Env = Readonly<Record<string, string | undefined>>;
 export type EnvFile = { name: string; env: Env };
 
 /**
- * A Postgres database, every part of it explicit: the CLI connects with exactly these values (no
- * connection string, no libpq environment defaults), and fingerprints the same host, port and name.
+ * A Postgres database: DATABASE_URL as written (checked by checkPostgresUrl), opened exactly as the
+ * app opens it. Holds a password: never print it.
  */
-export type PostgresTarget = {
-  driver: "postgres";
-  source: string;
-  host: string;
-  port: number;
-  database: string;
-  user?: string;
-  password?: string;
-  ssl: boolean;
-};
+export type PostgresTarget = { driver: "postgres"; source: string; url: string };
 
 export type Target = PostgresTarget | { driver: "pglite"; dataDir: string };
 
@@ -94,8 +92,8 @@ export const PRODUCTION_ENV_FILE = ".env.production.local";
  * The database to open. With `production`, only `.env.production.local`'s DATABASE_URL, and only
  * when the shell doesn't carry a different one (which would otherwise win, silently). Without it,
  * the environment `pnpm dev` uses: its DATABASE_URL, or the local PGlite database. A Postgres
- * target must be one explicit URL (see parsePostgresUrl), with no libpq variable in the
- * environment that could pick another host, port or database.
+ * target must be one explicit URL (see checkPostgresUrl), with no libpq variable in the
+ * environment that could pick another host, port, database or user.
  */
 export function resolveTarget(
   production: boolean,
@@ -135,7 +133,8 @@ function postgresTarget(url: string, source: string, envs: Env[]): PostgresTarge
       );
     }
   }
-  return { ...parsePostgresUrl(url), source };
+  checkPostgresUrl(url);
+  return { driver: "postgres", source, url };
 }
 
 /** The first libpq variable (`PGHOST`, `PGDATABASE`, `PGSERVICE`, …) set in `env`, if any. */
@@ -146,28 +145,23 @@ export function libpqVariable(env: Env): string | null {
   return null;
 }
 
-const SSL_MODES: Record<string, boolean> = {
-  disable: false,
-  prefer: true,
-  require: true,
-  "verify-ca": true,
-  "verify-full": true,
-};
+const SSL_MODES = new Set(["disable", "prefer", "require", "verify-ca", "verify-full"]);
 const CHANNEL_BINDING = new Set(["disable", "prefer", "require"]);
 
 /**
- * DATABASE_URL as one explicit target, or a Refusal that names no part of it. It must be a
- * `postgres://` or `postgresql://` URL with a host and a database name, written out in full: no
- * `$` (a variable reference some loaders expand and others don't), no whitespace, no fragment, and
- * no query parameter but `sslmode` and `channel_binding` (a `host`, `port` or `options` parameter
- * would override the URL's own). Only this function reads the string; the connection and the
- * fingerprint both use what it returns.
+ * Refuses, with a message that names no part of it, a DATABASE_URL that isn't written out in full:
+ * a `postgres://` or `postgresql://` URL with a user name, a host and a database name. No `$` (a
+ * variable reference some loaders expand and others don't), no whitespace, no fragment, and no
+ * query parameter but `sslmode` and `channel_binding` (a `host`, `port` or `options` parameter
+ * would override the URL's own). Without a user name pg would log in as the OS user. This only
+ * refuses what's unclear: the CLI connects with the string exactly as the app does, then asks the
+ * server what it reached (identifyServer).
  */
-export function parsePostgresUrl(value: string): Omit<PostgresTarget, "source"> {
+export function checkPostgresUrl(value: string): void {
   const refuse = (why: string): never => {
     throw new Refusal(
-      `DATABASE_URL ${why}. It must be a postgres:// URL with a host and a database name, ` +
-        "written out in full. Nothing was opened.",
+      `DATABASE_URL ${why}. It must be a postgres:// URL with a user name, a host and a ` +
+        "database name, written out in full. Nothing was opened.",
     );
   };
   if (value.includes("$")) {
@@ -185,61 +179,112 @@ export function parsePostgresUrl(value: string): Omit<PostgresTarget, "source"> 
   }
   if (url.hash) refuse("has a #fragment");
 
-  const bracketed = /^\[([0-9a-f:.]+)\]$/i.exec(url.hostname);
-  const host = (bracketed ? bracketed[1] : url.hostname).toLowerCase();
-  if (!bracketed && !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host)) {
+  const bracketed = /^\[[0-9a-f:.]+\]$/i.test(url.hostname);
+  if (!bracketed && !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(url.hostname)) {
     refuse("has no host, or one that isn't a plain host name or address");
   }
-  const port = url.port === "" ? 5432 : Number(url.port);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) refuse("has a port out of range");
+  if (url.port === "0") refuse("has a port out of range");
 
-  const decode = (part: string, what: string): string => {
+  const checkEncoding = (part: string, what: string) => {
     try {
-      return decodeURIComponent(part);
+      decodeURIComponent(part);
     } catch {
-      return refuse(`has a badly encoded ${what}`);
+      refuse(`has a badly encoded ${what}`);
     }
   };
   const segment = /^\/([^/]+)$/.exec(url.pathname);
-  const database = segment ? decode(segment[1], "database name") : "";
-  if (!database) refuse("has no database name (or more than one path segment)");
+  if (!segment) return refuse("has no database name (or more than one path segment)");
+  checkEncoding(segment[1], "database name");
+  if (!url.username) refuse("has no user name");
+  checkEncoding(url.username, "user name");
+  checkEncoding(url.password, "password");
 
-  let ssl = false;
   const seen = new Set<string>();
   for (const [key, setting] of url.searchParams) {
     if (seen.has(key)) refuse("repeats a query parameter");
     seen.add(key);
-    if (key === "sslmode" && Object.hasOwn(SSL_MODES, setting)) ssl = SSL_MODES[setting];
     // The app's own pg client ignores channel_binding too: accepted so Neon's URL works as given.
-    else if (key !== "channel_binding" || !CHANNEL_BINDING.has(setting)) {
+    const known =
+      (key === "sslmode" && SSL_MODES.has(setting)) ||
+      (key === "channel_binding" && CHANNEL_BINDING.has(setting));
+    if (!known) {
       refuse(
         "has a query parameter other than sslmode or channel_binding, or a value they don't take",
       );
     }
   }
+}
 
-  return {
-    driver: "postgres",
-    host,
-    port,
-    database,
-    ...(url.username && { user: decode(url.username, "user name") }),
-    ...(url.password && { password: decode(url.password, "password") }),
-    ssl,
-  };
+/** The server's own answer to what the CLI reached. Names and a hash, nothing secret. */
+export type ServerIdentity = {
+  database: string;
+  role: string;
+  schema: string;
+  fingerprint: string;
+};
+
+async function rows<T>(db: Pick<Db, "execute">, query: SQL): Promise<T[]> {
+  return ((await db.execute(query)) as unknown as { rows: T[] }).rows;
 }
 
 /**
- * A short, non-secret name for the database: the same database gives the same fingerprint, so a
- * dry run and an apply can be checked against each other. For Postgres, a hash of the target's
- * host, port and database name, the values the connection uses (never the string, never a user or
- * password); for PGlite, of the data directory.
+ * Asks the server which cluster, database, role and schema this connection reached, in a
+ * transaction pinned as the backfill's are, and fingerprints the answer: a short hash of the
+ * cluster's system identifier (or, where the role may not read it, the server's address and port),
+ * the database's name and oid, the role, the pinned search_path and the oid of the `items` table it
+ * resolves to. A dry run and an apply print one fingerprint only if they reached the same database
+ * as the same role and read the same table.
  */
-export function fingerprint(target: Target): string {
-  const key =
-    target.driver === "pglite"
-      ? `pglite:${existsSync(target.dataDir) ? realpathSync.native(target.dataDir) : target.dataDir}`
-      : `postgres:${target.host}:${target.port}/${target.database}`;
+export async function identifyServer(db: Db): Promise<ServerIdentity> {
+  const [session] = await db.transaction(async (tx) => {
+    await pinAppSchema(tx);
+    return rows<{
+      database: string;
+      role: string;
+      search_path: string;
+      database_oid: string;
+      items_oid: string | null;
+    }>(
+      tx,
+      sql`select current_database() as database, current_user as role,
+        current_setting('search_path') as search_path,
+        (select oid::text from pg_database where datname = current_database()) as database_oid,
+        to_regclass('items')::oid::text as items_oid`,
+    );
+  });
+  let cluster: string;
+  try {
+    const [row] = await rows<{ id: string }>(
+      db,
+      sql`select system_identifier::text as id from pg_control_system()`,
+    );
+    cluster = `system ${row.id}`;
+  } catch {
+    const [row] = await rows<{ addr: string | null; port: number | null }>(
+      db,
+      sql`select host(inet_server_addr()) as addr, inet_server_port() as port`,
+    );
+    cluster = `address ${row.addr} ${row.port}`;
+  }
+  const key = JSON.stringify([
+    cluster,
+    session.database_oid,
+    session.database,
+    session.role,
+    session.search_path,
+    session.items_oid,
+  ]);
+  return {
+    database: session.database,
+    role: session.role,
+    schema: session.search_path,
+    fingerprint: createHash("sha256").update(key).digest("hex").slice(0, 10),
+  };
+}
+
+/** A short, non-secret name for a PGlite data directory: the same directory, the same name. */
+export function pgliteFingerprint(dataDir: string): string {
+  const key = `pglite:${existsSync(dataDir) ? realpathSync.native(dataDir) : dataDir}`;
   return createHash("sha256").update(key).digest("hex").slice(0, 10);
 }
 
@@ -257,15 +302,26 @@ export async function checkSchema(db: Db, migrationsFolder: string): Promise<str
 
   let applied: number | null = null;
   try {
-    const result = await db.execute(
+    const [row] = await rows<{ created_at: string | number }>(
+      db,
       sql`select created_at from drizzle.__drizzle_migrations order by created_at desc limit 1`,
     );
-    const [row] = (result as unknown as { rows: { created_at: string | number }[] }).rows;
     applied = row ? Number(row.created_at) : null;
   } catch {
     applied = null;
   }
-  if (applied === expected.folderMillis) return expectedTag;
+  if (applied === expected.folderMillis) {
+    // The tables the backfill reads, in the schema it pins (see pinAppSchema).
+    const [table] = await rows<{ found: boolean }>(
+      db,
+      sql`select to_regclass(${`${APP_SCHEMA}.items`}) is not null as found`,
+    );
+    if (table?.found) return expectedTag;
+    throw new Refusal(
+      `The database has no ${APP_SCHEMA}.items table, where the app keeps wishes. ` +
+        "Nothing was written.",
+    );
+  }
 
   const at = migrations.findIndex((m) => m.folderMillis === applied);
   const where =
@@ -307,13 +363,22 @@ export async function runBackfillCli(deps: CliDeps): Promise<number> {
     return 2;
   }
   deps.log(
-    `Database: ${target.driver === "postgres" ? `Postgres from ${target.source}` : "local PGlite"}` +
-      ` (fingerprint ${fingerprint(target)})`,
+    target.driver === "postgres"
+      ? `Database: Postgres from ${target.source}`
+      : `Database: local PGlite (fingerprint ${pgliteFingerprint(target.dataDir)})`,
   );
 
   let db: Db | undefined;
   try {
     db = await deps.openDb(target);
+    if (target.driver === "postgres") {
+      const server = await identifyServer(db);
+      deps.log(
+        `Connected: database ${JSON.stringify(server.database)} as role ` +
+          `${JSON.stringify(server.role)}, schema ${server.schema} ` +
+          `(fingerprint ${server.fingerprint})`,
+      );
+    }
     const tag = await checkSchema(db, deps.migrationsFolder ?? MIGRATIONS_FOLDER);
     deps.log(`Schema: ${tag}, this checkout's latest`);
     const report = await backfillPreviews(db, {
@@ -354,18 +419,9 @@ export async function openExistingDb(target: Target): Promise<Db> {
   if (target.driver === "postgres") {
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
-    // Exactly the parsed target, no connection string: pg takes no host, port or database from the
-    // environment (and resolveTarget refused any PG* variable anyway).
-    const pool = new Pool({
-      host: target.host,
-      port: target.port,
-      database: target.database,
-      user: target.user,
-      password: target.password,
-      ssl: target.ssl,
-      max: 2,
-      connectionTimeoutMillis: 10_000,
-    });
+    // The app's own pool settings and connection-string parsing (src/db/index.ts), so DATABASE_URL
+    // reaches what the app reaches, as the same user. identifyServer then asks the server what.
+    const pool = new Pool({ ...neonPoolConfig(target.url), max: 2 });
     // An idle client dropped by the server: the next query fails with its code instead.
     pool.on("error", () => {});
     return drizzle({ client: pool });

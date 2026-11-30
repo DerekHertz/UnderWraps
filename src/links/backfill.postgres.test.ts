@@ -3,7 +3,9 @@
 // change holding the family's row makes the backfill wait). Set TEST_POSTGRES_URL to a role that
 // may CREATE DATABASE (see README); each run migrates a throwaway database and drops it.
 import { sql } from "drizzle-orm";
+import pg, { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { neonPoolConfig } from "@/db";
 import type { Db } from "@/db/client";
 import type { TestMember } from "@/db/test-fixtures";
 import { installFamilyLockGuard } from "@/db/test-family-lock";
@@ -12,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createTestDatabase, waitFor, type TestDatabase } from "@/db/test-postgres";
 import { backfillPreviews, type BackfillOptions } from "./backfill";
-import { closeDb, openExistingDb, parsePostgresUrl, runBackfillCli } from "./backfill-cli";
+import { closeDb, openExistingDb, runBackfillCli } from "./backfill-cli";
 import {
   allWishes,
   editWish,
@@ -227,10 +229,10 @@ describe.skipIf(!serverUrl)("link details backfill on a real Postgres server", (
     }
   }, 60_000);
 
-  it("connects to exactly the parsed target, whatever libpq variables the process has", async () => {
-    // The CLI refuses PG* variables before this point; the pool also never reads them, because it
-    // gets host, port and database explicitly instead of a connection string.
-    const target = { ...parsePostgresUrl(testDb.url), source: "DATABASE_URL" };
+  it("connects to the URL's database, whatever libpq variables the process has", async () => {
+    // The CLI refuses PG* variables before this point; the URL also names every part they could
+    // fill in (host, port, database, user), so pg never falls back to them.
+    const target = { driver: "postgres" as const, source: "DATABASE_URL", url: testDb.url };
     const saved = { ...process.env };
     Object.assign(process.env, { PGDATABASE: "postgres", PGHOST: "192.0.2.1", PGPORT: "1" });
     let opened: Db | undefined;
@@ -238,11 +240,154 @@ describe.skipIf(!serverUrl)("link details backfill on a real Postgres server", (
       opened = await openExistingDb(target);
       const result = await opened.execute(sql`select current_database() as name`);
       const [row] = (result as unknown as { rows: { name: string }[] }).rows;
-      expect(row.name).toBe(target.database);
+      expect(row.name).toBe(new URL(testDb.url).pathname.slice(1));
     } finally {
       if (opened) await closeDb(opened);
       for (const key of ["PGDATABASE", "PGHOST", "PGPORT"]) delete process.env[key];
       Object.assign(process.env, saved);
     }
   }, 60_000);
+
+  describe("the server says what the CLI reached (#100 review, round 3)", () => {
+    /** The CLI on `url` with the real opener: its exit code, output, and Connected line's parts. */
+    async function cliOn(url: string, argv: string[] = []) {
+      const lines: string[] = [];
+      const code = await runBackfillCli({
+        argv,
+        env: { DATABASE_URL: url },
+        loadEnv: () => ({ files: [], env: { DATABASE_URL: url } }),
+        openDb: openExistingDb,
+        closeDb,
+        lookup: fixtureLookup,
+        log: (line) => lines.push(line),
+        delayMs: 0,
+      });
+      const out = lines.join("\n");
+      const connected =
+        /^Connected: database "(.*)" as role "(.*)", schema (\S+) \(fingerprint ([0-9a-f]{10})\)$/m.exec(
+          out,
+        );
+      return {
+        code,
+        out,
+        database: connected?.[1],
+        role: connected?.[2],
+        schema: connected?.[3],
+        fingerprint: connected?.[4],
+      };
+    }
+
+    /** What the app's own pool (src/db/index.ts) reaches with `url`. */
+    async function appDatabase(url: string) {
+      const pool = new Pool(neonPoolConfig(url));
+      try {
+        const { rows } = await pool.query<{ name: string }>("select current_database() as name");
+        return rows[0].name;
+      } finally {
+        await pool.end();
+      }
+    }
+
+    it("a %40 in the database name reaches the app's database, not the decoded one", async () => {
+      // Codex's probe: pg keeps `%40` in a database name (decodeURI); the round-2 CLI decoded it to
+      // `@` and scanned another database, under a fingerprint that matched between its own runs.
+      const base = `gift_test_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+      const encoded = await createTestDatabase(serverUrl!, { poolMax: 2, name: `${base}%40group` });
+      const decoded = await createTestDatabase(serverUrl!, { poolMax: 2, name: `${base}@group` });
+      try {
+        const wishOwner = await seedFamily(encoded.db);
+        await seedWish(encoded.db, wishOwner, { url: shop.url("/full") });
+        expect(encoded.url).toContain(`/${base}%40group`);
+        expect(await appDatabase(encoded.url)).toBe(`${base}%40group`);
+
+        const dry = await cliOn(encoded.url);
+        const applied = await cliOn(encoded.url, ["--apply"]);
+        expect(dry.code).toBe(0);
+        expect(dry.out).toContain("would fill: 1");
+        expect(dry.database).toBe(`${base}%40group`);
+        expect(applied.code).toBe(0);
+        expect(applied.out).toContain("filled: 1");
+        expect(applied.fingerprint).toBe(dry.fingerprint);
+        expect((await allWishes(encoded.db))[0]).toMatchObject({ priceCents: 2499 });
+        expect(await allWishes(decoded.db)).toEqual([]);
+
+        // Another database on the same server: another fingerprint.
+        const other = await cliOn(testDb.url);
+        expect(other.code).toBe(0);
+        expect(other.fingerprint).not.toBe(dry.fingerprint);
+        for (const result of [dry, applied, other]) {
+          expect(result.out).not.toContain(encoded.url);
+          expect(result.out).not.toContain(new URL(serverUrl!).host);
+        }
+      } finally {
+        await encoded.drop();
+        await decoded.drop();
+      }
+    }, 60_000);
+
+    it("a URL without a user name is refused; each role prints its own fingerprint and reads public.items", async () => {
+      // Codex's probe: with no user name pg logged in as the OS user, whose search_path found its
+      // own schema's `items` first: another table, the same fingerprint.
+      const role = `gift_test_role_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      const password = `pw-${crypto.randomUUID()}`;
+      const database = new URL(testDb.url).pathname.slice(1);
+      const admin = await testDb.connect();
+      await admin.query(`create role ${role} login password '${password}'`);
+      try {
+        await admin.query(`create schema ${role} authorization ${role}`);
+        await admin.query(`create table ${role}.items (like public.items including defaults)`);
+        await admin.query(`grant select, update on ${role}.items to ${role}`);
+        await admin.query(
+          `alter role ${role} in database ${database} set search_path = ${role}, public`,
+        );
+        await admin.query(`grant usage on schema drizzle to ${role}`);
+        await admin.query(`grant select on all tables in schema drizzle to ${role}`);
+        await admin.query(`grant select, update on all tables in schema public to ${role}`);
+        const id = await seedWish(db, owner, { url: shop.url("/full") });
+
+        const asRole = new URL(testDb.url);
+        asRole.username = role;
+        asRole.password = password;
+        const noUser = new URL(testDb.url);
+        noUser.username = "";
+        noUser.password = "";
+
+        // pg's stand-in for a missing user name is the OS user (USERNAME, read when pg loads): make
+        // that the role, as in Codex's run.
+        const osUser = pg.defaults.user;
+        pg.defaults.user = role;
+        const refused = await cliOn(noUser.toString()).finally(() => (pg.defaults.user = osUser));
+        expect(refused.code).toBe(2);
+        expect(refused.out).toContain("has no user name");
+        expect(refused.fingerprint).toBeUndefined();
+
+        const asOwner = await cliOn(testDb.url);
+        const dryAsRole = await cliOn(asRole.toString());
+        expect(asOwner.code).toBe(0);
+        expect(dryAsRole.code).toBe(0);
+        expect(dryAsRole.role).toBe(role);
+        expect(asOwner.role).not.toBe(role);
+        expect([asOwner.schema, dryAsRole.schema]).toEqual(["public", "public"]);
+        expect(dryAsRole.fingerprint).not.toBe(asOwner.fingerprint);
+        // Both read the app's table, not the role's own.
+        expect(asOwner.out).toContain("would fill: 1");
+        expect(dryAsRole.out).toContain("would fill: 1");
+
+        const appliedAsRole = await cliOn(asRole.toString(), ["--apply"]);
+        expect(appliedAsRole.fingerprint).toBe(dryAsRole.fingerprint);
+        expect(appliedAsRole.out).toContain("filled: 1");
+        expect((await wishRow(db, id)).priceCents).toBe(2499);
+        const { rows } = await admin.query(`select count(*)::int as n from ${role}.items`);
+        expect(rows[0].n).toBe(0);
+        for (const result of [refused, asOwner, dryAsRole, appliedAsRole]) {
+          expect(result.out).not.toContain(password);
+        }
+      } finally {
+        await admin.query(`drop schema if exists ${role} cascade`);
+        await admin.query(`drop owned by ${role}`);
+        await admin.query(`alter role ${role} in database ${database} reset all`);
+        await admin.query(`drop role ${role}`);
+      }
+    }, 60_000);
+  });
 });

@@ -155,14 +155,14 @@ Run it yourself from a clone of the repo on your laptop. Agents never handle pro
 
    If `DATABASE_URL` comes back empty (Vercel doesn't hand out Sensitive values), open `.env.production.local` and set `DATABASE_URL` to the Neon pooled URL (step 1.3) yourself.
 
-2. Run the dry run and read the report. With `--production` the database comes only from `DATABASE_URL` in `.env.production.local`, and it has to name the database in full. The script refuses to run, before it connects or prints a fingerprint, if:
+2. Run the dry run and read the report. With `--production` the database comes only from `DATABASE_URL` in `.env.production.local`, and it has to name the user and the database in full. The script refuses to run, before it connects, if:
 
    - the file has no `DATABASE_URL`, or your shell exports a different one (unset it with `unset DATABASE_URL`, or `Remove-Item Env:DATABASE_URL` in PowerShell);
-   - the URL isn't a well-formed `postgres://` or `postgresql://` URL with a host and a database name, for example a bad port or a missing `/neondb`. The only query parameters it accepts are `sslmode` and `channel_binding`, as in Neon's URL;
+   - the URL isn't a well-formed `postgres://` or `postgresql://` URL with a user name, a host and a database name, for example a bad port, a missing `neondb_owner@` or a missing `/neondb`. The only query parameters it accepts are `sslmode` and `channel_binding`, as in Neon's URL;
    - the value contains `$`. Next would expand `$NAME` from other variables and the script won't, so write the URL out in full. Write a `$` in the password as `%24`;
    - any `PG…` variable (`PGHOST`, `PGDATABASE`, `PGPORT`, `PGUSER`, `PGSERVICE`, `PGOPTIONS` and the rest) is set in your shell or an environment file. Postgres clients read those to pick or change the database. Unset them.
 
-   It then connects to exactly the host, port and database in the URL. The first lines say which environment files it loaded, `Database: Postgres from .env.production.local (fingerprint 1a2b3c4d5e)`, and the migration the database is at. The fingerprint is a short hash of that same host, port and database name: no user, no password, nothing secret. Write it down.
+   It then connects with the URL exactly as the app does, and asks the server what it reached. The first lines say which environment files it loaded, then `Connected: database "neondb" as role "neondb_owner", schema public (fingerprint 1a2b3c4d5e)`, then the migration the database is at. The database and role are the server's own answer, and the script always reads and writes the app's tables in the `public` schema, whatever the role's own search path says. The fingerprint is a short hash of the server's answer: the cluster's identity, the database, the role, the schema and the wishes table. It holds no password and nothing else secret. Write down the database, the role and the fingerprint.
 
    ```sh
    pnpm backfill:previews --production
@@ -170,7 +170,7 @@ Run it yourself from a clone of the repo on your laptop. Agents never handle pro
 
 3. Review it. Check that the counts look right and that the hosts are shops you expect. Nothing has been written yet.
 
-4. Apply it. Each wish is written in its own transaction under its family's lock, so the app can stay live while it runs. Before it gets far, check that the `Database:` line shows the same fingerprint as the dry run. If it doesn't, you are writing to a different database from the one you reviewed: press Ctrl+C and find out why.
+4. Apply it. Each wish is written in its own transaction under its family's lock, so the app can stay live while it runs. Before it gets far, check that the `Connected:` line shows the same database, role and fingerprint as the dry run. If any of them differs, you are writing to a different database, or as a different role, from the one you reviewed: press Ctrl+C and find out why.
 
    ```sh
    pnpm backfill:previews --production --apply
@@ -180,7 +180,7 @@ Run it yourself from a clone of the repo on your laptop. Agents never handle pro
 
 6. Delete `.env.production.local` when you're done.
 
-Without `--production`, the script uses the same environment as `pnpm dev`: `.env.local`, or the local PGlite database in `./.pglite` (`Database: local PGlite`). A Postgres `DATABASE_URL` there follows the same rules as above. It won't create a PGlite database that isn't there. It refuses to run at all under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`, so a test or CI job never opens an app database.
+Without `--production`, the script uses the same environment as `pnpm dev`: `.env.local`, or the local PGlite database in `./.pglite` (`Database: local PGlite`, with a fingerprint of its folder). A Postgres `DATABASE_URL` there follows the same rules as above. It won't create a PGlite database that isn't there. It refuses to run at all under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`, so a test or CI job never opens an app database.
 
 ## Roll back
 
