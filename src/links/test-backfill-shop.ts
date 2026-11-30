@@ -1,10 +1,13 @@
 // Test-only: a local fixture shop for the backfill tests (./backfill.test.ts and
 // ./backfill.postgres.test.ts), reached through previewUrl with the test-mode fetch options
 // (./test-fixture.ts), and wishes seeded under the family lock the guard trigger requires.
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { eq } from "drizzle-orm";
+import path from "node:path";
+import { eq, sql } from "drizzle-orm";
 import type { Db } from "@/db";
+import { MIGRATIONS_FOLDER } from "@/db/client";
 import type { ItemId } from "@/db/ids";
 import { items } from "@/db/schema";
 import { addAdult, addItem, createFamily, type TestMember } from "@/db/test-fixtures";
@@ -109,4 +112,55 @@ export async function wishRow(db: Db, id: ItemId) {
 
 export async function allWishes(db: Db) {
   return db.select().from(items).orderBy(items.seq);
+}
+
+/** Edits a wish as the wish editor would: under its family's lock, in one transaction. */
+export async function editWish(
+  db: Db,
+  owner: TestMember,
+  id: ItemId,
+  values: Partial<Omit<WishValues, "url">> & { url?: string | null },
+) {
+  await withFamilyWrite(db, owner.familyId, "write", (tx) =>
+    tx.update(items).set(values).where(eq(items.id, id)),
+  );
+}
+
+/** A copy of the migrations folder as it stood before `tag`: the journal cut off just before it. */
+export function migrationsBefore(tag: string, scratch: string): string {
+  const dir = path.join(scratch, `before-${tag}`);
+  cpSync(MIGRATIONS_FOLDER, dir, { recursive: true });
+  const journalPath = path.join(dir, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: { tag: string }[] };
+  const at = journal.entries.findIndex((e) => e.tag === tag);
+  if (at <= 0) throw new Error(`${tag} is not in the journal`);
+  journal.entries = journal.entries.slice(0, at);
+  writeFileSync(journalPath, JSON.stringify(journal));
+  return dir;
+}
+
+/** The migration a legacy database below stops before: it would assign the family a creator. */
+export const LEGACY_NEXT_MIGRATION = "0007_families_created_by";
+
+/** A family with one adult, as it stood before migration 0007 (no creator column). */
+export const LEGACY_SEED_SQL = `
+  insert into users (id, email) values ('legacy-u1', 'legacy@example.test');
+  insert into families (id, name) values ('00000000-0000-4000-8000-000000000001', 'Legacy');
+  insert into members (id, family_id, kind, user_id, display_name) values
+    ('00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000001', 'adult',
+     'legacy-u1', 'Legacy adult');
+`;
+
+/** What a write to a legacy database would change: its migrations and its families. */
+export async function legacyState(db: Db) {
+  const [migrations, columns, families] = await Promise.all([
+    db.execute(sql`select hash, created_at from drizzle.__drizzle_migrations order by id`),
+    db.execute(
+      sql`select column_name from information_schema.columns
+           where table_schema = 'public' and table_name = 'families' order by column_name`,
+    ),
+    db.execute(sql`select * from families order by id`),
+  ]);
+  const rows = (result: unknown) => (result as { rows: unknown[] }).rows;
+  return { migrations: rows(migrations), columns: rows(columns), families: rows(families) };
 }

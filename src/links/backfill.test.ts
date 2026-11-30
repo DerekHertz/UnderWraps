@@ -8,10 +8,16 @@ import { createTestDb, type PgliteDb } from "@/db/pglite";
 import { items } from "@/db/schema";
 import type { TestMember } from "@/db/test-fixtures";
 import { installFamilyLockGuard } from "@/db/test-family-lock";
-import { backfillPreviews, isPlaceholderTitle, type BackfillOptions } from "./backfill";
-import { runBackfillCli } from "./backfill-cli";
+import {
+  backfillPreviews,
+  formatReport,
+  isPlaceholderTitle,
+  type BackfillOptions,
+} from "./backfill";
+import { runBackfillCli, type CliDeps } from "./backfill-cli";
 import {
   allWishes,
+  editWish,
   fixtureLookup,
   openShop,
   SECRET_QUERY,
@@ -299,14 +305,96 @@ describe("being polite to shops", () => {
   });
 });
 
+describe("an edit that lands during the lookup (#100 review)", () => {
+  it("a link changed mid-run gets nothing from the old link's page", async () => {
+    const id = await seedWish(db, owner, { url: shop.url("/full") });
+    const report = await run({
+      apply: true,
+      lookup: async (url) => {
+        const found = await fixtureLookup(url);
+        // Someone points the wish at another product while the old page loads.
+        await editWish(db, owner, id, { url: shop.url("/no-price"), title: "Socks" });
+        return found;
+      },
+    });
+    expect(await wishRow(db, id)).toMatchObject({
+      url: shop.url("/no-price"),
+      title: "Socks",
+      priceCents: null,
+      imageUrl: null,
+    });
+    expect(report.wishes).toEqual([
+      expect.objectContaining({ id, outcome: "changed-meanwhile", fields: [] }),
+    ]);
+  });
+
+  it("a price cleared mid-run stays cleared; the fields the lookup proposed still fill", async () => {
+    const id = await seedWish(db, owner, {
+      title: "Mug for Dad",
+      url: shop.url("/full"),
+      priceCents: 1000,
+    });
+    const report = await run({
+      apply: true,
+      lookup: async (url) => {
+        const found = await fixtureLookup(url);
+        await editWish(db, owner, id, { priceCents: null });
+        return found;
+      },
+    });
+    expect(await wishRow(db, id)).toMatchObject({
+      title: "Mug for Dad",
+      priceCents: null,
+      imageUrl: "https://cdn.example.test/mug.jpg",
+    });
+    expect(report.wishes).toEqual([
+      expect.objectContaining({ id, outcome: "filled", fields: ["picture"] }),
+    ]);
+  });
+});
+
+describe("resuming past the per-host limit (#100 review)", () => {
+  it("25 pages with nothing, then a fillable 26th on the same host: --from reaches it", async () => {
+    const empty = [];
+    for (let i = 0; i < 25; i++) empty.push(await seedWish(db, owner, { url: shop.url("/empty") }));
+    const last = await seedWish(db, owner, { url: shop.url("/full") });
+
+    const first = await run({ apply: true });
+    expect(first.wishes.filter((w) => w.outcome === "nothing-found")).toHaveLength(25);
+    expect(first.wishes.at(-1)).toMatchObject({ id: last, outcome: "host-limit" });
+    expect((await wishRow(db, last)).priceCents).toBeNull();
+    expect(first.resumeFrom).toBe((await wishRow(db, last)).seq);
+    expect(formatReport(first).join("\n")).toContain(`--from ${first.resumeFrom}`);
+
+    // The same run again starts over and is cut off at the same place.
+    const again = await run({ apply: true });
+    expect(again.wishes.at(-1)).toMatchObject({ id: last, outcome: "host-limit" });
+
+    shop.requests.length = 0;
+    const resumed = await run({ apply: true, from: first.resumeFrom });
+    expect(shop.requests).toEqual(["/full"]);
+    expect(resumed.wishes).toEqual([
+      expect.objectContaining({
+        id: last,
+        outcome: "filled",
+        fields: ["title", "price", "picture"],
+      }),
+    ]);
+    expect(resumed.resumeFrom).toBeUndefined();
+    expect((await wishRow(db, last)).priceCents).toBe(2499);
+    expect(formatReport(resumed).join("\n")).not.toContain("--from");
+  });
+});
+
 describe("the printed report", () => {
   const DATABASE_URL = "postgres://owner:hunter2-secret@ep-quiet.db.example.test/neondb";
 
-  async function cli(argv: string[], openDb: () => Promise<Db> = async () => db) {
+  async function cli(argv: string[], openDb: CliDeps["openDb"] = async () => db) {
     const lines: string[] = [];
     const code = await runBackfillCli({
       argv,
       env: { DATABASE_URL, AUTH_SECRET: "auth-secret-value" },
+      loadEnv: () => ({ files: [], env: { DATABASE_URL, AUTH_SECRET: "auth-secret-value" } }),
       openDb,
       closeDb: async () => {},
       lookup: fixtureLookup,
@@ -315,6 +403,18 @@ describe("the printed report", () => {
     });
     return { code, out: lines.join("\n") };
   }
+
+  it("--from resumes the scan at that position", async () => {
+    const skipped = await seedWish(db, owner, { url: shop.url("/full") });
+    const kept = await seedWish(db, owner, { url: shop.url("/full") });
+    const { code, out } = await cli(["--from", String((await wishRow(db, kept)).seq)]);
+    expect(code).toBe(0);
+    expect(out).toContain(kept);
+    expect(out).not.toContain(skipped);
+    for (const bad of [["--from"], ["--from", "0"], ["--from", "x"], ["--from", "-1"]]) {
+      expect((await cli(bad)).code).toBe(2);
+    }
+  });
 
   it("names wishes by id and links by host: no full link, title, or secret", async () => {
     const titled = shop.url(`/full?${SECRET_QUERY}`);

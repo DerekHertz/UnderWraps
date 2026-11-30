@@ -139,9 +139,11 @@ Some wishes were saved with a link before autofill could read their page, so the
 - the picture, when there is none;
 - the name, only when it is just the link itself. A name someone typed is never changed.
 
-It uses the same lookup as the wish editor, with the same safety checks and time limits. It looks up one page at a time, waits 1.5 seconds between lookups, and looks up at most 25 wishes per shop in a run. Wishes over that limit are listed as skipped; run it again later to pick them up.
+It uses the same lookup as the wish editor, with the same safety checks and time limits. It looks up one page at a time, waits 1.5 seconds between lookups, and looks up at most 25 wishes per shop in a run. Wishes over that limit are listed as skipped, and the report ends with the command to continue: the same command with `--from <position>` added, which starts the next run at the first skipped wish. Running it again without `--from` starts from the top and stops at the same place.
 
-It is a dry run unless you add `--apply`. The report lists each wish by id with the shop's host name and the fields it would set. It never prints a full link, a wish name, or a connection string. Running `--apply` twice is safe: the second run finds nothing left to fill.
+It is a dry run unless you add `--apply`. A dry run writes nothing at all. The script opens the database as it is and never migrates it; if the database isn't at this checkout's latest migration, it stops before reading any wishes and says which migration it found. The report lists each wish by id with the shop's host name and the fields it would set. It never prints a full link, a wish name, a connection string, or a file path. Running `--apply` twice is safe: the second run finds nothing left to fill.
+
+If someone edits a wish while the script is looking it up, their edit wins: a wish whose link changed is skipped, and a field is filled only if it still holds what the script saw before the lookup. A price someone cleared stays cleared.
 
 Run it yourself from a clone of the repo on your laptop. Agents never handle production credentials.
 
@@ -153,7 +155,7 @@ Run it yourself from a clone of the repo on your laptop. Agents never handle pro
 
    If `DATABASE_URL` comes back empty (Vercel doesn't hand out Sensitive values), open `.env.production.local` and set `DATABASE_URL` to the Neon pooled URL (step 1.3) yourself.
 
-2. Run the dry run and read the report. `--production` loads `.env.production.local` first and refuses to run without a `DATABASE_URL`. The first lines say which environment files it loaded and that it is using `Postgres at DATABASE_URL`.
+2. Run the dry run and read the report. With `--production` the database comes only from `DATABASE_URL` in `.env.production.local`. It refuses to run if that file has none, or if your shell has a different `DATABASE_URL` exported (unset it with `unset DATABASE_URL`, or `Remove-Item Env:DATABASE_URL` in PowerShell). The first lines say which environment files it loaded, `Database: Postgres from .env.production.local (fingerprint 1a2b3c4d5e)`, and the migration the database is at. The fingerprint is a short hash of the database's host, port and name: no password, nothing secret. Write it down.
 
    ```sh
    pnpm backfill:previews --production
@@ -161,15 +163,17 @@ Run it yourself from a clone of the repo on your laptop. Agents never handle pro
 
 3. Review it. Check that the counts look right and that the hosts are shops you expect. Nothing has been written yet.
 
-4. Apply it. Each wish is written in its own transaction under its family's lock, so the app can stay live while it runs.
+4. Apply it. Each wish is written in its own transaction under its family's lock, so the app can stay live while it runs. Before it gets far, check that the `Database:` line shows the same fingerprint as the dry run. If it doesn't, you are writing to a different database from the one you reviewed: press Ctrl+C and find out why.
 
    ```sh
    pnpm backfill:previews --production --apply
    ```
 
-5. Delete `.env.production.local` when you're done.
+5. If the report ends with `Not finished`, run the command it gives (for example `pnpm backfill:previews --production --apply --from 1234`), once as a dry run without `--apply` first if you want to review it. Repeat until the report doesn't end with `Not finished`.
 
-Without `--production`, the script uses the same environment as `pnpm dev`: `.env.local`, or the local PGlite database in `./.pglite`.
+6. Delete `.env.production.local` when you're done.
+
+Without `--production`, the script uses the same environment as `pnpm dev`: `.env.local`, or the local PGlite database in `./.pglite` (`Database: local PGlite`). It won't create a PGlite database that isn't there. It refuses to run at all under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`, so a test or CI job never opens an app database.
 
 ## Roll back
 

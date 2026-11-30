@@ -7,6 +7,8 @@ import { type Db, MIGRATIONS_FOLDER } from "./client";
 
 export type TestDatabase = {
   db: Db;
+  /** The throwaway database's connection string. */
+  url: string;
   /** The pool `db` runs on. */
   pool: Pool;
   /** A dedicated connection, ended by `drop()` if the test didn't. */
@@ -89,7 +91,7 @@ export async function createTestDatabase(
     return { db: drizzle({ client }) as unknown as Db, reached, release };
   }
 
-  return { db, pool, connect, paused, drop };
+  return { db, url: url.toString(), pool, connect, paused, drop };
 }
 
 /** Polls `condition` every 10ms until it holds; throws after `timeoutMs`. */

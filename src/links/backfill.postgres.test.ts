@@ -7,11 +7,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
 import type { TestMember } from "@/db/test-fixtures";
 import { installFamilyLockGuard } from "@/db/test-family-lock";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createTestDatabase, waitFor, type TestDatabase } from "@/db/test-postgres";
 import { backfillPreviews, type BackfillOptions } from "./backfill";
+import { closeDb, openExistingDb, runBackfillCli } from "./backfill-cli";
 import {
   allWishes,
+  editWish,
   fixtureLookup,
+  LEGACY_NEXT_MIGRATION,
+  LEGACY_SEED_SQL,
+  legacyState,
+  migrationsBefore,
   openShop,
   seedFamily,
   seedWish,
@@ -151,4 +160,70 @@ describe.skipIf(!serverUrl)("link details backfill on a real Postgres server", (
     });
     expect(report.wishes).toEqual([expect.objectContaining({ fields: ["picture"] })]);
   });
+
+  it("a link changed mid-run gets nothing; a price cleared mid-run stays cleared", async () => {
+    const moved = await seedWish(db, owner, { url: shop.url("/full") });
+    const cleared = await seedWish(db, owner, {
+      title: "Mug for Dad",
+      url: shop.url("/full", "other"),
+      priceCents: 1000,
+    });
+    const report = await run({
+      apply: true,
+      lookup: async (url) => {
+        const found = await fixtureLookup(url);
+        if (url.includes("//other.")) await editWish(db, owner, cleared, { priceCents: null });
+        else await editWish(db, owner, moved, { url: shop.url("/no-price"), title: "Socks" });
+        return found;
+      },
+    });
+    expect(await wishRow(db, moved)).toMatchObject({
+      url: shop.url("/no-price"),
+      title: "Socks",
+      priceCents: null,
+      imageUrl: null,
+    });
+    expect(await wishRow(db, cleared)).toMatchObject({
+      title: "Mug for Dad",
+      priceCents: null,
+      imageUrl: "https://cdn.example.test/mug.jpg",
+    });
+    expect(report.wishes.map((w) => [w.id, w.outcome, w.fields])).toEqual([
+      [moved, "changed-meanwhile", []],
+      [cleared, "filled", ["picture"]],
+    ]);
+  });
+
+  it("the CLI opens a database at an older migration as it is, refuses it, and writes nothing", async () => {
+    const scratch = mkdtempSync(path.join(tmpdir(), "gift-backfill-pg-"));
+    const legacy = await createTestDatabase(serverUrl!, {
+      poolMax: 2,
+      migrationsFolder: migrationsBefore(LEGACY_NEXT_MIGRATION, scratch),
+    });
+    try {
+      await legacy.pool.query(LEGACY_SEED_SQL);
+      const before = await legacyState(legacy.db);
+      for (const argv of [[], ["--apply"]]) {
+        const lines: string[] = [];
+        const code = await runBackfillCli({
+          argv,
+          env: { DATABASE_URL: legacy.url },
+          loadEnv: () => ({ files: [], env: { DATABASE_URL: legacy.url } }),
+          openDb: openExistingDb,
+          closeDb,
+          lookup: fixtureLookup,
+          log: (line) => lines.push(line),
+          delayMs: 0,
+        });
+        const out = lines.join("\n");
+        expect(code).toBe(2);
+        expect(out).toContain("is at migration 0006_claim_contributors");
+        expect(out).not.toContain(legacy.url);
+      }
+      expect(await legacyState(legacy.db)).toEqual(before);
+    } finally {
+      await legacy.drop();
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

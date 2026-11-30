@@ -275,6 +275,9 @@ describe("which modules write family rows", () => {
     "src/items/store.ts", // called only inside withEditableList (./can-edit-list.ts) or the seed
     "src/kids/store.ts",
     "src/links/backfill.ts", // pnpm backfill:previews (#98): each wish inside withFamilyWrite
+    // Backfill test data: wish edits inside withFamilyWrite; legacy rows into a scratch database
+    // at migration 0006, with no guard trigger.
+    "src/links/test-backfill-shop.ts",
     "src/lists/testSeed.ts",
   ];
   const TABLES = [

@@ -1,4 +1,4 @@
-import { asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull } from "drizzle-orm";
 import type { Db } from "@/db";
 import type { FamilyId, ItemId } from "@/db/ids";
 import { items } from "@/db/schema";
@@ -10,10 +10,13 @@ import type { LinkPreview } from "./parse";
 // autofill could read their page (large pages before #93, say) get the details it finds now. Only
 // empty fields fill. A title fills only when it is blank or just the link itself, never over text
 // someone typed. A dry run unless `apply`; applied, each wish is its own transaction under its
-// family's lock ("write", as for any wish edit), with the wish's row locked and rechecked first,
-// so an edit that lands mid-run is never overwritten. Running it twice changes nothing the second
-// time. Shops get one lookup at a time, `delayMs` apart, at most `perHostLimit` per host per run.
-// The report names wishes by id and links by host only: no paths, no queries, no titles.
+// family's lock ("write", as for any wish edit), with the wish's row locked and rechecked first:
+// a wish whose link changed since the scan is skipped, and a field is written only if it still
+// holds what the scan saw, so an edit that lands mid-run is never overwritten. Running it twice
+// changes nothing the second time. Shops get one lookup at a time, `delayMs` apart, at most
+// `perHostLimit` per host per run; wishes are scanned in `seq` order, and the report gives the
+// position to resume from (`from`) when the limit cut a host short. The report names wishes by id
+// and links by host only: no paths, no queries, no titles.
 
 export type Field = "title" | "price" | "picture";
 
@@ -23,11 +26,14 @@ export type Outcome =
   | "filled"
   /** The lookup failed, or the page had nothing for the empty fields. Nothing written. */
   | "nothing-found"
-  /** Over `perHostLimit` for its host this run: not looked up. A later run picks it up. */
+  /** Over `perHostLimit` for its host this run: not looked up. Rerun from `resumeFrom`. */
   | "host-limit"
   /** The link has no host this script can read. Not looked up. */
   | "bad-link"
-  /** Applying: someone filled the fields (or deleted the wish) after the lookup. Nothing written. */
+  /**
+   * Applying: since the scan someone changed the link, deleted the wish, or edited every field the
+   * lookup would fill. Nothing written.
+   */
   | "changed-meanwhile";
 
 export type WishResult = { id: ItemId; host: string | null; outcome: Outcome; fields: Field[] };
@@ -39,6 +45,13 @@ export type BackfillReport = {
   /** Of those, wishes with nothing to fill. Never looked up. */
   complete: number;
   perHostLimit: number;
+  /** The scan started at this position (`seq`), when a run resumed. */
+  from?: number;
+  /**
+   * The position of the first wish skipped over the per-host limit: run again with `from` set to
+   * it to continue. Unset when nothing was skipped.
+   */
+  resumeFrom?: number;
   /** Every wish with something to fill, in the order it was handled. */
   wishes: WishResult[];
 };
@@ -49,6 +62,8 @@ export type BackfillOptions = {
   lookup: (url: string) => Promise<LinkPreview>;
   delayMs?: number;
   perHostLimit?: number;
+  /** Scan only wishes at this position (`seq`) or later: a report's `resumeFrom`. */
+  from?: number;
   sleep?: (ms: number) => Promise<void>;
 };
 
@@ -57,6 +72,7 @@ export const PER_HOST_LIMIT = 25;
 
 type Row = {
   id: ItemId;
+  seq: number;
   familyId: FamilyId;
   url: string;
   title: string;
@@ -66,6 +82,7 @@ type Row = {
 
 const rowColumns = {
   id: items.id,
+  seq: items.seq,
   familyId: items.familyId,
   url: items.url,
   title: items.title,
@@ -87,7 +104,7 @@ function isBlank(value: string | null): boolean {
 }
 
 /** The fields `row` has empty. */
-export function emptyFields(row: Omit<Row, "id" | "familyId">): Field[] {
+export function emptyFields(row: Omit<Row, "id" | "seq" | "familyId">): Field[] {
   return [
     ...(isPlaceholderTitle(row.title, row.url) ? (["title"] as const) : []),
     ...(row.priceCents === null ? (["price"] as const) : []),
@@ -98,7 +115,7 @@ export function emptyFields(row: Omit<Row, "id" | "familyId">): Field[] {
 type Fill = { title?: string; priceCents?: number; imageUrl?: string };
 
 /** What `preview` can put in `row`'s empty fields, and nothing else. */
-export function fillFor(row: Omit<Row, "id" | "familyId">, preview: LinkPreview): Fill {
+export function fillFor(row: Omit<Row, "id" | "seq" | "familyId">, preview: LinkPreview): Fill {
   const empty = new Set(emptyFields(row));
   const title = preview.title?.trim();
   return {
@@ -132,17 +149,24 @@ export async function backfillPreviews(db: Db, options: BackfillOptions): Promis
   const perHostLimit = options.perHostLimit ?? PER_HOST_LIMIT;
   const sleep = options.sleep ?? wait;
 
+  // `seq` is unique across all wishes and never reused, so a position resumes the same order.
   const rows = (await db
     .select(rowColumns)
     .from(items)
-    .where(isNotNull(items.url))
-    .orderBy(asc(items.familyId), asc(items.seq))) as Row[];
+    .where(
+      and(
+        isNotNull(items.url),
+        options.from === undefined ? undefined : gte(items.seq, options.from),
+      ),
+    )
+    .orderBy(asc(items.seq))) as Row[];
 
   const report: BackfillReport = {
     apply: options.apply,
     scanned: rows.length,
     complete: 0,
     perHostLimit,
+    ...(options.from !== undefined && { from: options.from }),
     wishes: [],
   };
   const perHost = new Map<string, number>();
@@ -162,6 +186,7 @@ export async function backfillPreviews(db: Db, options: BackfillOptions): Promis
       continue;
     }
     if ((perHost.get(host) ?? 0) >= perHostLimit) {
+      report.resumeFrom ??= row.seq;
       result("host-limit");
       continue;
     }
@@ -177,7 +202,7 @@ export async function backfillPreviews(db: Db, options: BackfillOptions): Promis
     } else if (!options.apply) {
       result("would-fill", fields);
     } else {
-      const written = await writeFill(db, row, preview);
+      const written = await writeFill(db, row, fill);
       if (written.length === 0) result("changed-meanwhile");
       else result("filled", written);
     }
@@ -187,20 +212,29 @@ export async function backfillPreviews(db: Db, options: BackfillOptions): Promis
 
 /**
  * One wish's fill, in its own transaction: the family's row locked for an ordinary write, then the
- * wish's own row, then its empty fields rechecked, so whatever an edit put there in the meantime
- * stays. The fields written; none when the wish (or family) is gone or nothing is empty any more.
+ * wish's own row, then rechecked against `row`, the scan's snapshot from before the lookup. A
+ * changed link means the page looked up is no longer the wish's, so nothing is written. Otherwise
+ * each field of `fill` is written only if it still holds what the scan saw: a value typed, or
+ * cleared, in the meantime stays as the editor left it. The fields written; none when the wish
+ * (or family) is gone, its link changed, or every proposed field was edited.
  */
-async function writeFill(db: Db, row: Row, preview: LinkPreview): Promise<Field[]> {
+async function writeFill(db: Db, row: Row, fill: Fill): Promise<Field[]> {
   const written = await withFamilyWrite(db, row.familyId, "write", async (tx) => {
     const [fresh] = await tx
       .select(rowColumns)
       .from(items)
       .where(eq(items.id, row.id))
       .for("no key update");
-    if (!fresh || fresh.url === null || fresh.familyId !== row.familyId) return [];
-    const fill = fillFor({ ...fresh, url: fresh.url }, preview);
-    const fields = fieldsOf(fill);
-    if (fields.length > 0) await tx.update(items).set(fill).where(eq(items.id, row.id));
+    if (!fresh || fresh.familyId !== row.familyId || fresh.url !== row.url) return [];
+    const still: Fill = {
+      ...(fill.title !== undefined && fresh.title === row.title && { title: fill.title }),
+      ...(fill.priceCents !== undefined &&
+        fresh.priceCents === row.priceCents && { priceCents: fill.priceCents }),
+      ...(fill.imageUrl !== undefined &&
+        fresh.imageUrl === row.imageUrl && { imageUrl: fill.imageUrl }),
+    };
+    const fields = fieldsOf(still);
+    if (fields.length > 0) await tx.update(items).set(still).where(eq(items.id, row.id));
     return fields;
   });
   return written ?? [];
@@ -235,6 +269,7 @@ export function formatReport(report: BackfillReport): string[] {
     `  over the per-host limit of ${report.perHostLimit}: ${count("host-limit")}`,
     `  unreadable link: ${count("bad-link")}`,
   ];
+  if (report.from !== undefined) lines.splice(2, 0, `Resumed from position ${report.from}.`, "");
   if (report.apply) lines.push(`  changed since the lookup: ${count("changed-meanwhile")}`);
   if (report.wishes.length > 0) {
     lines.push("", "Wish id → host → result:");
@@ -242,6 +277,13 @@ export function formatReport(report: BackfillReport): string[] {
       const fields = wish.fields.length > 0 ? ` ${wish.fields.join(", ")}` : "";
       lines.push(`  ${wish.id}  ${wish.host ?? "-"}  ${LABEL[wish.outcome]}${fields}`);
     }
+  }
+  if (report.resumeFrom !== undefined) {
+    lines.push(
+      "",
+      `Not finished: the per-host limit skipped ${count("host-limit")} wish(es).`,
+      `To continue, run the same command again with --from ${report.resumeFrom} added.`,
+    );
   }
   return lines;
 }
