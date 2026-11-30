@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+import { parseEnv } from "node:util";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import type { Db } from "@/db";
@@ -262,28 +264,39 @@ export async function closeDb(db: Db): Promise<void> {
   await (client?.close?.() ?? client?.end?.());
 }
 
-async function main() {
-  const { createRequire } = await import("node:module");
+/**
+ * Loads `root`'s environment files with Next's own loader (into process.env, the shell's values
+ * winning), as `production` a production server would, so .env.production.local wins over
+ * .env.local. Each file's values are its own text, parsed: the loader's per-file `env` expands
+ * against process.env, so a shell DATABASE_URL would show up there as the file's.
+ */
+export function loadEnvFiles(root: string, production: boolean): ReturnType<CliDeps["loadEnv"]> {
   const { loadEnvConfig } = createRequire(import.meta.url)(
     "@next/env",
   ) as typeof import("@next/env");
+  // Silent: the loader prints file paths. Reloaded, so each call reads the files as they are.
+  const { loadedEnvFiles, combinedEnv } = loadEnvConfig(
+    root,
+    !production,
+    { info: () => {}, error: () => {} },
+    true,
+  );
+  return {
+    files: loadedEnvFiles.map((file) => ({
+      name: path.basename(file.path),
+      env: parseEnv(file.contents),
+    })),
+    env: combinedEnv,
+  };
+}
+
+async function main() {
   const { previewUrl } = await import("./preview");
   const root = process.cwd();
   const code = await runBackfillCli({
     argv: process.argv.slice(2),
     env: { ...process.env },
-    // --production loads as a production server would, so .env.production.local wins over
-    // .env.local. Silent: Next's loader prints file paths.
-    loadEnv: (production) => {
-      const { loadedEnvFiles, combinedEnv } = loadEnvConfig(root, !production, {
-        info: () => {},
-        error: () => {},
-      });
-      return {
-        files: loadedEnvFiles.map((file) => ({ name: path.basename(file.path), env: file.env })),
-        env: combinedEnv,
-      };
-    },
+    loadEnv: (production) => loadEnvFiles(root, production),
     openDb: openExistingDb,
     closeDb,
     // Every SSRF guard and limit as built: no fixture seams, whatever the environment says.

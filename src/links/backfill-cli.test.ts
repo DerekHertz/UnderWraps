@@ -2,7 +2,7 @@
 // review: a conflicting shell DATABASE_URL, a test or CI run, and an older schema are all refused
 // before anything is written, and the database is opened as it is, never migrated.
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -15,6 +15,7 @@ import { createTestDb, type PgliteDb } from "@/db/pglite";
 import {
   closeDb,
   fingerprint,
+  loadEnvFiles,
   openExistingDb,
   runBackfillCli,
   type CliDeps,
@@ -102,6 +103,38 @@ describe("--production picks .env.production.local's database, or refuses", () =
     expect(out).toContain("DATABASE_URL");
     expect(out).toContain(".env.production.local");
     for (const secret of SECRETS) expect(out).not.toContain(secret);
+  });
+
+  it("with Next's real loader, still sees the shell and the file disagree", async () => {
+    // Next's loader expands each file against process.env, so its per-file values show the
+    // shell's DATABASE_URL as the file's. The check must read the file's own text.
+    const root = mkdtempSync(path.join(scratch, "env-root-"));
+    writeFileSync(path.join(root, ".env.production.local"), `DATABASE_URL="${FILE_URL}"\n`);
+    const saved = { ...process.env };
+    try {
+      // Under NODE_ENV=test the loader reads only .env.test files, and the CLI refuses any of these.
+      for (const key of ["NODE_ENV", "CI", "TEST_POSTGRES_URL"]) delete process.env[key];
+      process.env.DATABASE_URL = SHELL_URL;
+      const { code, out, open } = await cli(["--production", "--apply"], {
+        env: { DATABASE_URL: SHELL_URL },
+        loadEnv: (production) => loadEnvFiles(root, production),
+      });
+      expect(out).toContain("Environment files: .env.production.local");
+      expect(out).toContain("differs from the one in .env.production.local");
+      expect(code).toBe(2);
+      expect(open).not.toHaveBeenCalled();
+      for (const secret of SECRETS) expect(out).not.toContain(secret);
+
+      delete process.env.DATABASE_URL;
+      const clean = await cli(["--production"], {
+        loadEnv: (production) => loadEnvFiles(root, production),
+      });
+      expect(clean.code).toBe(0);
+      expect(clean.open).toHaveBeenCalledWith(expect.objectContaining({ url: FILE_URL }));
+    } finally {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
   });
 
   it("opens the file's database when the shell has none or the same one", async () => {
