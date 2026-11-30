@@ -27,7 +27,14 @@ function closed(client: Client) {
 
 export async function createTestDatabase(
   serverUrl: string,
-  { poolMax }: { poolMax?: number } = {},
+  {
+    poolMax,
+    migrationsFolder = MIGRATIONS_FOLDER,
+  }: {
+    poolMax?: number;
+    /** Where the migrations come from: all of them unless a test wants an older schema. */
+    migrationsFolder?: string;
+  } = {},
 ): Promise<TestDatabase> {
   const name = `gift_test_${crypto.randomUUID().replaceAll("-", "")}`;
   const admin = new Client({ connectionString: serverUrl });
@@ -63,7 +70,7 @@ export async function createTestDatabase(
 
   const db = drizzle({ client: pool });
   try {
-    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    await migrate(db, { migrationsFolder });
   } catch (error) {
     await drop();
     throw error;

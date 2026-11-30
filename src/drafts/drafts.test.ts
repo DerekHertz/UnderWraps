@@ -373,6 +373,15 @@ describe("approving and discarding drafts", () => {
       },
       values: bad,
     });
+    // A wish may have no link (#90), but a draft is its link: clearing it keeps the draft back.
+    const unlinked = values({ title: "Trail mug", url: "  " });
+    expect(
+      await approveDraft({ status: "idle" }, form({ draftId: draft.id, ...strings(unlinked) })),
+    ).toEqual({
+      status: "invalid",
+      errors: { url: "Paste a link to the product." },
+      values: unlinked,
+    });
     expect(await drafts()).toHaveLength(1);
     expect(await myWishes()).toEqual([]);
   });

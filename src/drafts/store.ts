@@ -97,7 +97,8 @@ export async function linksOnList(
       .from(wishDrafts)
       .where(and(eq(wishDrafts.listId, list.id), inArray(wishDrafts.url, urls))),
   ]);
-  return new Set([...wishes, ...drafts].map((row) => row.url));
+  // `inArray` never matches a wish with no link (#90), so every url here is a string.
+  return new Set([...wishes, ...drafts].flatMap((row) => (row.url === null ? [] : [row.url])));
 }
 
 /** New link-only drafts, waiting to be looked up, in the order given. */

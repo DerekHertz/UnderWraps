@@ -185,6 +185,23 @@ describe("where the sheet puts focus first (#85)", () => {
     render(<MyListEditor items={[SWEATER, MUG]} cloth={CLOTH} />);
     await user().click(screen.getByRole("button", { name: "Add a wish" }));
     expect(screen.getByRole("dialog").querySelector("h2")!.textContent).toBe("Add a wish");
-    expect(document.activeElement).toBe(screen.getByLabelText("Paste a product link"));
+    expect(document.activeElement).toBe(screen.getByLabelText("Paste a product link optional"));
+  });
+});
+
+describe('a wish with no link, like "Socks" (#90)', () => {
+  beforeEach(() => setReducedMotion(true));
+  const SOCKS: EditorItem = { ...wish("w3", "Socks"), url: null, priceCents: null };
+
+  it("sits on the owner's pile and opens to edit with an empty, optional link and no empty anchor", async () => {
+    render(<MyListEditor items={[SWEATER, SOCKS]} cloth={CLOTH} />);
+    const empty = () => document.querySelectorAll("a:not([href]), a[href='']");
+    expect(empty()).toHaveLength(0);
+    await user().click(bundle("Socks"));
+    const sheet = screen.getByRole("dialog");
+    expect(sheet.querySelector("h2")!.textContent).toBe("Edit wish");
+    expect(screen.getByLabelText<HTMLInputElement>("What is it?").value).toBe("Socks");
+    expect(screen.getByLabelText<HTMLInputElement>("Product link optional").value).toBe("");
+    expect(empty()).toHaveLength(0);
   });
 });

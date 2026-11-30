@@ -88,6 +88,16 @@ describe("GiverBundle", () => {
     expect(store.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
+  it('a wish with no link, like "Socks" (#90), opens with no shop link and no empty anchor', async () => {
+    render(giver(OPEN_WRAP, { ...socks, url: null }));
+    await user().click(bundle());
+    const opened = await openedAfterUntie(socks.title);
+    expect(within(opened).getByText("$26")).toBeTruthy();
+    expect(within(opened).getByRole("button", { name: "I'll get this" })).toBeTruthy();
+    expect(within(opened).queryByRole("link")).toBeNull();
+    expect(document.querySelectorAll("a")).toHaveLength(0);
+  });
+
   it("Space opens it too; Esc closes it, ties it back up and returns focus to it", async () => {
     render(giver());
     bundle().focus();

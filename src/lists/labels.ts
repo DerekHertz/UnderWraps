@@ -54,7 +54,8 @@ export function managedBy(managers: Person[], viewerId: MemberId): string {
 }
 
 /** The shop a wish links to, as people say it: "lecreuset.com". Undefined if the URL won't parse. */
-export function storeOf(url: string): string | undefined {
+export function storeOf(url: string | null): string | undefined {
+  if (url === null) return undefined;
   try {
     return new URL(url).hostname.replace(/^www\./, "") || undefined;
   } catch {

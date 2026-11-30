@@ -26,7 +26,8 @@ export type Member = Person & { kind: MemberKind; managers: Person[] };
 export type ListItem = {
   id: ItemId;
   title: string;
-  url: string;
+  /** The product link, or null for a wish with none (#90). */
+  url: string | null;
   /** Whole cents, or null when the wish has no price. */
   priceCents: number | null;
   note: string | null;
