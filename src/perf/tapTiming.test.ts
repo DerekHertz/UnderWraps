@@ -58,7 +58,7 @@ describe("watchNavTaps", () => {
     const samples: NavSample[] = [];
     stop = watchNavTaps(win, (s) => samples.push(s));
     document.body.innerHTML = `
-      <nav aria-label="Main"><a href="/">Family</a><a href="/shopping">Shopping</a></nav>
+      <nav aria-label="Main"><a href="/" data-tab>Family</a><a href="/shopping" data-tab>Shopping</a></nav>
       <main id="old"></main>`;
     const link = document.querySelector('a[href="/shopping"]')!;
     const tap = new PointerEvent("pointerdown", { bubbles: true });
@@ -72,7 +72,7 @@ describe("watchNavTaps", () => {
     expect(samples).toEqual([]);
     // The new page's skeleton.
     document.body.innerHTML = `
-      <nav aria-label="Main"><a href="/">Family</a><a href="/shopping" aria-current="page">Shopping</a></nav>
+      <nav aria-label="Main"><a href="/" data-tab>Family</a><a href="/shopping" data-tab aria-current="page">Shopping</a></nav>
       <main><div role="status" data-loading="">Loading</div></main>`;
     step(16);
     expect(samples).toEqual([]);
@@ -83,7 +83,26 @@ describe("watchNavTaps", () => {
     expect(frames).toEqual([]);
   });
 
-  it("ignores taps outside the main navigation", () => {
+  it("times the desktop Account disc, which is outside the main navigation", () => {
+    const frames: FrameRequestCallback[] = [];
+    const win = fakeWindow(frames);
+    const samples: NavSample[] = [];
+    stop = watchNavTaps(win, (s) => samples.push(s));
+    document.body.innerHTML = `
+      <nav aria-label="Main"><a href="/" data-tab>Family</a></nav>
+      <a href="/account" aria-label="Account" class="me" data-tab></a>
+      <main id="old"></main>`;
+    const disc = document.querySelector("a.me")!;
+    const tap = new PointerEvent("pointerdown", { bubbles: true });
+    disc.dispatchEvent(tap);
+    window.history.pushState(null, "", "/account");
+    disc.setAttribute("aria-current", "page");
+    document.querySelector("main")!.replaceWith(document.createElement("main"));
+    frames.shift()!(tap.timeStamp + 20);
+    expect(samples).toEqual([{ to: "/account", tab: 20, shown: 20, done: 20 }]);
+  });
+
+  it("ignores taps outside the app bar's links", () => {
     const frames: FrameRequestCallback[] = [];
     const win = fakeWindow(frames);
     stop = watchNavTaps(win, () => {});

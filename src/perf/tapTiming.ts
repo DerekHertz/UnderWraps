@@ -1,9 +1,10 @@
-// An opt-in readout of how long a tap on the main navigation takes, on the real device (#89).
-// `?navtiming=1` on any page turns it on for the tab (sessionStorage), `?navtiming=0` turns it off.
-// It times only what the screen does: from the pointerdown on a nav link to the frame the tapped
-// tab shows as current, the frame the new page (its skeleton or its content) shows, and the frame
-// no loading skeleton is left. It records paths and milliseconds, never anything about the person
-// or their data, and keeps them in this tab only.
+// An opt-in readout of how long a tap on the app bar takes, on the real device (#89). `?navtiming=1`
+// on any page turns it on for the tab (sessionStorage), `?navtiming=0` turns it off. It times only
+// what the screen does: from the pointerdown on one of the bar's links (`data-tab`: the tabs, the
+// desktop links and Account disc, the brand) to the frame the tapped destination shows as current,
+// the frame the new page (its skeleton or its content) shows, and the frame no loading skeleton is
+// left. It records paths and milliseconds, never anything about the person or their data, and keeps
+// them in this tab only.
 
 export const NAV_TIMING_KEY = "navtiming";
 
@@ -60,7 +61,7 @@ export function watchNavTaps(win: Window, onSample: (sample: NavSample) => void)
   const doc = win.document;
   let tapId = 0;
   const onPointerDown = (event: PointerEvent) => {
-    const link = (event.target as Element | null)?.closest?.('nav[aria-label="Main"] a[href]');
+    const link = (event.target as Element | null)?.closest?.("a[data-tab][href]");
     if (!link) return;
     const to = new URL(link.getAttribute("href") ?? "", win.location.href).pathname;
     const id = ++tapId;
@@ -73,7 +74,7 @@ export function watchNavTaps(win: Window, onSample: (sample: NavSample) => void)
       const here = win.location.pathname === to;
       if (
         sample.tab === null &&
-        anyVisible(doc, `nav[aria-label="Main"] a[aria-current="page"][href="${to}"]`)
+        anyVisible(doc, `a[data-tab][aria-current="page"][href="${to}"]`)
       ) {
         sample.tab = at;
       }
