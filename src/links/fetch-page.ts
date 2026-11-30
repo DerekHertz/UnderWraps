@@ -13,8 +13,8 @@ import { isPublicAddress } from "./address";
 //   socket is opened to that vetted IP (`connect` never sees a hostname), so DNS rebinding between
 //   the check and the connect can't redirect it;
 // - redirects are followed by hand, at most MAX_REDIRECTS, each hop vetted the same way;
-// - one deadline (TIMEOUT_MS) covers DNS, connect, headers and body; the body is capped at
-//   MAX_BYTES after decompression, and only text/html is read;
+// - one deadline (TIMEOUT_MS) covers DNS, connect, headers and body; only text/html is read, and
+//   only its first MAX_BYTES after decompression (the rest is never read);
 // - the request carries no cookies or auth headers, only the fixed ones below.
 // Any failure is null: the caller shows nothing rather than an error.
 
@@ -189,12 +189,12 @@ function isHtml(contentType: string): boolean {
   return contentType.split(";")[0].trim().toLowerCase() === "text/html";
 }
 
-/** The decoded body, or null past `maxBytes` (counted after decompression) or on a bad stream. */
+/**
+ * The body, decompressed and cut off at `maxBytes`: past that it stops reading and closes the
+ * socket. A declared length over the cap is no reason to refuse, since product pages often run past
+ * 1 MB of inline JSON with everything a preview needs near the top. Null on a bad stream.
+ */
 async function readCapped(response: http.IncomingMessage, maxBytes: number) {
-  if (Number(response.headers["content-length"]) > maxBytes) {
-    response.destroy();
-    return null;
-  }
   const body = decompressed(response);
   if (!body) {
     response.destroy();
@@ -203,10 +203,13 @@ async function readCapped(response: http.IncomingMessage, maxBytes: number) {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of body as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > maxBytes) return null;
-    chunks.push(chunk);
+    const room = maxBytes - size;
+    chunks.push(chunk.length > room ? chunk.subarray(0, room) : chunk);
+    size += Math.min(chunk.length, room);
+    // Leaving the loop destroys `body`; the response goes too, before any more is inflated.
+    if (size >= maxBytes) break;
   }
+  response.destroy();
   return Buffer.concat(chunks);
 }
 

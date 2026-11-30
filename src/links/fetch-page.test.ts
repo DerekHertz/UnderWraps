@@ -22,12 +22,32 @@ const PRODUCT_HTML = `<html><head><title>Trail mug</title>
 <meta property="og:image" content="https://cdn.example.test/mug.jpg">
 <meta property="product:price:amount" content="24.99"></head></html>`;
 
+// Shaped like the page in issue #92: about 1.6 MB, its meta tags in the first 25 KB and the rest
+// inline JSON in the body.
+const LARGE_PRODUCT_HTML = `<!doctype html><html><head><title>W Black Pearl 90 | Shop</title>
+${'<link rel="preload" href="/assets/app.js" as="script">\n'.repeat(400)}
+<meta property="og:title" content="W Black Pearl 90">
+<meta property="og:price:amount" content="749.99">
+<meta property="og:price:currency" content="USD">
+<meta property="og:image" content="https://cdn.example.test/black-pearl.jpg">
+</head><body><script type="application/json">${'{"variant":1},'.repeat(115_000)}{}</script>
+</body></html>`;
+
+// Cut off at CUT_AT bytes: inside an attribute's quotes, between the two bytes of "é". The JSON-LD
+// before it is whole.
+const CUT_HTML = `<html><head><title>Trail mug | Shop</title>
+<script type="application/ld+json">{"@type":"Product","name":"Trail mug","offers":{"price":"24.99"}}</script>
+<meta property="og:image" content="https://cdn.example.test/café.jpg"></head></html>`;
+const CUT_AT = Buffer.from(CUT_HTML).indexOf("é") + 1;
+
 let server: http.Server;
 let port: number;
 /** Requests the fixture server received, by path, with their headers. */
 let received: { path: string; headers: http.IncomingHttpHeaders }[];
 /** TCP connections the fixture server accepted. */
 let accepted: number;
+/** Responses the fixture server saw closed before it finished them. */
+let cutOff: string[];
 /** Every connection the fetcher asked for. */
 let connects: ConnectTarget[];
 
@@ -57,9 +77,25 @@ beforeAll(async () => {
           .end();
       case "/big":
         return res.writeHead(200, html).end(`<title>big</title>${"x".repeat(MAX_BYTES + 1)}`);
-      case "/big-declared":
-        res.writeHead(200, { ...html, "content-length": String(MAX_BYTES + 1) });
-        return res.write("<title>declared big</title>");
+      case "/big-declared": {
+        const body = `<title>declared big</title>${"x".repeat(MAX_BYTES)}`;
+        res.writeHead(200, { ...html, "content-length": String(body.length) });
+        return res.end(body);
+      }
+      case "/large-product":
+        return res.writeHead(200, html).end(LARGE_PRODUCT_HTML);
+      case "/cut":
+        return res.writeHead(200, html).end(CUT_HTML);
+      case "/endless":
+      case "/gzip-endless": {
+        // Over the cap, then never ends: only stopping at the cap returns before the deadline.
+        res.on("close", () => {
+          if (!res.writableFinished) cutOff.push(req.url ?? "");
+        });
+        const page = `<title>endless</title>${" ".repeat(2 * MAX_BYTES)}`;
+        if (req.url === "/endless") return res.writeHead(200, html).write(page);
+        return res.writeHead(200, { ...html, "content-encoding": "gzip" }).write(gzipSync(page));
+      }
       case "/gzip":
         return res
           .writeHead(200, { ...html, "content-encoding": "gzip" })
@@ -102,6 +138,7 @@ afterAll(async () => {
 beforeEach(() => {
   received = [];
   accepted = 0;
+  cutOff = [];
   connects = [];
 });
 
@@ -179,6 +216,59 @@ describe("fetchPage reaches an allowed page", () => {
   });
 });
 
+describe("fetchPage reads a page over 1 MB up to the cap", () => {
+  const bytes = (page: { html: string } | null) => Buffer.byteLength(page?.html ?? "");
+
+  it("previews a 1.6 MB product page from the tags in its head", async () => {
+    expect(Buffer.byteLength(LARGE_PRODUCT_HTML)).toBeGreaterThan(1_600_000);
+    expect(await previewUrl(url("shop.test", "/large-product"), viaShop)).toEqual({
+      title: "W Black Pearl 90",
+      priceCents: 74999,
+      imageUrl: "https://cdn.example.test/black-pearl.jpg",
+    });
+  });
+
+  it("keeps the first MAX_BYTES, sent or declared", async () => {
+    expect(MAX_BYTES).toBe(1024 * 1024);
+    for (const [path, title] of [
+      ["/big", "<title>big</title>"],
+      ["/big-declared", "<title>declared big</title>"],
+    ]) {
+      const page = await fetchPage(url("shop.test", path), viaShop);
+      expect(page?.html.startsWith(title)).toBe(true);
+      expect(bytes(page)).toBe(MAX_BYTES);
+    }
+  });
+
+  it("counts the cap after decompression, so a gzip bomb stops at MAX_BYTES", async () => {
+    const page = await fetchPage(url("shop.test", "/gzip-bomb"), viaShop);
+    expect(page?.html).toBe(" ".repeat(MAX_BYTES));
+  });
+
+  it.each(["/endless", "/gzip-endless"])(
+    "stops reading at the cap and closes the socket: %s",
+    async (path) => {
+      const started = Date.now();
+      const page = await fetchPage(url("shop.test", path), { ...viaShop, timeoutMs: 3_000 });
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(page?.html.startsWith("<title>endless</title>")).toBe(true);
+      expect(bytes(page)).toBe(MAX_BYTES);
+      await expect.poll(() => cutOff).toEqual([path]);
+    },
+  );
+
+  it("decodes and previews a page cut off mid-tag and mid-character", async () => {
+    const options = { ...viaShop, maxBytes: CUT_AT };
+    const page = await fetchPage(url("shop.test", "/cut"), options);
+    expect(page?.html.endsWith('content="https://cdn.example.test/caf�')).toBe(true);
+    // The image's tag never closed, so only the JSON-LD before it counts.
+    expect(await previewUrl(url("shop.test", "/cut"), options)).toEqual({
+      title: "Trail mug",
+      priceCents: 2499,
+    });
+  });
+});
+
 describe("fetchPage refuses, without connecting", () => {
   it.each([
     ["loopback IPv4", "http://127.0.0.1:PORT/product"],
@@ -225,13 +315,6 @@ describe("fetchPage gives up", () => {
     received = [];
     expect(await fetchPage(url("shop.test", `/hop/${MAX_REDIRECTS}`), viaShop)).toBeNull();
     expect(received).toHaveLength(MAX_REDIRECTS + 1);
-  });
-
-  it("on a body over 1 MB, sent or declared, or decompressed", async () => {
-    expect(MAX_BYTES).toBe(1024 * 1024);
-    expect(await fetchPage(url("shop.test", "/big"), viaShop)).toBeNull();
-    expect(await fetchPage(url("shop.test", "/big-declared"), viaShop)).toBeNull();
-    expect(await fetchPage(url("shop.test", "/gzip-bomb"), viaShop)).toBeNull();
   });
 
   it("on a slow body or slow headers, at the deadline", async () => {
