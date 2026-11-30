@@ -11,7 +11,7 @@ import type { ItemFormState } from "@/items/actions";
 import {
   itemFieldErrors,
   itemFormValues,
-  itemInput,
+  draftItemInput,
   type ItemFieldErrors,
   type ItemFormValues,
   type ItemInput,
@@ -123,7 +123,7 @@ export async function approveDraft(
   const { editor, list } = await requireImportList(kidTarget(formData.get("kidId")));
   const draftId = draftTarget(formData.get("draftId"));
   const values = itemFormValues(formData);
-  const input = itemInput.safeParse(values);
+  const input = draftItemInput.safeParse(values);
   if (!input.success) return { status: "invalid", errors: itemFieldErrors(input.error), values };
 
   const approved = await approveDrafts(await getDb(), editor, list, [
@@ -189,7 +189,7 @@ export async function approveAllDrafts(input: {
   const invalid: ApproveAllResult["invalid"] = {};
   const valid: { draftId: DraftId; input: ItemInput }[] = [];
   for (const { draftId, values } of drafts.data) {
-    const parsed = itemInput.safeParse(values);
+    const parsed = draftItemInput.safeParse(values);
     if (parsed.success) valid.push({ draftId, input: parsed.data });
     else invalid[draftId] = { errors: itemFieldErrors(parsed.error), values };
   }

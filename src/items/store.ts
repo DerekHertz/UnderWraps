@@ -14,7 +14,8 @@ import type { ItemInput } from "./input";
 export type EditorItem = {
   id: ItemId;
   title: string;
-  url: string;
+  /** The product link, or null for a wish with none (#90). */
+  url: string | null;
   priceCents: number | null;
   note: string | null;
   imageUrl: string | null;

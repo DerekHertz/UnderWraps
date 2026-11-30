@@ -222,7 +222,8 @@ export const items = pgTable(
     ownerMemberId: uuid("owner_member_id").$type<MemberId>().notNull(),
     familyId: uuid("family_id").$type<FamilyId>().notNull(),
     title: text("title").notNull(),
-    url: text("url").notNull(),
+    /** The product link. Null for a wish with no link, like "Socks" (#90). */
+    url: text("url"),
     priceCents: integer("price_cents"),
     note: text("note"),
     /** A picture of the product, linked (never stored): filled in from the page or by hand (#51). */
@@ -248,7 +249,10 @@ export const items = pgTable(
     index("items_list_idx").on(t.listId),
     // Backstops for #7's itemInput validation, not a replacement for it.
     check("items_title_length", sql`char_length(btrim(${t.title})) between 1 and 120`),
-    check("items_url_http", sql`${t.url} ~* '^https?://' and char_length(${t.url}) <= 2048`),
+    check(
+      "items_url_http",
+      sql`${t.url} is null or (${t.url} ~* '^https?://' and char_length(${t.url}) <= 2048)`,
+    ),
     check("items_price_nonnegative", sql`${t.priceCents} >= 0`),
     check("items_note_length", sql`char_length(${t.note}) <= 500`),
     check(

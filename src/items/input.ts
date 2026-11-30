@@ -81,53 +81,72 @@ const PRICE_MESSAGES = {
   "too-big": "That price is too high.",
 } as const;
 
-export const itemInput = z
-  .object({
-    title: z
-      .string()
-      .trim()
-      .min(1, "Say what it is.")
-      .max(TITLE_MAX, `Use ${TITLE_MAX} characters or fewer.`),
-    url: z.string().transform((raw, ctx) => {
-      const text = raw.trim();
-      const url = text.length > URL_MAX ? null : normalizeProductUrl(text);
-      if (url !== null && url.length <= URL_MAX) return url;
-      ctx.addIssue({
-        code: "custom",
-        message: !text
-          ? "Paste a link to the product."
-          : text.length > URL_MAX || url !== null
-            ? LINK_TOO_LONG
-            : "Paste a web link that starts with https://",
-      });
-      return z.NEVER;
-    }),
-    price: z.string().transform((raw, ctx) => {
-      const price = parsePriceCents(raw);
-      if (!price.ok) {
-        ctx.addIssue({ code: "custom", message: PRICE_MESSAGES[price.reason] });
-        return z.NEVER;
-      }
-      return price.cents;
-    }),
-    note: z
-      .string()
-      .trim()
-      .max(NOTE_MAX, `Use ${NOTE_MAX} characters or fewer.`)
-      .transform((note) => note || null),
-    image: z.string().transform((raw, ctx) => {
-      if (!raw.trim()) return null;
-      const url = normalizeProductUrl(raw);
-      if (url === null || url.length > URL_MAX) {
-        ctx.addIssue({ code: "custom", message: "Paste an image link that starts with https://" });
-        return z.NEVER;
-      }
-      return url;
-    }),
-    priority: z.boolean(),
-  })
-  .transform(({ price, image, ...rest }) => ({ ...rest, priceCents: price, imageUrl: image }))
-  .brand<"ItemInput">();
+/**
+ * The product link. Blank is "no link" (a wish like "Socks", #90) unless `required`: an imported
+ * draft is its link, so approving one still needs it.
+ */
+function linkField(required: boolean) {
+  return z.string().transform((raw, ctx) => {
+    const text = raw.trim();
+    if (!text && !required) return null;
+    const url = text.length > URL_MAX ? null : normalizeProductUrl(text);
+    if (url !== null && url.length <= URL_MAX) return url;
+    ctx.addIssue({
+      code: "custom",
+      message: !text
+        ? "Paste a link to the product."
+        : text.length > URL_MAX || url !== null
+          ? LINK_TOO_LONG
+          : "Paste a web link that starts with https://",
+    });
+    return z.NEVER;
+  });
+}
+
+function wishInput<Link extends z.ZodType<string | null, string>>(url: Link) {
+  return z
+    .object({
+      title: z
+        .string()
+        .trim()
+        .min(1, "Say what it is.")
+        .max(TITLE_MAX, `Use ${TITLE_MAX} characters or fewer.`),
+      url,
+      price: z.string().transform((raw, ctx) => {
+        const price = parsePriceCents(raw);
+        if (!price.ok) {
+          ctx.addIssue({ code: "custom", message: PRICE_MESSAGES[price.reason] });
+          return z.NEVER;
+        }
+        return price.cents;
+      }),
+      note: z
+        .string()
+        .trim()
+        .max(NOTE_MAX, `Use ${NOTE_MAX} characters or fewer.`)
+        .transform((note) => note || null),
+      image: z.string().transform((raw, ctx) => {
+        if (!raw.trim()) return null;
+        const url = normalizeProductUrl(raw);
+        if (url === null || url.length > URL_MAX) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Paste an image link that starts with https://",
+          });
+          return z.NEVER;
+        }
+        return url;
+      }),
+      priority: z.boolean(),
+    })
+    .transform(({ price, image, ...rest }) => ({ ...rest, priceCents: price, imageUrl: image }))
+    .brand<"ItemInput">();
+}
+
+/** A wish from the editor: the link is optional. */
+export const itemInput = wishInput(linkField(false));
+/** A wish approved from an imported draft (#59): the same fields, but the link is required. */
+export const draftItemInput = wishInput(linkField(true));
 
 /** A wish that passed `itemInput`: the only shape the store will write. */
 export type ItemInput = z.output<typeof itemInput>;

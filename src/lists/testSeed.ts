@@ -18,7 +18,7 @@ export function isSeedEnabled(): boolean {
 
 const itemInput = z.object({
   title: z.string(),
-  url: z.string(),
+  url: z.string().nullable(),
   priceCents: z.number().int().nullable().default(null),
   note: z.string().nullable().default(null),
   imageUrl: z.string().nullable().default(null),

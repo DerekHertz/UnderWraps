@@ -272,6 +272,16 @@ describe("an imported draft (#59)", () => {
     expect(approveDraft).not.toHaveBeenCalled();
   });
 
+  it("still needs its link: a wish may have none (#90), a draft can't", async () => {
+    const form = renderForm(null, { draft: DRAFT });
+    expect(screen.getByLabelText("Product link")).toBe(form.link);
+    const user = userEvent.setup();
+    await user.clear(form.link);
+    await user.click(screen.getByRole("button", { name: "Add to my list" }));
+    expect(screen.getByText("Paste a link to the product.")).toBeTruthy();
+    expect(approveDraft).not.toHaveBeenCalled();
+  });
+
   it("has Discard instead of Cancel", async () => {
     const onDiscard = vi.fn();
     renderForm(null, { draft: DRAFT, onDiscard });
@@ -352,5 +362,50 @@ describe("the preview of how givers will see it", () => {
     await user.click(top);
     expect(li.querySelector(".topwish")).toBeNull();
     expect(li.dataset.form).toBe("open");
+  });
+});
+
+describe('a wish with no link, like "Socks" (#90)', () => {
+  it("reads as optional, looks nothing up, and saves with only a title", async () => {
+    saveItem.mockResolvedValue({ status: "saved" });
+    const onDone = vi.fn();
+    const form = renderForm(null, { onDone });
+    expect(screen.getByLabelText("Paste a product link optional")).toBe(form.link);
+    const user = userEvent.setup();
+    await user.click(form.link);
+    await user.click(screen.getByRole("button", { name: "Fetch" }));
+    await user.type(form.title, "Socks");
+    await user.click(screen.getByRole("button", { name: "Add to my list" }));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(previewLink).not.toHaveBeenCalled();
+    expect(form.status().dataset.state).toBe("idle");
+    const sent = saveItem.mock.calls[0][1] as FormData;
+    expect(Object.fromEntries(sent)).toEqual({
+      url: "",
+      title: "Socks",
+      price: "",
+      image: "",
+      note: "",
+    });
+  });
+
+  it("an edit of a wish with no link starts empty and saves without one", async () => {
+    saveItem.mockResolvedValue({ status: "saved" });
+    const SOCKS: EditorItem = {
+      id: "00000000-0000-4000-8000-0000000000a3" as never,
+      title: "Socks",
+      url: null,
+      priceCents: null,
+      note: null,
+      imageUrl: null,
+      priority: false,
+    };
+    const form = renderForm(SOCKS);
+    expect(screen.getByLabelText("Product link optional")).toBe(form.link);
+    expect(form.link.value).toBe("");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Save changes" }));
+    await vi.waitFor(() => expect(saveItem).toHaveBeenCalled());
+    expect((saveItem.mock.calls[0][1] as FormData).get("url")).toBe("");
+    expect(previewLink).not.toHaveBeenCalled();
   });
 });
