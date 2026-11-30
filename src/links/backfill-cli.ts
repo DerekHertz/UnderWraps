@@ -58,7 +58,7 @@ function parseArgs(argv: string[]): Args | null {
     const arg = argv[i];
     if (arg === "--apply") args.apply = true;
     else if (arg === "--production") args.production = true;
-    else if (arg === "--from" && /^[1-9]\d{0,15}$/.test(argv[i + 1] ?? "")) {
+    else if (arg === "--from" && /^[1-9]\d{0,14}$/.test(argv[i + 1] ?? "")) {
       args.from = Number(argv[++i]);
     } else return null;
   }
