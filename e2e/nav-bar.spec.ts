@@ -61,6 +61,15 @@ const account = (page: Page) => page.getByRole("banner").getByRole("link", { nam
  */
 async function onFamilyShell(page: Page, testInfo: Parameters<typeof seedFamily>[0]) {
   const [ann] = await seedFamily(testInfo, "Tabs", [{ name: "Ann Tabs" }]);
+  // next dev's own indicator isn't the app: while a cached tab (#97) renders cold, it widens to
+  // "Rendering (cold cache)…" over a phone's bottom tabs, where these tests press.
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = "nextjs-portal { display: none !important; }";
+      document.head.append(style);
+    });
+  });
   await openAs(page, ann, "/shopping");
   for (let attempt = 1; ; attempt++) {
     await expect(account(page)).toHaveAccessibleDescription("Signed in as Ann Tabs");
