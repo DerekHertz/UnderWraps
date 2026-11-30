@@ -14,9 +14,7 @@ export const metadata: Metadata = { title: "Edit a kid's list" };
 export default function KidListPage({ params }: PageProps<"/members/[memberId]/edit">) {
   return (
     <>
-      <Suspense>
-        <SignedInHeader />
-      </Suspense>
+      <SignedInHeader />
       <main>
         <Suspense fallback={<ListEditorSkeleton label="Loading their list" back />}>
           <KidList params={params} />

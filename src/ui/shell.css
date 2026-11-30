@@ -80,6 +80,16 @@
   background: var(--color-snow);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
 }
+/* The viewer's bundle, laid over the disc (AppBar.tsx); a tap on it is the disc's. */
+.me-viewer {
+  display: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -44px;
+  flex: none;
+  pointer-events: none;
+}
 .me[aria-current] {
   box-shadow:
     0 0 0 2px var(--color-white),
@@ -262,7 +272,8 @@ body:has(.tabs) {
   .desk-nav {
     display: flex;
   }
-  .me {
+  .me,
+  .me-viewer {
     display: grid;
   }
   .tabs {

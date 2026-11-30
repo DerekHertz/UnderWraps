@@ -15,9 +15,7 @@ import { SignedInHeader } from "./SignedInHeader";
 export default function Home() {
   return (
     <>
-      <Suspense>
-        <SignedInHeader current="family" />
-      </Suspense>
+      <SignedInHeader current="family" />
       <FreshOnReturn />
       <Suspense fallback={<HomeLoading />}>
         <HomeForViewer />

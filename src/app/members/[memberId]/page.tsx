@@ -38,9 +38,7 @@ export async function generateMetadata({
 export default function MemberListPage({ params }: PageProps<"/members/[memberId]">) {
   return (
     <>
-      <Suspense>
-        <SignedInHeader current="family" />
-      </Suspense>
+      <SignedInHeader current="family" />
       <FreshOnReturn />
       <main>
         <Suspense fallback={<MemberListSkeleton />}>

@@ -18,9 +18,7 @@ export const metadata: Metadata = { title: "Family settings" };
 export default function SettingsPage() {
   return (
     <>
-      <Suspense>
-        <SignedInHeader />
-      </Suspense>
+      <SignedInHeader />
       <main>
         <SettingsBand />
         <SnowSheet className={SETTINGS_SHEET}>
