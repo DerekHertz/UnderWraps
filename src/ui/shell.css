@@ -69,25 +69,27 @@
   font-weight: 500;
   white-space: nowrap;
 }
-.me {
+/* The Account disc and the viewer's bundle over it (AppBar.tsx), both in the slot's one cell, so
+   their centres can't drift apart (#96). */
+.me-slot {
   display: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
+  grid-template: 44px / 44px;
   margin-left: 14px;
   flex: none;
+}
+.me,
+.me-viewer {
+  grid-area: 1 / 1;
+}
+.me {
   border-radius: 50%;
   background: var(--color-snow);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
 }
-/* The viewer's bundle, laid over the disc (AppBar.tsx); a tap on it is the disc's. */
+/* A tap on the bundle is the disc's. */
 .me-viewer {
-  display: none;
+  display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-left: -44px;
-  flex: none;
   pointer-events: none;
 }
 .me[aria-current] {
@@ -272,8 +274,7 @@ body:has(.tabs) {
   .desk-nav {
     display: flex;
   }
-  .me,
-  .me-viewer {
+  .me-slot {
     display: grid;
   }
   .tabs {

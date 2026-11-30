@@ -392,3 +392,34 @@ for (const path of [LIST, OWNER]) {
     }
   });
 }
+
+test("the viewer's bundle sits dead centre in the Account disc, at 900 and 1440, light and dark (#96)", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "phone", "the disc is the laptop bar's");
+  const disc = page.getByRole("banner").locator("a.me");
+  const viewerBundle = page.getByRole("banner").locator(".me-viewer svg");
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [900, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(LIST);
+      const d = (await disc.boundingBox())!;
+      const b = (await viewerBundle.boundingBox())!;
+      const where = `${scheme} at ${width}px`;
+      expect(d.width, `${where}: the disc is 44px`).toBe(44);
+      expect(Math.abs(b.x + b.width / 2 - (d.x + d.width / 2)), `${where}: across`).toBeLessThan(1);
+      expect(Math.abs(b.y + b.height / 2 - (d.y + d.height / 2)), `${where}: down`).toBeLessThan(1);
+    }
+  }
+  await page.emulateMedia({ colorScheme: null });
+});
+
+test("the phone tab bar's Account icon is centred in its tab (#96)", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "the tab bar is the phone's");
+  await page.goto(LIST);
+  const tab = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Account" });
+  const t = (await tab.boundingBox())!;
+  const icon = (await tab.locator("svg").boundingBox())!;
+  expect(Math.abs(icon.x + icon.width / 2 - (t.x + t.width / 2))).toBeLessThan(1);
+});
