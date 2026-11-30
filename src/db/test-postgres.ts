@@ -7,6 +7,8 @@ import { type Db, MIGRATIONS_FOLDER } from "./client";
 
 export type TestDatabase = {
   db: Db;
+  /** The throwaway database's connection string. */
+  url: string;
   /** The pool `db` runs on. */
   pool: Pool;
   /** A dedicated connection, ended by `drop()` if the test didn't. */
@@ -30,17 +32,19 @@ export async function createTestDatabase(
   {
     poolMax,
     migrationsFolder = MIGRATIONS_FOLDER,
+    name = `gift_test_${crypto.randomUUID().replaceAll("-", "")}`,
   }: {
     poolMax?: number;
+    /** The database's name, written into the URL's path as it is: random unless a test needs one. */
+    name?: string;
     /** Where the migrations come from: all of them unless a test wants an older schema. */
     migrationsFolder?: string;
   } = {},
 ): Promise<TestDatabase> {
-  const name = `gift_test_${crypto.randomUUID().replaceAll("-", "")}`;
   const admin = new Client({ connectionString: serverUrl });
   await admin.connect();
   try {
-    await admin.query(`create database ${name}`);
+    await admin.query(`create database "${name}"`);
   } finally {
     await admin.end();
   }
@@ -62,7 +66,7 @@ export async function createTestDatabase(
     const dropper = new Client({ connectionString: serverUrl });
     await dropper.connect();
     try {
-      await dropper.query(`drop database if exists ${name} with (force)`);
+      await dropper.query(`drop database if exists "${name}" with (force)`);
     } finally {
       await dropper.end();
     }
@@ -89,7 +93,7 @@ export async function createTestDatabase(
     return { db: drizzle({ client }) as unknown as Db, reached, release };
   }
 
-  return { db, pool, connect, paused, drop };
+  return { db, url: url.toString(), pool, connect, paused, drop };
 }
 
 /** Polls `condition` every 10ms until it holds; throws after `timeoutMs`. */

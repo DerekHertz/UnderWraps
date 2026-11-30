@@ -1,3 +1,4 @@
+import type { PoolConfig } from "pg";
 import type { Db } from "./client";
 
 export type { Db } from "./client";
@@ -66,15 +67,13 @@ function sharedNeonDb(connectionString: string): Promise<Db> {
   return entry;
 }
 
-async function openNeonDb(connectionString: string): Promise<Db> {
-  // node-postgres on Vercel Fluid compute, as Neon recommends: one pool per function instance,
-  // shared by the requests it serves. DATABASE_URL is Neon's pooled (PgBouncer) URL, so many
-  // instances don't exhaust Postgres. Interactive transactions (kid + manager link, row locks)
-  // check out one client for their whole span.
-  const { Pool } = await import("pg");
-  const { drizzle } = await import("drizzle-orm/node-postgres");
-  const { attachDatabasePool } = await import("@vercel/functions");
-  const pool = new Pool({
+/**
+ * The pg pool settings for `connectionString`, as the app opens DATABASE_URL. The backfill CLI
+ * (src/links/backfill-cli.ts) connects through these too, so the same string reaches the same
+ * database, user and connection settings, parsed by the same driver.
+ */
+export function neonPoolConfig(connectionString: string) {
+  return {
     connectionString,
     max: 10,
     // How long a released connection stays open for the next request. Someone reading a list for
@@ -85,7 +84,18 @@ async function openNeonDb(connectionString: string): Promise<Db> {
     idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS,
     // A suspended Neon compute takes a few hundred ms to wake; fail a request rather than hang.
     connectionTimeoutMillis: 10_000,
-  });
+  } satisfies PoolConfig;
+}
+
+async function openNeonDb(connectionString: string): Promise<Db> {
+  // node-postgres on Vercel Fluid compute, as Neon recommends: one pool per function instance,
+  // shared by the requests it serves. DATABASE_URL is Neon's pooled (PgBouncer) URL, so many
+  // instances don't exhaust Postgres. Interactive transactions (kid + manager link, row locks)
+  // check out one client for their whole span.
+  const { Pool } = await import("pg");
+  const { drizzle } = await import("drizzle-orm/node-postgres");
+  const { attachDatabasePool } = await import("@vercel/functions");
+  const pool = new Pool(neonPoolConfig(connectionString));
   // pg-pool emits `error` after evicting an idle client whose connection dropped (Neon suspends,
   // the pooler restarts). With no listener Node throws it and the whole instance goes down.
   pool.on("error", logIdleClientError);
