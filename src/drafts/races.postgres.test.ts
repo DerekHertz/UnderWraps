@@ -49,7 +49,7 @@ vi.mock("@/auth/current", async (importOriginal) => {
     },
   };
 });
-vi.mock("next/cache", () => ({ refresh: () => {} }));
+vi.mock("next/cache", () => ({ updateTag: () => {} }));
 
 /** The page fetch a lookup makes: each link's page comes back when the test calls `respond`. */
 const pages = vi.hoisted(() => {

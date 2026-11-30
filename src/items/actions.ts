@@ -1,10 +1,10 @@
 "use server";
 
-import { refresh } from "next/cache";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
 import type { ItemId, MemberId } from "@/db/ids";
 import { memberIdInput } from "@/kids/input";
+import { refreshTabs } from "@/perf/tabCache";
 import { withEditableList, type ListTarget } from "./can-edit-list";
 import { requireEditor, requireListOfItem, requireListOfMember } from "./editor";
 import {
@@ -56,7 +56,7 @@ export async function saveItem(
       : addItem(tx, list, input.data).then(() => true),
   );
   if (!saved) notFound();
-  refresh();
+  refreshTabs();
   return { status: "saved" };
 }
 
@@ -88,5 +88,5 @@ export async function removeItem(formData: FormData): Promise<void> {
     deleteItem(tx, list, id),
   );
   if (!removed) notFound();
-  refresh();
+  refreshTabs();
 }

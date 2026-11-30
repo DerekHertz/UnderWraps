@@ -1,8 +1,4 @@
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { getCurrentUser } from "@/auth/current";
-import { SIGN_IN_PATH } from "@/auth/paths";
-import { getMyFamily } from "@/family/queries";
 import { FreshOnReturn } from "@/ui/FreshOnReturn";
 import { Band, SnowSheet } from "@/ui/shell/Band";
 import { BandTitleSkeleton } from "@/ui/shell/RouteLoading";
@@ -11,6 +7,7 @@ import { WelcomeLayout } from "@/ui/WelcomeLayout";
 import { CreateFamilyForm } from "./CreateFamilyForm";
 import { FamilyHome } from "./FamilyHome";
 import { SignedInHeader } from "./SignedInHeader";
+import { familyTab } from "./tabData";
 
 export default function Home() {
   return (
@@ -26,9 +23,8 @@ export default function Home() {
 
 /** Your family's home, or, before you have one, the form that starts it. */
 async function HomeForViewer() {
-  const family = await getMyFamily();
-  if (family) return <FamilyHome familyId={family.id} />;
-  if (!(await getCurrentUser())) redirect(SIGN_IN_PATH);
+  const home = await familyTab();
+  if (home) return <FamilyHome {...home} />;
   return (
     <WelcomeLayout underBar>
       <h1>Start your family</h1>

@@ -50,7 +50,7 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   connection: async () => {},
 }));
-vi.mock("next/cache", () => ({ refresh: () => {} }));
+vi.mock("next/cache", () => ({ updateTag: () => {} }));
 
 const previewUrl = vi.fn();
 vi.mock("@/links/preview", () => ({ previewUrl: (...args: unknown[]) => previewUrl(...args) }));

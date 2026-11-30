@@ -9,6 +9,7 @@ import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
 import { LoadingStatus } from "@/ui/Skeleton";
 import { BrandLockup, WELCOME_LEAD, WELCOME_TITLE, WelcomeLayout } from "@/ui/WelcomeLayout";
+import { ViewerSessionKey } from "../../ViewerSessionKey";
 
 export const metadata: Metadata = { title: "Join a family" };
 
@@ -31,6 +32,8 @@ export default function JoinPage({ params }: PageProps<"/join/[token]">) {
         }
       >
         <JoinForRequest params={params} />
+        {/* A sign-in from an invite comes back here: another tab drops the last viewer's pages. */}
+        <ViewerSessionKey />
       </Suspense>
     </WelcomeLayout>
   );

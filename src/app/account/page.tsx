@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { getAccount, type Account } from "@/account/queries";
+import type { Account } from "@/account/queries";
 import { signOutToSignIn } from "@/auth/actions";
 import { SHOPPING_PATH } from "@/claims/paths";
 import { buttonClasses } from "@/ui/Button";
@@ -12,6 +12,7 @@ import { Icon } from "@/ui/icons";
 import { Band, SnowSheet } from "@/ui/shell/Band";
 import { PanelLoading } from "@/ui/Skeleton";
 import { SignedInHeader } from "../SignedInHeader";
+import { accountTab } from "../tabData";
 import { DisplayNameForm } from "./DisplayNameForm";
 import { LeaveFamily } from "./LeaveFamily";
 import { LeftFamilyKept } from "./LeftFamilyKept";
@@ -54,7 +55,7 @@ function AccountLoading() {
 }
 
 async function AccountDetails() {
-  const { email, family } = await getAccount();
+  const { email, family } = await accountTab();
   return (
     <>
       {/* Your page wears your cloth, the one the family sees on your bundle. */}

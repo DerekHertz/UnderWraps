@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { HOST_RESOLVER_ARG } from "./e2e/fixture-shop";
-import { PORT, TEST_AUTH_PORT, TEST_AUTH_URL } from "./e2e/servers";
+import {
+  PORT,
+  PROD_SESSIONS_PORT,
+  PROD_SESSIONS_URL,
+  TEST_AUTH_PORT,
+  TEST_AUTH_URL,
+} from "./e2e/servers";
 
 const baseURL = `http://localhost:${PORT}`;
 
@@ -69,6 +75,21 @@ export default defineConfig({
         GIFT_DEV_UI: "1",
         AUTH_SECRET: E2E_AUTH_SECRET,
         // `next start` on localhost: Vercel sets this up itself in production.
+        AUTH_TRUST_HOST: "1",
+      },
+      timeout: 180_000,
+    },
+    {
+      // The same production build, signed in (#97): e2e/prod-seed.ts writes families with sessions
+      // into its own database, then it starts (e2e/prod-sessions.ts). Playwright starts these
+      // servers in order, so the build above is done by then.
+      command: `node --conditions=react-server --import tsx e2e/prod-seed.ts && pnpm start --port ${PROD_SESSIONS_PORT}`,
+      url: `${PROD_SESSIONS_URL}/sign-in`,
+      reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
+      env: {
+        ...disposableDb("start-sessions"),
+        AUTH_TEST_MODE: "",
+        AUTH_SECRET: E2E_AUTH_SECRET,
         AUTH_TRUST_HOST: "1",
       },
       timeout: 180_000,

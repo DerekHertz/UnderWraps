@@ -1,6 +1,5 @@
 "use server";
 
-import { refresh } from "next/cache";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { getCurrentMember, type AdultMember } from "@/auth/current";
@@ -8,6 +7,7 @@ import { getDb } from "@/db";
 import type { ClaimId } from "@/db/ids";
 import { getMyFamily } from "@/family/queries";
 import { itemIdInput } from "@/items/input";
+import { refreshTabs } from "@/perf/tabCache";
 import * as store from "./store";
 import type {
   ChipInResult,
@@ -46,7 +46,7 @@ export async function claimItem(itemId: string): Promise<Answer<ClaimResult>> {
   if (!id.success) notFound();
   const result = found(await store.claimItem(await getDb(), actor, id.data));
   // Lost the race: the re-render shows who got there first.
-  if (result.ok || result.reason === "already_claimed") refresh();
+  if (result.ok || result.reason === "already_claimed") refreshTabs();
   return result;
 }
 
@@ -66,7 +66,7 @@ export async function unclaimItem(
     await store.unclaimItem(await getDb(), actor, seen, { confirmed: sure.data ?? false }),
   );
   // "confirm" refreshes too, so the buttons catch up with whatever made it ask.
-  if (result.ok || result.reason === "confirm") refresh();
+  if (result.ok || result.reason === "confirm") refreshTabs();
   return result;
 }
 
@@ -99,7 +99,7 @@ export async function chipIn(itemId: string, claimId: string): Promise<Answer<Ch
   const { actor, seen } = await target(itemId, claimId);
   const result = found(await store.chipIn(await getDb(), actor, seen));
   // "not_open": closed since the page was drawn; the re-render shows it.
-  if (result.ok || result.reason === "not_open") refresh();
+  if (result.ok || result.reason === "not_open") refreshTabs();
   return result;
 }
 
@@ -115,7 +115,7 @@ export async function leaveChipIn(
 /** Refreshes after a change; a refusal left (only "own_item") changes nothing and doesn't. */
 function refreshed<R extends { ok: boolean }>(result: R): Answer<R> {
   const answer = found(result);
-  if (answer.ok) refresh();
+  if (answer.ok) refreshTabs();
   return answer;
 }
 

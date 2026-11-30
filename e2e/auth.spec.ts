@@ -106,6 +106,11 @@ test.describe("with test sign-in (next dev, AUTH_TEST_MODE=1)", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "This invite link isn't valid anymore" }),
     ).toBeVisible();
+    // The invite records who signed in, so the app's other tabs drop the last viewer's pages (#97).
+    // Sign-in recorded no one ("").
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem("underwraps:viewer")))
+      .toMatch(/^[\w-]{22}$/);
   });
 });
 
