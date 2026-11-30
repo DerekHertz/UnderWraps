@@ -18,6 +18,7 @@
     "db:generate": "node scripts/drizzle-kit.mjs generate",
     "db:migrate": "node scripts/drizzle-kit.mjs migrate",
     "db:seed": "node scripts/seed.mjs",
+    "backfill:previews": "node scripts/backfill-previews.mjs",
     "smoke:prod": "node scripts/smoke-prod.mjs",
     "smoke:local": "node scripts/smoke-local.mjs",
     "verify": "node scripts/verify.mjs",
