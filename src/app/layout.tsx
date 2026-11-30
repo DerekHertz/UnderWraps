@@ -3,6 +3,7 @@ import { Albert_Sans, Kaisei_Opti } from "next/font/google";
 import { APP_DESCRIPTION, APP_NAME } from "@/config/app";
 import { NavTiming } from "@/perf/NavTiming";
 import { BundleSprite } from "@/ui/cloth/PersonBundle";
+import { NAV_GUARD_SCRIPT } from "@/ui/shell/navGuard";
 import { WINTER } from "@/ui/winter/winter";
 import "./globals.css";
 
@@ -47,6 +48,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${kaiseiOpti.variable} ${albertSans.variable} h-full antialiased`}
       suppressHydrationWarning
     >
+      <head>
+        {/* Before any of the page: holds a click on the app bar until React owns it (#94). */}
+        <script dangerouslySetInnerHTML={{ __html: NAV_GUARD_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col">
         <BundleSprite />
         {children}
