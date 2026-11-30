@@ -209,7 +209,7 @@ export function parsePostgresUrl(value: string): Omit<PostgresTarget, "source"> 
   for (const [key, setting] of url.searchParams) {
     if (seen.has(key)) refuse("repeats a query parameter");
     seen.add(key);
-    if (key === "sslmode" && setting in SSL_MODES) ssl = SSL_MODES[setting];
+    if (key === "sslmode" && Object.hasOwn(SSL_MODES, setting)) ssl = SSL_MODES[setting];
     // The app's own pg client ignores channel_binding too: accepted so Neon's URL works as given.
     else if (key !== "channel_binding" || !CHANNEL_BINDING.has(setting)) {
       refuse(
