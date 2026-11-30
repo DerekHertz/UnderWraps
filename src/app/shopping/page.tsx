@@ -19,6 +19,7 @@ import { ShoppingSkeleton } from "@/ui/shell/RouteLoading";
 import { StateChip } from "@/ui/StateChip";
 import { SignedInHeader } from "../SignedInHeader";
 import { BoughtToggle } from "./BoughtToggle";
+import { EntryTitle } from "./EntryTitle";
 import { SHOPPING_SHEET, ShoppingBand } from "./ShoppingBand";
 
 export const metadata: Metadata = { title: "My shopping list" };
@@ -179,16 +180,7 @@ function Entry({ entry }: { entry: ShoppingEntry }) {
       />
       <div className="grid min-w-0 content-start gap-1">
         <div className="flex items-start justify-between gap-3">
-          {/* Shrinks to the room the price leaves and breaks a long word; a short name is still a
-              44px target. */}
-          <a
-            href={entry.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-11 min-w-11 items-center font-semibold wrap-anywhere text-ink underline-offset-3 hover:underline"
-          >
-            {entry.title}
-          </a>
+          <EntryTitle title={entry.title} url={entry.url} />
           <span className="num inline-flex min-h-11 shrink-0 items-center font-display text-[18px] font-bold text-ink">
             {price}
           </span>

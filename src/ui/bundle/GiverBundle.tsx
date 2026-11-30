@@ -13,7 +13,7 @@ import { firstName } from "@/lists/labels";
 import { bundleLabel, type BundleWish, type GiverWrap } from "./wrap";
 
 /** Everything the opened wish shows: the bundle's own fields plus where it's from and the note. */
-export type GiverWish = BundleWish & { url: string; store?: string; note: string | null };
+export type GiverWish = BundleWish & { url: string | null; store?: string; note: string | null };
 
 /**
  * A wish on someone else's pile, wrapped as the giver may see it. A tap unties it (the knot lifts,
@@ -155,7 +155,7 @@ function OpenedWish({
         <div className="priceline">
           {wish.priceCents !== null && <b className="num">{formatPrice(wish.priceCents)}</b>}
           {wish.priority && <TopWish>{`${first}’s top wish`}</TopWish>}
-          {wish.store && (
+          {wish.url && wish.store && (
             <a className="store" href={wish.url} target="_blank" rel="noopener noreferrer">
               {wish.store}
               <Icon name="link" size={15} />

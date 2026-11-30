@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { itemFieldErrors, itemInput, NOTE_MAX, priceFieldText, type ItemFormValues } from "./input";
+import {
+  draftItemInput,
+  itemFieldErrors,
+  itemInput,
+  NOTE_MAX,
+  priceFieldText,
+  type ItemFormValues,
+} from "./input";
 
 const BASE: ItemFormValues = {
   title: "Hydro Flask 32 oz",
@@ -52,8 +59,31 @@ describe("itemInput", () => {
     for (const url of ["not a link", "hello", "https://", "https://user:pw@rei.com/", "http://x"]) {
       expect(errorsFor({ url }).url, url).toBe("Paste a web link that starts with https://");
     }
-    expect(errorsFor({ url: "   " }).url).toBe("Paste a link to the product.");
     expect(errorsFor({ url: `https://rei.com/${"a".repeat(2048)}` }).url).toBeDefined();
+  });
+
+  it('the link is optional: blank is no link, like "Socks" (#90); a bad link still errors', () => {
+    expect(parse({ title: "Socks", url: "" }).data).toMatchObject({ title: "Socks", url: null });
+    expect(parse({ url: "   " }).data?.url).toBeNull();
+    expect(errorsFor({ url: "not a link" })).toEqual({
+      url: "Paste a web link that starts with https://",
+    });
+    expect(errorsFor({ url: "javascript:alert(1)" }).url).toBe(
+      "Paste a web link that starts with https://",
+    );
+    expect(errorsFor({ url: `https://rei.com/${"a".repeat(2048)}` }).url).toBeDefined();
+  });
+
+  it("an imported draft still needs its link (#90)", () => {
+    const draft = (url: string) => draftItemInput.safeParse({ ...BASE, url });
+    for (const url of ["", "   "]) {
+      const result = draft(url);
+      expect(result.success, JSON.stringify(url)).toBe(false);
+      expect(result.success ? {} : itemFieldErrors(result.error)).toEqual({
+        url: "Paste a link to the product.",
+      });
+    }
+    expect(draft("rei.com/product/1").data?.url).toBe("https://rei.com/product/1");
   });
 
   it('parses "$24.99" to 2499 cents', () => {

@@ -15,6 +15,7 @@ import { kidImportPath, MY_LIST_IMPORT_PATH } from "@/drafts/paths";
 import type { Draft } from "@/drafts/store";
 import { saveItem, type ItemFormState } from "@/items/actions";
 import {
+  draftItemInput,
   itemFieldErrors,
   itemFormValues,
   itemInput,
@@ -151,7 +152,9 @@ export function ItemForm({
   }
 
   function checkFirst(event: FormEvent<HTMLFormElement>) {
-    const parsed = itemInput.safeParse(itemFormValues(new FormData(event.currentTarget)));
+    const parsed = (draft ? draftItemInput : itemInput).safeParse(
+      itemFormValues(new FormData(event.currentTarget)),
+    );
     if (parsed.success) {
       setLocalErrors(null);
       return;
@@ -287,8 +290,17 @@ export function ItemForm({
         {draft && <input type="hidden" name="draftId" value={draft.id} />}
         {!item && kid && <input type="hidden" name="kidId" value={kid.id} />}
         <Field
-          // A new wish starts from its link: one paste, and the rest fills in.
-          label={adding ? "Paste a product link" : "Product link"}
+          // A new wish starts from its link: one paste, and the rest fills in. A wish like "Socks"
+          // has none (#90); only an imported draft's link is required.
+          label={
+            draft ? (
+              "Product link"
+            ) : (
+              <>
+                {adding ? "Paste a product link" : "Product link"} <Optional />
+              </>
+            )
+          }
           htmlFor={`${id}-url`}
           error={errors.url}
           errorId={`${id}-url-error`}

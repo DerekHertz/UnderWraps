@@ -155,6 +155,32 @@ describe("my list editor", () => {
     expect(await myItems()).toEqual([]);
   });
 
+  it('a wish with no link, like "Socks", saves and loads; an edit can clear or add a link (#90)', async () => {
+    await founder("Ann");
+    const socks = { title: "Socks", url: "", price: "", note: "", image: "" };
+    expect(await saveItem({ status: "idle" }, form(socks))).toEqual({ status: "saved" });
+    const [added] = await myItems();
+    expect(added).toEqual({
+      id: added.id,
+      title: "Socks",
+      url: null,
+      priceCents: null,
+      note: null,
+      imageUrl: null,
+      priority: false,
+    });
+    const [row] = await db.select({ url: items.url }).from(items).where(eq(items.id, added.id));
+    expect(row).toEqual({ url: null });
+
+    const linked = { ...socks, itemId: added.id, url: "darntough.com/socks" };
+    expect(await saveItem({ status: "idle" }, form(linked))).toEqual({ status: "saved" });
+    expect((await myItems())[0].url).toBe("https://darntough.com/socks");
+    expect(await saveItem({ status: "idle" }, form({ ...linked, url: "  " }))).toEqual({
+      status: "saved",
+    });
+    expect((await myItems())[0].url).toBeNull();
+  });
+
   it("non-owner non-manager cannot mutate item", async () => {
     const { who: ann, token } = await founder("Ann");
     await saveItem({ status: "idle" }, form(SWEATER));

@@ -292,6 +292,12 @@ describe("cascades and checks", () => {
       code: PG.checkViolation,
       constraint: "items_url_http",
     });
+    // A wish may have no link at all (#90), but a link it has is http(s).
+    await addItem(db, owner, { title: "Socks", url: null });
+    expect(await pgError(addItem(db, owner, { url: "" }))).toEqual({
+      code: PG.checkViolation,
+      constraint: "items_url_http",
+    });
     expect(await pgError(addItem(db, owner, { priceCents: -1 }))).toEqual({
       code: PG.checkViolation,
       constraint: "items_price_nonnegative",
