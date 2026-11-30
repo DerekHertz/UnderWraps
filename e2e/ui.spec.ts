@@ -401,12 +401,14 @@ test("the viewer's bundle sits dead centre in the Account disc, and the disc and
   const bar = banner.locator(".appbar-in");
   const disc = banner.locator("a.me");
   const viewerBundle = banner.locator(".me-viewer svg");
-  const countdown = banner.locator(".appbar .days");
+  // The Christmas countdown, only there in the festive season.
+  const countdown = banner.locator(".days");
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const width of [900, 1100, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(LIST);
+      await page.goto(`${LIST}?season=xmas`);
+      await expect(page.locator("html")).toHaveAttribute("data-season", "xmas");
       const r = (await bar.boundingBox())!;
       const d = (await disc.boundingBox())!;
       const b = (await viewerBundle.boundingBox())!;
