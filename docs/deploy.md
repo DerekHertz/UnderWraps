@@ -1,13 +1,136 @@
-# Owner deployment and backfill
+# Deploy to Vercel and Neon
 
-Derek creates the external accounts and enters production secrets himself. Agents do not collect production credentials, write shared databases or perform production changes without his explicit authorization.
+This checklist takes the app from the GitHub repo to a live production URL. You create the accounts and enter every secret yourself. Nothing in this repo holds a secret value.
+
+`<domain>` is the production domain Vercel assigns on the first deploy (step 6), usually `<project>.vercel.app` for the project name you pick in step 4 (Vercel adds a suffix when the name is taken). This repo's own deploy is the Vercel project `underwraps` at `underwraps-family.vercel.app`. Google sign-in works only on a domain registered with Google, so you register it in step 7, once Vercel has shown you the real one.
+
+## 1. Create the Neon database
+
+1. At [console.neon.tech](https://console.neon.tech), create a project in **US East (N. Virginia)**, `us-east-1`, the region closest to Vercel's default.
+2. On the project dashboard, click **Connect**.
+3. With **Connection pooling** on, copy the connection string. Its host contains `-pooler`: this is the **pooled URL**.
+4. With **Connection pooling** off, copy it again. Its host has no `-pooler`: this is the **direct URL**.
+
+Keep both strings private until step 5. Never paste them into chat, an issue or a commit.
+
+The app reads the pooled URL (`DATABASE_URL`) through node-postgres; the pooler keeps many function instances from exhausting Postgres. Keep Vercel's **Fluid compute** on (the default): `attachDatabasePool` relies on it to close idle connections before an instance suspends. Migrations use the direct URL (`DATABASE_URL_UNPOOLED`), as Neon recommends for schema changes.
+
+## 2. Create the Google OAuth client
+
+1. At [console.cloud.google.com](https://console.cloud.google.com), create a project, for example `under-wraps`.
+2. Open **Google Auth Platform** (older consoles: **APIs & Services > OAuth consent screen**).
+3. Under **Branding**, set the app name (**Under Wraps**) and your support email.
+4. Under **Audience**, choose **External** and click **Publish app**, so any family member's Google account can sign in. The app asks only for name, email and profile photo, so Google requires no review.
+5. Under **Clients**, click **Create client** and choose **Web application**. Leave the origins and redirect URIs empty; step 7 adds them.
+6. Click **Create**. Copy the **Client ID** and **Client secret**.
+
+## 3. Generate `AUTH_SECRET`
+
+On a laptop with Node installed:
+
+```sh
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+Copy the 44-character output. Don't use `npx auth secret`: the npm `auth` package is now Better Auth's CLI, not Auth.js's.
+
+## 4. Import the repo into Vercel
+
+1. At [vercel.com](https://vercel.com), sign in with GitHub and click **Add New > Project**.
+2. Import `DerekHertz/UnderWraps` (or your fork).
+3. Set **Project Name** to your `<project>` name. Leave **Framework Preset** as **Next.js** and **Root Directory** as `./`.
+4. Leave **Build Command** alone: `vercel.json` sets it to `node scripts/vercel-build.mjs`.
+5. Open **Environment Variables** and add the variables from step 5 before you click **Deploy**.
+
+## 5. Set the environment variables
+
+Add each variable on the import screen, or later under **Settings > Environment Variables**.
+
+**Preview deployments must never receive the production `DATABASE_URL`** (or `DATABASE_URL_UNPOOLED`). Every variable except `ENABLE_EXPERIMENTAL_COREPACK` is scoped to **Production** only: clear the **Preview** and **Development** boxes. A preview build then has no database URL, so it can never read, write or migrate the production database. The build does not check this for you; the scoping is the guard.
+
+| Name                           | Value                           | Environments |
+| ------------------------------ | ------------------------------- | ------------ |
+| `DATABASE_URL`                 | Neon pooled URL (step 1.3)      | Production   |
+| `DATABASE_URL_UNPOOLED`        | Neon direct URL (step 1.4)      | Production   |
+| `AUTH_SECRET`                  | Output of step 3                | Production   |
+| `AUTH_GOOGLE_ID`               | Google Client ID (step 2.6)     | Production   |
+| `AUTH_GOOGLE_SECRET`           | Google Client secret (step 2.6) | Production   |
+| `ENABLE_EXPERIMENTAL_COREPACK` | `1`                             | All          |
+
+`ENABLE_EXPERIMENTAL_COREPACK=1` makes Vercel install with the pnpm version pinned in `package.json`. Optionally, change `sslmode=require` to `sslmode=verify-full` in both URLs: node-postgres already verifies the certificate for `require` but warns that its meaning will change.
+
+Never set these on Vercel:
+
+- `AUTH_TEST_MODE`: it turns on the test-only sign-in. A production build fails if it is set.
+- `GIFT_DEV_UI`: it builds the `/dev` design gallery into the app. A production build fails if it is set.
+- `AUTH_URL` and `AUTH_TRUST_HOST`: Auth.js reads the host from the request on Vercel, and an `AUTH_URL` would break sign-in on a second domain.
+
+If a required variable is missing or malformed, the build stops with `Invalid environment. Fix these and redeploy`, naming each variable but never its value, and the last good deployment stays live. The check is `src/env.ts`, run from `next.config.ts`.
+
+## 6. Deploy
+
+1. Confirm that **Automatically expose System Environment Variables** is checked (Vercel also calls it **Enable access to System Environment Variables**; it is on for new projects). The build reads `VERCEL_ENV` from it and fails with `VERCEL_ENV must be one of production, preview, development` without it.
+2. Click **Deploy**. A production build log ends with `Applying migrations (VERCEL_ENV=production)` and the drizzle-kit output; the first deploy creates every table.
+3. Open **Settings > Domains** and write down the production domain. This is `<domain>`. Google sign-in fails until step 7.
+
+How migrations run:
+
+- Every production deploy runs `next build`, then applies the pending migrations in `drizzle/` over `DATABASE_URL_UNPOOLED`, all in one transaction: if one fails, none apply, the build fails and the previous deployment keeps serving.
+- Preview deploys never migrate: `scripts/vercel-build.mjs` checks `VERCEL_ENV` before it reads any URL. A build with no `VERCEL_ENV` fails instead.
+- **Migrations are expand/contract.** A migration lands before the new code goes live, so the previous release runs briefly against the new schema. Add columns and tables first; drop or rename them only in a later release, after no deployed code reads them.
+
+## 7. Register the domain with Google
+
+1. In **Google Auth Platform > Clients**, open the client from step 2.
+2. Under **Authorized JavaScript origins**, add `https://<domain>`.
+3. Under **Authorized redirect URIs**, add `https://<domain>/api/auth/callback/google`, and optionally `http://localhost:3000/api/auth/callback/google` for local Google sign-in with `pnpm dev`.
+4. Click **Save**. A change can take from 5 minutes to a few hours to apply.
+
+Preview deployments get a new URL on every push, so they are not registered: Google sign-in works only on `<domain>`.
 
 ## 8. Check the live site
 
-Derek supplies phone and laptop Google sign-in screenshots for the outstanding human acceptance check.
+1. From a clone of the repo, run `pnpm smoke:prod https://<domain>`. Every line must say `PASS`. It sends only GET requests and checks that `/sign-in` and `/api/auth/providers` offer Google only (no test sign-in), that `/dev/ui` and a `/dev/img/` gallery photo answer 404, and that `/test/seed-list` signed out is a 404 or a redirect to this site's `/sign-in`.
+2. On a phone, open `https://<domain>`, sign in with Google, and create a family or join one with an invite link.
+3. On a laptop, open `https://<domain>` and sign in with Google.
 
-## Backfill link details
+## Backfill link details (one time)
 
-Derek runs the one-off production preview sweep himself. Do not turn it into cron or background refill. The [backfill CLI](../scripts/backfill-previews.mjs) owns its flags and validation.
+`pnpm backfill:previews` fills what is empty on wishes saved with a link before autofill could read their page: the price, the picture, and the name only when it is just the link itself. It uses the wish editor's lookup with the same safety checks, one page at a time, 1.5 seconds apart, at most 25 lookups per shop per run. When it stops at that limit, the report ends with `Not finished` and the command to continue (`--from <position>`). Without `--apply` it is a dry run that writes nothing. It never migrates; it stops if the database isn't at this checkout's latest migration. If someone edits a wish during a lookup, their edit wins. Run it yourself from a clone on your laptop; agents never handle production credentials.
 
-The original human setup walkthrough is preserved in the [existing ignored archive](../.agents/no-prose-work/before/tree/docs/deploy.md); it is historical, not a current provider-UI or API guarantee.
+1. Pull the production environment into a gitignored file:
+
+   ```sh
+   vercel env pull .env.production.local --environment=production
+   ```
+
+   If `DATABASE_URL` comes back empty (Vercel doesn't hand out Sensitive values), set it to the Neon pooled URL yourself.
+
+2. Dry run:
+
+   ```sh
+   pnpm backfill:previews --production
+   ```
+
+   With `--production` the database comes only from `DATABASE_URL` in `.env.production.local`, written out in full (user, host, database; a `$` in the password as `%24`). It refuses to run, before connecting, if your shell exports a different `DATABASE_URL` or any `PG…` variable (`PGHOST`, `PGDATABASE`, `PGSERVICE` and the rest); unset them. Once connected it prints `Connected: database "…" as role "…", schema public, Neon branch "br-…" (fingerprint …)`: the server's own answer, and a short hash of the cluster identity, database, role, schema, wishes table and Neon project and branch. **Write down the database, role, branch and fingerprint, and check the branch is production's as the Neon console names it**; a Neon branch (a preview's, say) copies everything else from its parent.
+
+3. Review the report: the counts and shop hosts should look right. Nothing has been written.
+
+4. Apply:
+
+   ```sh
+   pnpm backfill:previews --production --apply
+   ```
+
+   **Check the `Connected:` line before the run gets far. If the database, role, branch or fingerprint differs from the dry run you reviewed, press Ctrl+C and stop:** you are writing to a different database, or as a different role, than the one you reviewed. Find out why before running again. (The fingerprint also changes if the role gains or loses permission to read `pg_control_system()`; if nobody touched the database, ask whether anyone changed that role's privileges.) Each wish is written in its own transaction under its family's lock, so the app stays live.
+
+5. If the report ends with `Not finished`, run the command it prints (dry run first if you want), until it doesn't.
+6. Delete `.env.production.local`.
+
+Without `--production`, the script uses the same environment as `pnpm dev` (`.env.local`, or the local PGlite in `./.pglite`). It refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
+
+## Roll back
+
+- **Bad code.** In Vercel **Deployments**, choose the last good production deployment and click **Instant Rollback**.
+- **Bad migration.** A rollback does not undo a migration. Fix forward with a new migration. If data is damaged, use Neon's restore (**Branches > Restore**) to a time before the deploy; it drops every write made after that time.
+- **Leaked secret.** Create a new value (Google client secret, `AUTH_SECRET`, or a Neon role password), update it in Vercel, and redeploy.

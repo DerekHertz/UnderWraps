@@ -7,6 +7,6 @@ Report observed results and limitations. A passing check supports only the behav
 
 Derek handles production secrets. Get his explicit authorization for auth, payments, deletion, secrets, CI/branch protection, deployment or machine changes, and family members' personal-data changes. Use throwaway local databases; never write a shared database or operate the installed PostgreSQL service.
 
-For UI verification, read `.claude/skills/verify-gift-app/SKILL.md`. For deployment or production backfill, read `docs/deploy.md`. Before M3/AI work, read `.agents/decisions/D-012-m3-ai-held.md`.
+For UI verification, read `.claude/skills/verify-gift-app/SKILL.md`. For deployment or production backfill, read `docs/deploy.md`. M3/AI work (issue #60) is held: do not start it until Derek decides the provider, consent, kid names, caps and API key/spend limit.
 
 For CI changes, keep `.next/cache` out of caches. For public copy, do not invent testimonials, user counts, press or reviews.

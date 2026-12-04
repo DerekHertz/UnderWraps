@@ -1,4 +1,4 @@
-// Mutants of the two claim-redaction layers (D-002): each one leaks a claim to the list's owner, and
+// Mutants of the two claim-redaction layers: each one leaks a claim to the list's owner, and
 // the redaction suites must fail on every one of them. scripts/redaction-mutation.mjs applies them
 // to a scratch copy of the working tree, never to the checkout itself.
 
@@ -108,16 +108,23 @@ export function verdict(runs, mutants = MUTANTS) {
   return problems;
 }
 
-/** PGlite-only mutation runs cannot inherit a caller's real database or CI database requirement. */
+/**
+ * The environment for a mutation run: PGlite only, so it drops every input that could point a test
+ * at a real database (DATABASE_URL, DATABASE_URL_UNPOOLED, TEST_POSTGRES_URL and every PG* variable,
+ * which node-postgres reads) and GitHub Actions' CI worker default. Names match in any case, as
+ * Windows environment names do. The caller's object is not changed.
+ */
 export function mutationEnvironment(input) {
-  const env = { ...input };
-  for (const key of [
+  const strip = new Set([
     "DATABASE_URL",
     "DATABASE_URL_UNPOOLED",
     "TEST_POSTGRES_URL",
     "GITHUB_ACTIONS",
-  ]) {
-    delete env[key];
-  }
-  return env;
+  ]);
+  return Object.fromEntries(
+    Object.entries(input).filter(([key]) => {
+      const name = key.toUpperCase();
+      return !strip.has(name) && !name.startsWith("PG");
+    }),
+  );
 }

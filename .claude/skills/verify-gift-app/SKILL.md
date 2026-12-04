@@ -5,7 +5,7 @@ description: Use for local UI verification and visible-state checks in Under Wra
 
 # UI verification judgment
 
-Use fake `@example.test` users and disposable local data, never a deployed app. Run one verification server per checkout and drive only the server the run started. Stop an owned leftover by its identified process ID, never by process name.
+Use fake `@example.test` users and disposable local data, never a deployed app. `pnpm verify` serves on `VERIFY_PORT` (default 3200); ports 3100 and 3101 belong to `pnpm test:e2e`. Run one verification server per checkout and drive only the server the run started. Stop an owned leftover by its identified process ID, never by process name.
 
 Drive the real UI and assert the resulting state; test-only sign-in and `/test/my-claims` are the existing approved shortcuts. Other test-only routes supply evidence, not substitutes for the user action being claimed. Never weaken a step to make it pass.
 

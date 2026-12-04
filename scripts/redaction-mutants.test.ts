@@ -71,6 +71,22 @@ describe("redaction mutants", () => {
     expect(input.TEST_POSTGRES_URL).toBe("must-not-reach-test");
   });
 
+  it("strips every PG* variable, which node-postgres reads to pick a server", () => {
+    const input = {
+      PGHOST: "shared.example",
+      PGPORT: "5432",
+      PGDATABASE: "neondb",
+      PGUSER: "neondb_owner",
+      PGPASSWORD: "must-not-reach-test",
+      PGSERVICE: "prod",
+      PGSSLMODE: "require",
+      PGOPTIONS: "-c search_path=x",
+      PATH: "kept",
+      NPGSQL: "kept, not a PG* name",
+    };
+    expect(mutationEnvironment(input)).toEqual({ PATH: "kept", NPGSQL: "kept, not a PG* name" });
+  });
+
   it("fail when the unmutated suites already fail, or a mutant never ran", () => {
     const red = { ...control, exitCode: 1, failedSuites: ["src/db/claims.test.ts"] };
     expect(verdict([red, ...killed])[0]).toMatch(/^control: the unmutated suites fail/);
