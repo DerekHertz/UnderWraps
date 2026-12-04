@@ -67,12 +67,12 @@ function clothTextRules() {
   });
 }
 
-/** Every text-on-background pair the components use, in DESIGN.md's palette. */
+/** Every text-on-background pair the components use, in the original design's palette. */
 const TEXT_PAIRS: Array<[text: string, background: string, use: string]> = [
   ["ink", "ground", "body and headings on the page"],
   ["ink", "surface", "body and headings in panels"],
   ["ink", "sunk", "the chosen segment's neighbours, quiet-button hover"],
-  ["ink-soft", "ground", "secondary text on the page (7:1 in DESIGN.md)"],
+  ["ink-soft", "ground", "secondary text on the page (7:1 target)"],
   ["ink-soft", "surface", "secondary text in panels"],
   ["ink-soft", "sunk", "segmented options, disabled buttons"],
   ["on-primary", "primary", "primary button, the 'you're getting' chip"],
@@ -115,7 +115,7 @@ describe("design tokens", () => {
     ).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("holds DESIGN.md's colours", () => {
+  it("holds the approved token colours", () => {
     expect(token("color-ground")).toBe("#eef1f6");
     expect(token("color-surface")).toBe("#ffffff");
     expect(token("color-sunk")).toBe("#e2e6ee");
@@ -154,7 +154,7 @@ describe("design tokens", () => {
     expect(token("duration-open-after")).toBe(`${OPEN_AFTER_MS}ms`);
     expect(token("duration-sheet")).toBe(`${SHEET_MS}ms`);
     expect(token("duration-reduced")).toBe(`${REDUCED_MS}ms`);
-    // DESIGN.md "The untie": clip-path over 0.5s, the wish opens after 380ms.
+    // The untie: clip-path over 0.5s, the wish opens after 380ms.
     expect(UNTIE_MS).toBe(500);
     expect(OPEN_AFTER_MS).toBe(380);
     expect(REDUCED_MS).toBeLessThanOrEqual(150);
@@ -211,7 +211,7 @@ describe("white text on every dye's cloth header", () => {
     });
   });
 
-  it("keeps DESIGN.md's 80% middle wherever that already clears 4.5:1", () => {
+  it("keeps an 80% middle wherever that already clears 4.5:1", () => {
     const mids = Object.fromEntries(DYE_NAMES.map((d) => [d, headerWash(d).mid]));
     expect(mids).toMatchInlineSnapshot(`
       {
@@ -237,7 +237,7 @@ describe("white text on every dye's cloth header", () => {
 });
 
 describe("state chips on every dye", () => {
-  // DESIGN.md: every wrap state has a text chip, so meaning never rests on the cloth alone, and the
+  // Original design: every wrap state has a text chip, so meaning never rests on the cloth alone, and the
   // chip has to read wherever it lands. A chip sits on a bundle's mat or flap, in any of the nine
   // dyes, over the dye itself or a line of its tint. Each chip's background is laid over each of
   // those and its text checked against the result, in both modes, for both chips: someone else's

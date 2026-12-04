@@ -88,7 +88,7 @@ describe("assertValidEnv", () => {
     expect(message.split("\n").slice(1)).toEqual([
       "- DATABASE_URL must be a postgresql:// connection string",
       "- DATABASE_URL_UNPOOLED is required in production (VERCEL_ENV=production)",
-      "- AUTH_SECRET must be at least 32 characters (docs/deploy.md shows how to generate one)",
+      "- AUTH_SECRET must be at least 32 characters",
       "- AUTH_GOOGLE_ID is required in production (VERCEL_ENV=production)",
       "- AUTH_GOOGLE_SECRET is required in production (VERCEL_ENV=production)",
     ]);

@@ -1,5 +1,5 @@
 /*
- * The wish bundle and the pile (DESIGN.md "The wish bundle"), ported from the `.pile`, `.wrap` and
+ * The wish bundle and the pile, ported from the `.pile`, `.wrap` and
  * `.opened` rules in mockups/under-wraps-r2/_tools/css.mjs. Bundle.tsx renders the markup; state
  * lives in data attributes: data-form (open, chip-in, claimed, bought) and data-state (tied,
  * untying, untied). The cloth is --cloth-bg, set once on the pile (the owner's) and again on a

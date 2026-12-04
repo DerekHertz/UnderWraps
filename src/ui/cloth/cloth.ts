@@ -1,7 +1,7 @@
 import { contrastRatio } from "../contrast";
 
 /**
- * The cloth system (DESIGN.md "Their Cloth"): nine traditional dyes, seven tonal patterns, and the one
+ * The cloth system: nine traditional dyes, seven tonal patterns, and the one
  * cloth each person owns. Ported from mockups/under-wraps-r2/_tools/cloth.mjs; keep the two in step.
  *
  * Pure strings and numbers, so server components, client components and tests share one definition.
@@ -176,9 +176,9 @@ export function overlay(top: string, under: string, a: number): string {
 }
 
 /**
- * The cloth header's wash (DESIGN.md "Cloth header"): the dye laid over the 3x pattern, opaque and
+ * The cloth header's wash: the dye laid over the 3x pattern, opaque and
  * darkened at the top (93% dye, 7% black) and bottom (86%, 14% black), most see-through in the
- * middle so the cloth shows tone on tone. DESIGN.md's middle is 80%, but over a pattern line that
+ * middle so the cloth shows tone on tone. The original design's middle is 80%, but over a pattern line that
  * leaves white text under 4.5:1 on the three lightest dyes (kaki, karashi, fuji), so each dye's
  * middle is the least opacity from 80% up at which white text over its lightest pixel, the pattern's
  * own tint, still reaches 4.5:1. tokens.test.ts holds every dye to it.

@@ -3,7 +3,7 @@ import { PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants"
 import { assertValidEnv } from "./src/env";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  agentRules: false,
   cacheComponents: true,
   partialPrefetching: true,
   // PGlite loads its wasm and data files with `new URL(..., import.meta.url)`, which breaks when

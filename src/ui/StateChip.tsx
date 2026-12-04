@@ -3,7 +3,7 @@ import { cx } from "./cx";
 import { Icon } from "./icons";
 
 /**
- * A state chip (DESIGN.md "State chips"): the chip colour (white by day, snow-white at night) with
+ * A state chip: the chip colour (white by day, snow-white at night) with
  * its ink for someone else's claim ("Marcus has it"), night ink with white and a thin white ring for
  * yours ("Yours", "You + 2 chipping in"). Bought leads with a check. 7px corners. Opaque, so its
  * text contrast doesn't depend on the cloth under it (tokens.test.ts checks every dye anyway).

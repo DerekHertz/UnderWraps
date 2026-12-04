@@ -16,7 +16,7 @@ export type OwnerWish = BundleWish & {
 };
 
 /**
- * A wish on its owner's own pile (DESIGN.md: "The owner view uses the Open form for every wish,
+ * A wish on its owner's own pile (Original design: "The owner view uses the Open form for every wish,
  * always"): open, in the owner's cloth, no chip, no flap, and the same untie for every wish. Its props
  * have nowhere to put claim data. The editor owns `state` and the untie's timer (MyListEditor), so
  * opening anything else cancels an untie that hasn't finished; a tap here only calls `onOpen`.

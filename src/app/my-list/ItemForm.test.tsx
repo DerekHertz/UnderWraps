@@ -290,7 +290,7 @@ describe("an imported draft (#59)", () => {
 });
 
 describe("the preview of how givers will see it", () => {
-  // DESIGN.md: "The owner view uses the Open form for every wish, always." The preview in the
+  // Original design: "The owner view uses the Open form for every wish, always." The preview in the
   // new-wish and edit sheet is the owner's own bundle, so it must say nothing of a claim, even if
   // a wish handed to the form somehow carried one.
   const CLOTH: Cloth = { pattern: "seigaiha", dye: "beni" };

@@ -74,7 +74,7 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
             Add a kid and their list shows up on the family home, with you as its keeper.
           </EmptyState>
         ) : (
-          // People are rows in one white panel (DESIGN.md "Panels and people"): each kid's bundle
+          // People are rows in one white panel: each kid's bundle
           // and name, then what you can do with their list. The actions sit under the name until
           // the panel itself (not the window: the Add a kid rail shares it) has room for both.
           <ul

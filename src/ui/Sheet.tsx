@@ -27,7 +27,7 @@ function tabStops(root: HTMLElement): HTMLElement[] {
 
 /**
  * A modal surface (src/ui/sheet.css). "dialog": a bottom sheet under 640px, a centred 480px dialog
- * above. "panel", the opened wish (DESIGN.md "Layout"): a bottom sheet on a phone, a 460px panel
+ * above. "panel", the opened wish: a bottom sheet on a phone, a 460px panel
  * from the right from 900px up; under reduced motion it simply appears.
  *
  * Built on <dialog>.showModal(), so the page behind is inert. Focus moves to the element marked

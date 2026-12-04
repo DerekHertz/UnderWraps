@@ -1,5 +1,5 @@
 /**
- * Text inputs (DESIGN.md "Inputs"): white, a 1.5px line border, 11px corners, at least 48px tall,
+ * Text inputs: white, a 1.5px line border, 11px corners, at least 48px tall,
  * a berry caret (globals.css). An invalid field takes a berry border; its message says why.
  */
 export const FIELD =

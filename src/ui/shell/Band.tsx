@@ -5,7 +5,7 @@ import { cx } from "../cx";
 import { Icon } from "../icons";
 
 /**
- * The cloth header band at the top of a page (DESIGN.md "Cloth header"): the night sky (with the
+ * The cloth header band at the top of a page: the night sky (with the
  * winter layer's snow) on the family home and the welcome screens, or a person's cloth, its pattern
  * at 3x under a wash of their dye. It leaves room at the top for the brand bar (AppBar) and holds
  * the back link and the page's one display title in white.

@@ -1,9 +1,12 @@
-<!-- BEGIN:nextjs-agent-rules -->
+# Working boundary
 
-## This is NOT the Next.js you know
+Keep work within the requested task and preserve unrelated changes.
+Do not publish, merge, deploy, change machine settings, or use shared production data without the user's authorization.
+Use disposable local data for checks. Never expose secrets.
+Report observed results and limitations. A passing check supports only the behavior it exercised.
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+Derek handles production secrets. Get his explicit authorization for auth, payments, deletion, secrets, CI/branch protection, deployment or machine changes, and family members' personal-data changes. Use throwaway local databases; never write a shared database or operate the installed PostgreSQL service.
 
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+For UI verification, read `.claude/skills/verify-gift-app/SKILL.md`. For deployment or production backfill, read `docs/deploy.md`. Before M3/AI work, read `.agents/decisions/D-012-m3-ai-held.md`.
 
-<!-- END:nextjs-agent-rules -->
+For CI changes, keep `.next/cache` out of caches. For public copy, do not invent testimonials, user counts, press or reviews.

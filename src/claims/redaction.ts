@@ -79,7 +79,7 @@ function groupAsSeenBy(claim: VisibleClaim, viewer: Viewer, byMe: boolean): Item
 }
 
 /**
- * Whose cloth each claimed wish is tied in on a giver's pile (DESIGN.md "The wish bundle"): the
+ * Whose cloth each claimed wish is tied in on a giver's pile: the
  * claimer's, the organizer's for a group gift. It comes from the claimer's id without carrying it,
  * and is the same cloth the whole family already sees on that person's bundle. The owner gets an
  * empty map: their pile shows every wish open, in their own cloth.

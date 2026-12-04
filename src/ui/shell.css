@@ -1,5 +1,5 @@
 /*
- * The shell (DESIGN.md "Layout"), ported from mockups/under-wraps-r2/_tools/css.mjs: a cloth header
+ * The shell, ported from mockups/under-wraps-r2/_tools/css.mjs: a cloth header
  * band holding the brand bar and the page title, then a snow sheet that overlaps the band by 28px
  * with 26px top corners. Phone (< 900px) gets a fixed four-tab bar; desktop gets links in the
  * brand bar and content capped at 1200px. src/ui/shell/ renders it.

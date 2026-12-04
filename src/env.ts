@@ -48,12 +48,7 @@ const base = z.object({
 const production = {
   DATABASE_URL: required(neonUrl),
   DATABASE_URL_UNPOOLED: required(neonUrl),
-  AUTH_SECRET: required(
-    requiredString.min(
-      32,
-      "must be at least 32 characters (docs/deploy.md shows how to generate one)",
-    ),
-  ),
+  AUTH_SECRET: required(requiredString.min(32, "must be at least 32 characters")),
   AUTH_GOOGLE_ID: required(requiredString),
   AUTH_GOOGLE_SECRET: required(requiredString),
   GIFT_DEV_UI: absent(`${IN_PRODUCTION}: it builds the /dev design gallery into the app`),

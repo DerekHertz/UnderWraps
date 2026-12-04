@@ -3,7 +3,7 @@ import { clothBackground, type Cloth } from "../cloth/cloth";
 import { cx } from "../cx";
 
 /**
- * The pile of wish bundles (DESIGN.md "Layout"): two columns on a phone with 36px between rows for
+ * The pile of wish bundles: two columns on a phone with 36px between rows for
  * the knots, `repeat(auto-fill, minmax(212px, 1fr))` on desktop. Children are bundles (each its own
  * <li>); `after` sits in the grid after them but outside the list, like the owner's Add tile.
  *

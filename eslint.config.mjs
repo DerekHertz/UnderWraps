@@ -8,9 +8,6 @@ const eslintConfig = defineConfig([
   ...nextTs,
   prettier,
   {
-    // Claims, and who chipped in on them (#52), are hidden from the list owner
-    // (#9). Outside the db and claims modules, read them only through
-    // claimsVisibleTo(db, viewer, owner).
     files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
     ignores: ["src/db/**", "src/claims/**"],
     rules: {
@@ -32,6 +29,7 @@ const eslintConfig = defineConfig([
     },
   },
   globalIgnores([
+    ".agents/**",
     ".next/**",
     "out/**",
     "build/**",

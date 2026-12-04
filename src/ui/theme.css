@@ -1,9 +1,7 @@
 /*
- * Design tokens: "Their Cloth" (DESIGN.md, approved 28 Nov 2026). DESIGN.md's frontmatter is the
- * source of truth; mockups/under-wraps-r2/_tools/css.mjs is the reference build.
+ * "Their Cloth" design tokens. The reference build is mockups/under-wraps-r2/_tools/css.mjs.
  *
- * Tailwind's default palette, radii, shadows and easings are cleared so components can only use
- * these. Components never use ad-hoc hex: if a colour is missing, add a token here first.
+ * Tailwind's default palette, radii, shadows and easings are cleared here.
  * The semantic colours (ground, surface, ink…) flip for dark mode in the block at the end; fixed
  * colours (night-ink, the dyes) don't. src/ui/tokens.test.ts reads this file to check AA contrast in
  * both modes, and the motion durations.
@@ -73,7 +71,7 @@
   --font-display: var(--font-kaisei-opti), "Hiragino Mincho ProN", Georgia, serif;
   --font-body: var(--font-albert-sans), system-ui, sans-serif;
 
-  /* Scale (DESIGN.md typography): caption 12.5–14.5 · label 15 · body 16 · title 21 · headline 25 ·
+  /* Scale (typography): caption 12.5–14.5 · label 15 · body 16 · title 21 · headline 25 ·
      display clamp(34–52). Kaisei Opti only sets names: titles, the wordmark, opened-wish prices. */
   --text-meta: 12.5px; /* state chips */
   --text-meta--line-height: 1.2;
