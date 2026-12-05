@@ -2,7 +2,7 @@
 // Copies the working tree (uncommitted edits included, ignored files left out) to a scratch folder
 // in the OS temp dir, runs the suites there unmutated and once per mutant (scripts/redaction-
 // mutants.mjs), deletes the folder, and exits 0 only when the control passes and every mutant is
-// killed. The checkout is only read.
+// killed. The checkout is only read: the suites run on one worker with Vitest's caches off.
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -60,7 +60,11 @@ try {
         path.join(root, "node_modules", "vitest", "vitest.mjs"),
         "run",
         ...SUITES,
-        "--maxWorkers=2",
+        // One worker: the outer `pnpm test` already runs its own. No results cache or module cache:
+        // node_modules is the checkout's (linked above), so either would write into it.
+        "--maxWorkers=1",
+        "--no-cache",
+        "--no-fsModuleCache",
         "--reporter=json",
         `--outputFile=${report}`,
       ],

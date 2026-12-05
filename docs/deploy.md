@@ -98,7 +98,22 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 
 `pnpm backfill:previews` fills what is empty on wishes saved with a link before autofill could read their page: the price, the picture, and the name only when it is just the link itself. It uses the wish editor's lookup with the same safety checks, one page at a time, 1.5 seconds apart, at most 25 lookups per shop per run. When it stops at that limit, the report ends with `Not finished` and the command to continue (`--from <position>`). Without `--apply` it is a dry run that writes nothing. It never migrates; it stops if the database isn't at this checkout's latest migration. If someone edits a wish during a lookup, their edit wins. Run it yourself from a clone on your laptop; agents never handle production credentials.
 
-1. Pull the production environment into a gitignored file:
+1. In the clone, run `pnpm install`. Install the Vercel CLI and sign in; the repo doesn't ship it:
+
+   ```sh
+   npm i -g vercel
+   vercel login
+   ```
+
+2. Link the clone to the production project. A fresh clone has no `.vercel/project.json`, so `vercel env pull` has nothing to pull from until you do:
+
+   ```sh
+   vercel link --project underwraps
+   ```
+
+   Pick the team that owns `underwraps` when asked (for your own copy, your `<project>` from step 4). It writes `.vercel/`, which is gitignored.
+
+3. Pull the production environment into `.env.production.local`, the file `--production` reads. It is gitignored (`.env.*`), so it can't be committed, but it holds production secrets:
 
    ```sh
    vercel env pull .env.production.local --environment=production
@@ -106,7 +121,7 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 
    If `DATABASE_URL` comes back empty (Vercel doesn't hand out Sensitive values), set it to the Neon pooled URL yourself.
 
-2. Dry run:
+4. Dry run:
 
    ```sh
    pnpm backfill:previews --production
@@ -114,9 +129,9 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 
    With `--production` the database comes only from `DATABASE_URL` in `.env.production.local`, written out in full (user, host, database; a `$` in the password as `%24`). It refuses to run, before connecting, if your shell exports a different `DATABASE_URL` or any `PG…` variable (`PGHOST`, `PGDATABASE`, `PGSERVICE` and the rest); unset them. Once connected it prints `Connected: database "…" as role "…", schema public, Neon branch "br-…" (fingerprint …)`: the server's own answer, and a short hash of the cluster identity, database, role, schema, wishes table and Neon project and branch. **Write down the database, role, branch and fingerprint, and check the branch is production's as the Neon console names it**; a Neon branch (a preview's, say) copies everything else from its parent.
 
-3. Review the report: the counts and shop hosts should look right. Nothing has been written.
+5. Review the report: the counts and shop hosts should look right. Nothing has been written.
 
-4. Apply:
+6. Apply:
 
    ```sh
    pnpm backfill:previews --production --apply
@@ -124,8 +139,8 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 
    **Check the `Connected:` line before the run gets far. If the database, role, branch or fingerprint differs from the dry run you reviewed, press Ctrl+C and stop:** you are writing to a different database, or as a different role, than the one you reviewed. Find out why before running again. (The fingerprint also changes if the role gains or loses permission to read `pg_control_system()`; if nobody touched the database, ask whether anyone changed that role's privileges.) Each wish is written in its own transaction under its family's lock, so the app stays live.
 
-5. If the report ends with `Not finished`, run the command it prints (dry run first if you want), until it doesn't.
-6. Delete `.env.production.local`.
+7. If the report ends with `Not finished`, run the command it prints (dry run first if you want), until it doesn't.
+8. Delete `.env.production.local`. The script only reads it; nothing else needs it afterward.
 
 Without `--production`, the script uses the same environment as `pnpm dev` (`.env.local`, or the local PGlite in `./.pglite`). It refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
 
