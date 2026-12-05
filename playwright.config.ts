@@ -32,6 +32,8 @@ export default defineConfig({
   // Compiles the test sign-in server's routes before the first test (e2e/warm-up.ts).
   globalSetup: "./e2e/warm-up.ts",
   fullyParallel: true,
+  // Local runs share a desktop (even with CI=1): one worker unless GitHub Actions or `--workers`.
+  workers: process.env.GITHUB_ACTIONS ? undefined : 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",

@@ -271,10 +271,6 @@ export const items = pgTable(
  * The claimer is also the gift's organizer (#52): only they mark it bought,
  * open or close it to chip-in, or unclaim it. `boughtAt` and `chipInOpen`, like
  * the contributors in `claimContributors`, are claim data.
- *
- * Never select from this table directly outside src/db and src/claims; read
- * claims through `claimsVisibleTo` (src/db/claims.ts), which takes the viewer
- * and hides claims on the viewer's own list. ESLint enforces the import ban.
  */
 export const claims = pgTable(
   "claims",

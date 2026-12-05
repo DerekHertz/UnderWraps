@@ -1,5 +1,5 @@
 /**
- * The winter layer (DESIGN.md "Winter layer"): slow snow on the night-sky heroes, the pine sprig
+ * The winter layer: slow snow on the night-sky heroes, the pine sprig
  * beside every knot, and the days-to-Christmas line in the brand bar. Every piece carries `.xmas`
  * and shows only while html[data-season="xmas"] (src/ui/season.css), so this one switch removes the
  * whole layer. Turn it off after the season.

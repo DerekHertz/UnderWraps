@@ -5,3 +5,4 @@ playwright-report/
 test-results/
 AGENTS.md
 mockups/under-wraps-r2/*.html
+.agents/

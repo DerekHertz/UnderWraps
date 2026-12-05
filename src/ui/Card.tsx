@@ -3,7 +3,7 @@ import { cx } from "./cx";
 import { clothClass, type Cloth } from "./gift";
 
 /**
- * A panel (DESIGN.md "Panels"): white, 18px corners, nearly flat on the snow. Never nested. With
+ * A panel: white, 18px corners, nearly flat on the snow. Never nested. With
  * `cloth`, a strip of that cloth runs down the left edge (the owner's list editor, until #71).
  */
 export function Card({

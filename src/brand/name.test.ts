@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -31,8 +31,10 @@ const TEXT = /\.([mc]?[jt]sx?|css|md|svg|json|webmanifest|txt|html|xml)$/;
 const scanned = [
   ...files(join(root, "src")).filter((f) => TEXT.test(f) && !/\.test\.[mc]?[jt]sx?$/.test(f)),
   ...files(join(root, "public")).filter((f) => TEXT.test(f)),
-  join(root, "README.md"),
-  ...files(join(root, "docs")).filter((f) => f.endsWith(".md")),
+  ...[join(root, "README.md")].filter(existsSync),
+  ...(existsSync(join(root, "docs")) ? files(join(root, "docs")) : []).filter((f) =>
+    f.endsWith(".md"),
+  ),
 ];
 
 describe("the old name is gone from everything users see (#65)", () => {

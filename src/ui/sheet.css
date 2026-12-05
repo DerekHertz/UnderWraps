@@ -69,7 +69,7 @@
 
 /*
  * The panel (Sheet variant="panel"): the opened wish. A bottom sheet on a phone, a 460px panel from
- * the right from 900px up (DESIGN.md "Layout"). Under reduced motion it simply appears.
+ * the right from 900px up. Under reduced motion it simply appears.
  */
 .sheet.sheet-panel {
   width: 100%;

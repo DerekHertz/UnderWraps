@@ -4,7 +4,7 @@ import { firstName } from "@/lists/labels";
 import { formatPrice } from "../gift";
 
 /**
- * How a wish is wrapped on a giver's pile (DESIGN.md "The wish bundle"): how tightly it's tied says
+ * How a wish is wrapped on a giver's pile: how tightly it's tied says
  * how spoken-for it is, and whose cloth it wears says who has it. Every form but open carries a text
  * chip, so the meaning never rests on the wrap's shape or colour alone.
  *

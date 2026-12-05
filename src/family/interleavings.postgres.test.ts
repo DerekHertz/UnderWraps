@@ -124,7 +124,6 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
   beforeAll(async () => {
     testDb = await createTestDatabase(serverUrl!, { poolMax: 8 });
     ({ pool, db } = testDb);
-    // Every write below, fixtures included, must hold its family's lock in the right mode.
     await installFamilyLockGuard(db);
     [a, b] = [await openSession(testDb), await openSession(testDb)];
     // The order a cascade visits rows in is the planner's choice. On a small table (Codex's repro)

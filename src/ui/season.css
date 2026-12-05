@@ -1,5 +1,5 @@
 /*
- * The winter layer (DESIGN.md). Everything seasonal carries .xmas and exists only while
+ * The winter layer. Everything seasonal carries .xmas and exists only while
  * html[data-season="xmas"]; WINTER in src/ui/winter/winter.ts sets it. The base never depends on it:
  * this one rule removes the whole layer.
  */

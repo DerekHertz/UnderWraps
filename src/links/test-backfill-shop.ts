@@ -41,7 +41,6 @@ export type Shop = {
   close(): Promise<void>;
 };
 
-/** Ports the task's other servers use: never listen on these. */
 const RESERVED = new Set([55477]);
 
 export async function openShop(): Promise<Shop> {

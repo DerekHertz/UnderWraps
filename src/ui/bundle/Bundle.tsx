@@ -7,7 +7,7 @@ import { ProductImage } from "../ProductImage";
 import { StateChip } from "../StateChip";
 import type { BundleWish, WrapForm } from "./wrap";
 
-// The wish bundle (DESIGN.md "The wish bundle", mockups/under-wraps-r2 `wish()` in build.mjs): a
+// The wish bundle (mockups/under-wraps-r2 `wish()` in build.mjs): a
 // cloth mat around a square photo window, a knot on its top edge, the title and price below on the
 // page ground. The form says how tightly it's tied; src/ui/bundle/bundle.css draws each one and the
 // untie. OwnerBundle and GiverBundle drive it; neither page renders this directly.

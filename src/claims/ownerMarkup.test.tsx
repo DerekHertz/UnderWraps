@@ -13,7 +13,7 @@ import { claimedBy, claimedByMe } from "@/ui/claim";
 import { clothFor } from "@/ui/cloth/cloth";
 import { MyListEditor } from "@/app/my-list/MyListEditor";
 
-// DESIGN.md's hard rule (#71): the owner sees every wish open, in their own cloth, whatever has happened
+// The original design's hard rule (#71): the owner sees every wish open, in their own cloth, whatever has happened
 // to it. The owner's page is rendered from the owner DTO (getListView, as /my-list reads it) on a
 // fresh PGlite database, with nothing claimed, then claimed, then bought as a group gift with a
 // contributor, and the markup must not change by a single character. Rendered to static markup, as

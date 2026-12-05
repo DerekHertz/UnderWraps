@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page, type TestInfo } from "@playwright/test";
+import { stepAt, stepsNotRun, type StepId } from "./manifest";
 
 /** This run's own directory, made fresh by the runner (scripts/verify.mjs); screenshots and results land here. */
 if (!process.env.VERIFY_RUN_DIR) throw new Error("Run this through `pnpm verify`.");
@@ -44,9 +45,10 @@ async function screenshot(page: Page, file: string) {
 
 /**
  * Records one result per journey step and viewport, with a screenshot of the page the step ends
- * on. A failing step keeps going when the later steps don't depend on it (`blocking: false`),
+ * on. Titles, order and blocking come from verify/manifest.ts; a step called out of that order
+ * fails. A failing step keeps going when the later steps don't depend on it (`blocking: false`),
  * otherwise the rest are reported as skipped. `finish()` writes results/<viewport>.json for
- * scripts/verify.mjs and fails the test if any step failed.
+ * scripts/verify.mjs and fails the test if any step failed or never ran.
  */
 export function recorder(testInfo: TestInfo) {
   const viewport = testInfo.project.name;
@@ -55,14 +57,18 @@ export function recorder(testInfo: TestInfo) {
   const results: StepResult[] = [];
   let blockedBy: string | null = null;
 
-  async function step(
-    id: string,
-    title: string,
-    page: Page,
-    run: () => Promise<void>,
-    { blocking = true }: { blocking?: boolean } = {},
-  ) {
+  async function step(id: StepId, page: Page, run: () => Promise<void>) {
     const n = results.length + 1;
+    let spec;
+    try {
+      spec = stepAt(n, id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      results.push({ n, id, title: id, viewport, status: "fail", ms: 0, error: message });
+      blockedBy ??= `${n} ${id}`;
+      return;
+    }
+    const { title, blocking } = spec;
     const base = { n, id, title, viewport };
     if (blockedBy) {
       results.push({ ...base, status: "skipped", ms: 0, error: `blocked by ${blockedBy}` });
@@ -110,6 +116,10 @@ export function recorder(testInfo: TestInfo) {
   }
 
   function finish() {
+    for (const { n, id } of stepsNotRun(results.map((r) => r.id))) {
+      const error = "the journey never ran this step";
+      results.push({ n, id, title: id, viewport, status: "fail", ms: 0, error });
+    }
     mkdirSync(path.join(ARTIFACTS, "results"), { recursive: true });
     writeFileSync(
       path.join(ARTIFACTS, "results", `${viewport}.json`),

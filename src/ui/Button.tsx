@@ -11,7 +11,7 @@ export type ButtonVariant =
   "primary" | "quiet" | "on-cloth" | "quiet-on-cloth" | "plain" | "plain-on-cloth";
 export type ButtonSize = "md" | "sm";
 
-// 11px corners, never a pill (DESIGN.md "Buttons"). A press scales to 0.98.
+// 11px corners, never a pill. A press scales to 0.98.
 const BASE =
   "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control border-[1.5px] font-body font-semibold leading-none no-underline cursor-pointer transition-[background-color,transform] duration-150 ease-out active:scale-[.98] disabled:cursor-not-allowed disabled:active:scale-100";
 
@@ -23,7 +23,6 @@ const VARIANTS: Record<ButtonVariant, string> = {
     "border-line bg-transparent text-ink hover:bg-sunk disabled:text-ink-soft disabled:hover:bg-transparent",
   "on-cloth": "border-white bg-white text-night-ink hover:bg-snow disabled:opacity-70",
   // On a cloth, hover darkens: a white wash would drop white under 4.5:1 on the lightest dyes
-  // (DESIGN.md "Navigation").
   "quiet-on-cloth":
     "border-white bg-transparent text-white hover:bg-cloth-shade disabled:opacity-70 disabled:hover:bg-transparent",
   plain: "border-transparent bg-transparent text-ink hover:bg-sunk disabled:text-ink-soft",

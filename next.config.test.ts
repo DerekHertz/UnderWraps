@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { syncAgentRulesForDev } from "next/dist/server/lib/app-info-log";
 import {
   PHASE_DEVELOPMENT_SERVER,
   PHASE_PRODUCTION_BUILD,
@@ -34,5 +38,55 @@ describe("next.config.ts", () => {
   it("marks a production build, so the built app keeps test sign-in off", () => {
     vi.stubEnv("AUTH_TEST_MODE", "");
     expect(config(PHASE_PRODUCTION_BUILD).env).toEqual({ GIFT_PRODUCTION_BUILD: "1" });
+  });
+});
+
+describe("development agent instructions", () => {
+  const policy = "# Project policy\n\nUse disposable local data.\n";
+
+  beforeEach(() => {
+    vi.stubEnv("AI_AGENT", "codex");
+  });
+
+  async function inTemporaryProject(check: (directory: string) => Promise<void>) {
+    const directory = await mkdtemp(join(tmpdir(), "gift-agent-rules-"));
+    try {
+      await check(directory);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  it("keeps project instructions unchanged across development syncs", async () => {
+    await inTemporaryProject(async (directory) => {
+      const instructions = join(directory, "AGENTS.md");
+      await writeFile(instructions, policy);
+      for (let sync = 0; sync < 2; sync++) {
+        await syncAgentRulesForDev(
+          directory,
+          config(PHASE_DEVELOPMENT_SERVER).agentRules !== false,
+        );
+        expect(await readFile(instructions, "utf8")).toBe(policy);
+      }
+    });
+  });
+
+  it("removes previously generated Next rules while preserving project instructions", async () => {
+    await inTemporaryProject(async (directory) => {
+      const instructions = join(directory, "AGENTS.md");
+      await writeFile(instructions, policy);
+      await syncAgentRulesForDev(directory, true);
+      expect(await readFile(instructions, "utf8")).toContain("<!-- BEGIN:nextjs-agent-rules -->");
+
+      await syncAgentRulesForDev(directory, config(PHASE_DEVELOPMENT_SERVER).agentRules !== false);
+      expect(await readFile(instructions, "utf8")).toBe(policy);
+    });
+  });
+
+  it("does not create instructions in a project without an AGENTS file", async () => {
+    await inTemporaryProject(async (directory) => {
+      await syncAgentRulesForDev(directory, config(PHASE_DEVELOPMENT_SERVER).agentRules !== false);
+      expect(await readdir(directory)).not.toContain("AGENTS.md");
+    });
   });
 });
