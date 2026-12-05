@@ -113,7 +113,7 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 
    Pick the team that owns `underwraps` when asked (for your own copy, your `<project>` from step 4). It writes `.vercel/`, which is gitignored.
 
-3. Pull the production environment into `.env.production.local`, the file `--production` reads. It is gitignored (`.env.*`), so it can't be committed, but it holds production secrets:
+3. Pull the production environment into `.env.production.local`, the file `--production` reads. Git ignores it by default (`.env.*`), but it holds production secrets, so never force-add it:
 
    ```sh
    vercel env pull .env.production.local --environment=production
