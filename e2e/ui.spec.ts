@@ -393,6 +393,38 @@ for (const path of [LIST, OWNER]) {
   });
 }
 
+// The countdown arrives with hydration, so a line too wide for the bar widened only the loaded page:
+// on a 320px phone "20 days to Christmas" ran past the edge, the page zoomed out, and the member
+// page's pile left the place its skeleton keeps (e2e/loading-shell.spec.ts).
+test("the brand bar holds the countdown on a 320px phone, whatever the day", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "the narrowest phone's bar");
+  await page.setViewportSize({ width: 320, height: page.viewportSize()!.height });
+  // A two-digit count, and three digits: the widest the line gets (from Dec 26).
+  for (const [day, line] of [
+    ["2026-12-05T12:00:00", "20 days to Christmas"],
+    ["2026-12-26T12:00:00", "364 days to Christmas"],
+  ] as const) {
+    await page.clock.setFixedTime(new Date(day));
+    await page.goto(`${LIST}?season=xmas`);
+    await expect(page.getByRole("banner").locator(".days")).toHaveText(line);
+    const fit = await page.evaluate(() => {
+      const bar = document.querySelector(".appbar-in")!;
+      const box = bar.getBoundingClientRect();
+      const end = box.right - parseFloat(getComputedStyle(bar).paddingRight);
+      const days = document.querySelector(".appbar .days")!.getBoundingClientRect();
+      const page = document.documentElement;
+      return {
+        pastTheBar: Math.max(0, Math.round(days.right - end)),
+        sideways: page.scrollWidth - page.clientWidth,
+        barHeight: box.height,
+      };
+    });
+    expect(fit, line).toEqual({ pastTheBar: 0, sideways: 0, barHeight: 60 });
+  }
+});
+
 test("the viewer's bundle sits dead centre in the Account disc, and the disc and countdown stay put, at 900 to 1920, light and dark (#96)", async ({
   page,
 }, testInfo) => {

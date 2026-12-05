@@ -63,11 +63,16 @@
   font-weight: 700;
   text-decoration: underline 2px;
 }
+/* The countdown takes the room the wordmark leaves and wraps onto a second line when the line is
+   wider ("20 days to Christmas" on a 320px phone): unwrapped it ran past the bar, and the page
+   zoomed out once it arrived with hydration, so a page moved away from its loading skeleton. */
 .appbar .days {
+  min-width: 0;
   margin-left: auto;
   font-size: var(--text-caption);
   font-weight: 500;
-  white-space: nowrap;
+  text-align: end;
+  text-wrap: balance;
 }
 /* The Account disc and the viewer's bundle over it (AppBar.tsx), both in the slot's one cell, so
    their centres can't drift apart (#96). The 10px on the right stands in for the bar's gap after the
