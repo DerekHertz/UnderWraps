@@ -34,12 +34,6 @@ import {
   type ImportResult,
 } from "./store";
 
-// Bulk import (#59). Each action is a public POST endpoint: the actor comes from the session, the
-// list from the database (their own, or the kid's the input names, if they manage that kid), and
-// canEditList decides before anything is read or written. Nothing reaches the list's wishes until
-// an editor approves a draft, through the same `itemInput` check as the single-wish editor.
-
-/** The kid an input names (null: the actor's own list); anything that isn't a member id is a 404. */
 function kidTarget(raw: unknown): MemberId | null {
   if (raw === null || raw === undefined || raw === "") return null;
   const kidId = memberIdInput.safeParse(raw);
@@ -56,9 +50,8 @@ function draftTarget(raw: unknown): DraftId {
 }
 
 /**
- * Turns the links in pasted `text` into drafts on the list (queueImport): each different http(s)
- * link, up to IMPORT_MAX, that the list doesn't already have, charged whole to the import rate
- * limit, so once a batch is in, every draft in it gets its lookup.
+ * Drafts each distinct link in `text` the list lacks, up to IMPORT_MAX, charging the whole batch to
+ * the import rate limit.
  */
 export async function importLinks(input: {
   kidId?: unknown;
@@ -71,7 +64,6 @@ export async function importLinks(input: {
   if (found.links.length === 0) return { status: "empty", unusable: found.unusable };
 
   const result = await queueImport(await getDb(), editor, list, user.id, found);
-  // The list (or the right to edit it) went while the import waited for it.
   if (!result) notFound();
   if (result.status === "imported" && result.added > 0) refreshTabs();
   return result;
@@ -80,14 +72,8 @@ export async function importLinks(input: {
 const lookupIds = z.array(draftIdInput).min(1).max(LOOKUP_CHUNK);
 
 /**
- * Looks up up to LOOKUP_CHUNK of the list's drafts that are still waiting, side by side, with the
- * same guarded fetcher and parser as single-link autofill (previewUrl). The import already paid
- * for them, so this charges nothing more; a draft that was already taken (by another tab, or an
- * earlier call) is skipped, never fetched twice.
- *
- * Two short withDraftWrite transactions, with the page fetches between them and no lock held, so a
- * change to the family never waits on the network: one takes the drafts, the other stores what was
- * found. If the editor can no longer edit the list by then, nothing is stored, and it's a 404.
+ * Charges nothing (the import paid). A draft already taken elsewhere is skipped, never fetched
+ * twice. A list the editor can no longer edit is a 404, with nothing stored.
  */
 export async function lookUpDrafts(input: { kidId?: unknown; ids?: unknown }): Promise<void> {
   const { editor, list } = await requireImportList(kidTarget(input?.kidId));
@@ -111,10 +97,8 @@ export async function lookUpDrafts(input: { kidId?: unknown; ids?: unknown }): P
 }
 
 /**
- * Approve one draft: the form's fields (the single-wish editor's, note and "Top wish" included)
- * become a wish on the list, and the draft goes, in one transaction (approveDrafts). Bad input comes
- * back with a message per field, and the draft stays. A draft that's already gone, or a list the
- * editor can no longer edit, is a 404.
+ * Bad input comes back with a message per field, and the draft stays. A draft that's already gone,
+ * or a list the editor can no longer edit, is a 404.
  */
 export async function approveDraft(
   _previous: ItemFormState,
@@ -134,7 +118,6 @@ export async function approveDraft(
   return { status: "saved" };
 }
 
-/** Discard a draft: it goes, and nothing is added. */
 export async function discardDraft(input: { kidId?: unknown; draftId?: unknown }): Promise<void> {
   const { editor, list } = await requireImportList(kidTarget(input?.kidId));
   const draftId = draftTarget(input?.draftId);
@@ -145,9 +128,7 @@ export async function discardDraft(input: { kidId?: unknown; draftId?: unknown }
   refreshTabs();
 }
 
-// Only the shape is checked here. Each draft's values go through `itemInput` on their own, so one
-// field that's too long (a pasted tracking link, say) keeps that draft back with its message and
-// never stops the rest. The request body limit bounds the strings.
+// Shape only; the server action request body limit bounds these strings.
 const fieldText = z.string();
 const approveAllInput = z
   .array(
@@ -168,15 +149,13 @@ const approveAllInput = z
 
 export type ApproveAllResult = {
   approved: number;
-  /** Drafts that stay, keyed by id, with what was wrong and what was sent. */
   invalid: Record<string, { errors: ItemFieldErrors; values: ItemFormValues }>;
 };
 
 /**
- * "Approve all remaining": each draft with the values on screen, through `itemInput`. Every valid
- * draft becomes a wish in one transaction (approveDrafts); invalid ones stay as drafts, with their
- * messages. A draft that's no longer there (approved or discarded elsewhere) is skipped, never
- * saved twice. A list the editor can no longer edit is a 404.
+ * Every valid draft becomes a wish in one transaction; invalid ones stay as drafts, with their
+ * messages. A draft already gone is skipped, never saved twice. A list the editor can no longer
+ * edit is a 404.
  */
 export async function approveAllDrafts(input: {
   kidId?: unknown;

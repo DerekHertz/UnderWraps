@@ -11,11 +11,6 @@ import type { LinkPreview } from "@/links/parse";
 import { reserveImport } from "@/links/rate-limit";
 import { DRAFTS_MAX } from "./limits";
 
-// Imported wishes waiting for approval (#59), on any database handle. As with src/items/store.ts,
-// callers decide who may edit the list (canEditList) first, and every query is pinned to that
-// list by id, so it can never reach another list's drafts.
-
-/** A draft as its list's editor reviews it. */
 export type Draft = {
   id: DraftId;
   url: string;
@@ -34,7 +29,6 @@ const draftColumns = {
   lookup: wishDrafts.lookup,
 };
 
-/** The list's drafts in the order their links were pasted. */
 export function draftsOnList(db: Db, list: EditableList): Promise<Draft[]> {
   return db
     .select(draftColumns)
@@ -52,20 +46,9 @@ export async function countDrafts(db: Db, list: EditableList): Promise<number> {
 }
 
 /**
- * Runs `write` in one transaction that holds `editor`'s right to edit `list` until it commits, and
- * returns its result. Null, with nothing written, when they may not edit it by the time the locks
- * are held: the kid was removed, or the editor's link to the kid went. Every draft write goes
- * through here: an import, an approval, a discard, and both halves of a lookup (taking the drafts,
- * then storing what was found; the page fetches between them hold no lock).
- *
- * An ordinary write under the family lock (src/family/lock.ts), through withEditableList, the same
- * path as every wish add, edit and delete:
- * 1. The family row FOR SHARE, then the editor is still an adult in it, then canEditList again on
- *    `tx`: a leave, a removal, the kid's removal or the family's deletion either waits for this
- *    write (they lock the family row in membership mode) or committed first and is seen here.
- * 2. The list row FOR NO KEY UPDATE, the one row lock an ordinary write may add after the family
- *    row: imports and approvals to one list run one at a time (the DRAFTS_MAX check, duplicate
- *    links). Wish inserts only KEY SHARE it, so wish writes don't wait on it.
+ * Null, with nothing written, when `editor` may no longer edit `list` once the locks are held.
+ * FOR NO KEY UPDATE on the list row serializes imports and approvals to one list; wish inserts'
+ * FK checks only take KEY SHARE, so they don't wait on it.
  */
 export function withDraftWrite<T>(
   db: Db,
@@ -80,7 +63,6 @@ export function withDraftWrite<T>(
   });
 }
 
-/** Which of `urls` the list already has, as a wish or a draft. */
 export async function linksOnList(
   db: Db,
   list: EditableList,
@@ -97,11 +79,9 @@ export async function linksOnList(
       .from(wishDrafts)
       .where(and(eq(wishDrafts.listId, list.id), inArray(wishDrafts.url, urls))),
   ]);
-  // `inArray` never matches a wish with no link (#90), so every url here is a string.
   return new Set([...wishes, ...drafts].flatMap((row) => (row.url === null ? [] : [row.url])));
 }
 
-/** New link-only drafts, waiting to be looked up, in the order given. */
 export async function addDrafts(db: Db, list: EditableList, urls: string[]): Promise<void> {
   if (urls.length === 0) return;
   await db.insert(wishDrafts).values(
@@ -114,13 +94,7 @@ export async function addDrafts(db: Db, list: EditableList, urls: string[]): Pro
   );
 }
 
-/**
- * Takes the drafts among `ids` that are still waiting for a lookup, and marks them looked up
- * ("nothing" found, until fillDraft says otherwise) in the same statement. Whoever takes a draft is
- * the only one who fetches its link, so each link is fetched at most once. Run it, and fillDraft,
- * inside withDraftWrite. A lookup whose editor lost the list before it could store its results
- * leaves the drafts it took as "nothing".
- */
+/** Claims the still-pending drafts among `ids` atomically, so each link is fetched at most once. */
 export function takeForLookup(
   db: Db,
   list: EditableList,
@@ -140,7 +114,6 @@ export function takeForLookup(
     .returning({ id: wishDrafts.id, url: wishDrafts.url });
 }
 
-/** What a lookup found, onto a draft it took. Nothing found leaves it as "nothing". */
 export async function fillDraft(
   db: Db,
   list: EditableList,
@@ -159,7 +132,6 @@ export async function fillDraft(
     .where(and(eq(wishDrafts.id, id), eq(wishDrafts.listId, list.id)));
 }
 
-/** Removes the draft, saying whether it was there: approved or discarded, it is gone either way. */
 export async function deleteDraft(db: Db, list: EditableList, id: DraftId): Promise<boolean> {
   const deleted = await db
     .delete(wishDrafts)
@@ -171,28 +143,22 @@ export async function deleteDraft(db: Db, list: EditableList, id: DraftId): Prom
 export type ImportResult =
   | {
       status: "imported";
-      /** New drafts, waiting to be looked up. */
       added: number;
-      /** Links the list already has, as a wish or a draft. */
       already: number;
       repeats: number;
       overLimit: number;
       unusable: number;
     }
-  /** No usable link in the text. */
   | { status: "empty"; unusable: number }
-  /** The list can only take `room` more drafts (DRAFTS_MAX in all). Nothing was added. */
+  /** Nothing was added. */
   | { status: "full"; room: number }
-  /** The import limit has room for only `left` links now. Nothing was added or charged. */
+  /** Nothing was added or charged. */
   | { status: "limited"; left: number; retryInMinutes: number };
 
 /**
- * Queues `found.links` on the list as drafts waiting for a lookup: each one the list doesn't
- * already have (as a wish or a draft), as long as they all fit under DRAFTS_MAX and the whole
- * batch fits in `userId`'s import rate limit, which is charged for it here (reserveImport). One
- * transaction (withDraftWrite), holding the list: a refused batch leaves no trace, and two
- * imports to one list can neither overfill it nor queue the same link twice. Null, with nothing
- * charged or added, when the list or `editor`'s right to edit it went while the import waited.
+ * All or nothing: a refused batch leaves no trace, and two imports to one list can neither overfill
+ * it nor queue the same link twice. Null, with nothing charged or added, when `editor` lost the
+ * list.
  */
 export function queueImport(
   db: Db,
@@ -224,11 +190,8 @@ export function queueImport(
 }
 
 /**
- * Approves drafts: each one still on the list becomes a wish with its reviewed `input`, and goes,
- * all in one withDraftWrite transaction, so a kid's removal either waits for it or makes it a
- * no-op. A draft that's already gone (approved or discarded elsewhere) is skipped, never saved
- * twice. Returns how many were approved, or null, with nothing written, when the list or
- * `editor`'s right to edit it is gone.
+ * A draft already gone is skipped, never saved twice. Returns how many were approved, or null,
+ * with nothing written, when `editor` lost the list.
  */
 export function approveDrafts(
   db: Db,

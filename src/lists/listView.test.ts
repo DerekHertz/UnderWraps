@@ -23,8 +23,6 @@ import { itemsOnList } from "@/items/store";
 import { getFamilyHomeView, getListView } from "./listView";
 import { getHome, getMemberList } from "./queries";
 
-// getListView and the family home on a fresh PGlite database (fake people only), plus the page reads
-// that wrap them, driven the way a request does: only the session cookie is faked.
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();
@@ -55,7 +53,6 @@ beforeEach(() => {
   requestCookie = "";
 });
 
-/** The Whitfields: Ann and Ben, and Maya, a kid Ann manages. */
 async function whitfields() {
   const familyId = await createFamily(db, "Whitfield");
   const ann = await addAdult(db, familyId, "Ann");
@@ -64,7 +61,6 @@ async function whitfields() {
   return { familyId, ann, ben, maya };
 }
 
-/** Every request from here on is signed in as the adult `who`. */
 async function signInAs(who: TestMember) {
   const [row] = await db
     .select({ userId: members.userId })
@@ -140,7 +136,6 @@ describe("getListView", () => {
 
   it("lists items in the order they were added even when their timestamps tie", async () => {
     const { ann, ben } = await whitfields();
-    // Same createdAt, and ids that sort the opposite way to insertion: only insertion order can win.
     const sameInstant = new Date("2026-11-24T12:00:00.000Z");
     const ids = [
       "ffffffff-0000-4000-8000-000000000000",
@@ -154,7 +149,6 @@ describe("getListView", () => {
     const view = await getListView(db, ann, ben.id);
 
     expect(view?.items.map((i) => i.title)).toEqual(["Wish 1", "Wish 2", "Wish 3"]);
-    // The owner's editor (#7) shows the same order as everyone else's view of the list.
     const editor = await itemsOnList(db, {
       id: ben.listId,
       memberId: ben.id,
@@ -182,7 +176,6 @@ describe("getListView", () => {
       ["Wish 1", false],
       ["Wish 3", false],
     ]);
-    // The owner sees the flag and the same order, in their own view and in the editor.
     const own = await getListView(db, ben, ben.id);
     expect(own?.items.map((i) => i.title)).toEqual(expected);
     expect(own?.items.filter((i) => i.priority).map((i) => i.title)).toEqual(["Wish 2", "Wish 4"]);
@@ -243,13 +236,11 @@ describe("getFamilyHomeView: still open", () => {
     await addItem(db, ben, { title: "Kite" });
     await addItem(db, ben, { title: "Book" });
     const mayaLego = await addItem(db, maya, { title: "LEGO" });
-    // Ben is getting Ann's socks and Maya's LEGO; Ann is getting Ben's mug.
     await claim(db, annSocks, ann, ben.id);
     await claim(db, mayaLego, maya, ben.id);
     await claim(db, benMug, ben, ann.id);
 
     const forAnn = await getFamilyHomeView(db, ann);
-    // Ann's own card: her wish count and nothing derived from claims, not even a zero.
     expect(forAnn?.me).toEqual({
       id: ann.id,
       displayName: "Ann",
@@ -259,7 +250,6 @@ describe("getFamilyHomeView: still open", () => {
     });
     expect(forAnn?.others).toEqual([
       expect.objectContaining({ id: ben.id, itemCount: 3, stillOpen: 2 }),
-      // Ann manages Maya: like anyone but Maya, she sees that the LEGO is taken.
       expect.objectContaining({ id: maya.id, itemCount: 1, stillOpen: 0 }),
     ]);
 
@@ -285,8 +275,6 @@ describe("list pages for the signed-in member", () => {
         list: expect.objectContaining({
           items: [expect.objectContaining({ title: "Merino socks" })],
         }),
-        // These fixtures record no creator, like a family made by pre-#50 code, so Ann, the
-        // longest-standing adult, counts as it and may remove Ben (see leave.test.ts).
         removal: { blockedBy: [] },
       },
     });
@@ -334,7 +322,6 @@ describe("list pages for the signed-in member", () => {
   it("404s the family home when the viewer is removed mid-request", async () => {
     const { familyId, ben } = await whitfields();
     await signInAs(ben);
-    // Ben is removed after the session resolved his membership, before the roster is read.
     const client = db.$client;
     const query = client.query.bind(client);
     let armed = true;

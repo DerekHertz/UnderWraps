@@ -1,14 +1,9 @@
 import { getDb } from "@/db";
 import { assertSeedAllowed, runSeed } from "./seed";
 
-// Entry for `pnpm db:seed` (scripts/seed.mjs loads the environment and runs this under tsx).
-// getDb() picks Neon when DATABASE_URL is set, else PGlite at PGLITE_DATA_DIR with migrations
-// applied on open, exactly as the app does.
-
 type Closable = { close?: () => Promise<void>; end?: () => Promise<void> };
 
 async function main() {
-  // Checked before any connection opens: a refused seed never touches a database.
   assertSeedAllowed(process.env);
   const where = process.env.DATABASE_URL
     ? "the database at DATABASE_URL"

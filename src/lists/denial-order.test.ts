@@ -9,11 +9,6 @@ import { addAdult, addKid, createFamily, type TestMember } from "@/db/test-fixtu
 import { kidListPage } from "@/items/editor";
 import { memberPage } from "./queries";
 
-// The proxy's decisions for a member page and a kid's editor (#75 review): someone with no family,
-// or removed from it, is turned away by their own membership. Whatever the member or list they ask
-// for, its lookup can't decide that answer, slow it down, or turn it into an error. So every read
-// in the family and item stores, other than the viewer's own membership, fails here while `broken`.
-
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();
@@ -32,7 +27,6 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 
 const { broken, breakTargetReads } = vi.hoisted(() => {
-  /** The viewer's own membership reads. Everything else in the stores names a target. */
   const membershipReads = new Set(["membershipOfUser", "membershipOfUserWith"]);
   const broken = { on: false };
   function breakTargetReads<T extends Record<string, unknown>>(store: T): T {
@@ -78,7 +72,6 @@ beforeEach(() => {
   requestCookie = "";
 });
 
-/** Every request from here on is signed in as `userId`. */
 async function signInAs(userId: string) {
   const sessionToken = randomUUID();
   await db
@@ -95,7 +88,6 @@ async function userWithoutFamily() {
   return user.id;
 }
 
-/** An adult who was in the family and has since been removed: their member row is gone. */
 async function removedAdult() {
   const familyId = await createFamily(db, "Left");
   const former = await addAdult(db, familyId, "Former Member");

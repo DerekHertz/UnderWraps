@@ -1,28 +1,21 @@
 import { z } from "zod";
 import type { ItemId } from "@/db/ids";
 
-// The one parser for a wish, shared by the editor form (instant inline errors) and the server
-// actions (the check that counts). Input is the form's raw strings; output is what gets stored.
-
 export const TITLE_MAX = 120;
 export const NOTE_MAX = 500;
 export const URL_MAX = 2048;
-/** $1,000,000: far above any wish, far below the int4 column's limit. */
+/** $1,000,000: far below the int4 column's limit. */
 export const PRICE_MAX_CENTS = 100_000_000;
 
-/** The editor's fields, named as in the form. */
 export const ITEM_FIELDS = ["title", "url", "price", "note", "image"] as const;
 export type ItemField = (typeof ITEM_FIELDS)[number];
-/** The text fields as typed, and the "Top wish" checkbox. */
 export type ItemFormValues = Record<ItemField, string> & { priority: boolean };
 
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 
 /**
- * A pasted product link as an absolute http(s) URL, or null. A bare "rei.com/x" gets https://.
- * Any other scheme (javascript:, data:, mailto:, ...) is refused, as are links with a username or
- * password and hosts without a dot. The result is the URL parser's own serialization: lowercased
- * host, punycode, percent-encoding, no stray whitespace.
+ * An absolute http(s) URL, or null. A bare "rei.com/x" gets https://. Any other scheme, a username
+ * or password, and hosts without a dot are refused.
  */
 export function normalizeProductUrl(raw: string): string | null {
   const text = raw.trim();
@@ -44,10 +37,7 @@ const DOLLARS = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d+)?(?:\.(\d{0,2}))?$/;
 export type PriceParse =
   { ok: true; cents: number | null } | { ok: false; reason: "negative" | "format" | "too-big" };
 
-/**
- * "$24.99", "24.99", "1,299", ".5", "24." and "24" as whole cents, using integer arithmetic only. Blank
- * is "no price". A minus sign, more than two decimals or anything else is not a price.
- */
+/** "$24.99", "24.99", "1,299", ".5", "24." and "24" as whole cents; blank is no price. */
 export function parsePriceCents(raw: string): PriceParse {
   const text = raw.trim();
   if (!text) return { ok: true, cents: null };
@@ -65,7 +55,6 @@ export function parsePriceCents(raw: string): PriceParse {
   return { ok: true, cents };
 }
 
-/** Cents back into the price field's text: 2499 -> "24.99", 2400 -> "24". */
 export function priceFieldText(priceCents: number | null): string {
   if (priceCents === null) return "";
   const whole = Math.floor(priceCents / 100);
@@ -81,10 +70,6 @@ const PRICE_MESSAGES = {
   "too-big": "That price is too high.",
 } as const;
 
-/**
- * The product link. Blank is "no link" (a wish like "Socks", #90) unless `required`: an imported
- * draft is its link, so approving one still needs it.
- */
 function linkField(required: boolean) {
   return z.string().transform((raw, ctx) => {
     const text = raw.trim();
@@ -143,17 +128,13 @@ function wishInput<Link extends z.ZodType<string | null, string>>(url: Link) {
     .brand<"ItemInput">();
 }
 
-/** A wish from the editor: the link is optional. */
 export const itemInput = wishInput(linkField(false));
-/** A wish approved from an imported draft (#59): the same fields, but the link is required. */
 export const draftItemInput = wishInput(linkField(true));
 
-/** A wish that passed `itemInput`: the only shape the store will write. */
 export type ItemInput = z.output<typeof itemInput>;
 
 export type ItemFieldErrors = Partial<Record<ItemField, string>>;
 
-/** The first message per field, for showing under each input. */
 export function itemFieldErrors(error: z.ZodError): ItemFieldErrors {
   const errors: ItemFieldErrors = {};
   for (const issue of error.issues) {
@@ -165,10 +146,7 @@ export function itemFieldErrors(error: z.ZodError): ItemFieldErrors {
   return errors;
 }
 
-/**
- * The editor's fields from a submitted form; a missing or non-text field reads as blank. The
- * checkbox is sent only when ticked, so its presence is the answer.
- */
+/** Browsers send a checkbox only when ticked, so `priority` is its presence. */
 export function itemFormValues(formData: FormData): ItemFormValues {
   const text = (field: ItemField) => {
     const value = formData.get(field);

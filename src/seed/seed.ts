@@ -21,20 +21,6 @@ import {
   type DemoWish,
 } from "./data";
 
-// `pnpm db:seed`: the fictional Marigold family (./data.ts) built through the same store functions
-// the app calls (family, kids, items, claims), so every database invariant and every zod rule
-// applies to the demo data exactly as it does to a real family's. The demo family is the one with
-// the reserved DEMO_FAMILY_ID, never one recognized by its name or members (anyone can create a
-// family called Marigold).
-//
-// The seed is for a fresh database. It runs in one transaction that first makes sign-ins that
-// insert or update users, and every family and membership write, wait for it. Then:
-// - the demo family is there: a repeat run, which writes nothing. It still refuses if the database
-//   also has another family, a user who isn't a seed adult, or a kid the seed doesn't define.
-// - the database has anything else in it: it refuses.
-// - the database is empty: it writes the whole demo.
-// It never completes or repairs a demo. A refusal, or any failure, rolls the whole run back.
-
 export type SeedEnv = { NODE_ENV?: string; SEED_DEMO?: string };
 
 export class SeedRefusedError extends Error {
@@ -47,7 +33,6 @@ export class SeedRefusedError extends Error {
   }
 }
 
-/** Production gets demo data only on purpose: NODE_ENV=production needs SEED_DEMO=1. */
 export function assertSeedAllowed(env: SeedEnv): void {
   if (env.NODE_ENV === "production" && env.SEED_DEMO !== "1") throw new SeedRefusedError();
 }
@@ -72,7 +57,6 @@ export type SeedSummary = {
   claims: number;
 };
 
-/** Checks the guard, then seeds `db`. The only entry point the CLI uses. */
 export async function runSeed(env: SeedEnv, db: Db): Promise<SeedSummary> {
   assertSeedAllowed(env);
   return seedDemoFamily(db);
@@ -86,13 +70,6 @@ export function seedDemoFamily(db: Db): Promise<SeedSummary> {
 }
 
 /**
- * The seed's first statements, before it reads anything. The locks last until it commits or rolls
- * back, and are taken in the order the app takes them:
- * 1. users, against inserts and updates: a sign-in already writing finishes first, a later one
- *    waits for the seed. Nobody can register from here on, so step 2 sees every user.
- * 2. every user's row, as the app's create and join do for their one user first (lockUser,
- *    src/family/store.ts): one already under way finishes first, a later one waits for the seed.
- * 3. families and members, against the remaining writes (adding a kid).
  * SHARE ROW EXCLUSIVE leaves alone the row share that foreign-key checks take, so a kid insert,
  * which holds members while it checks users and families, never waits on the seed.
  */
@@ -116,12 +93,9 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
     .from(families)
     .where(eq(families.id, DEMO_FAMILY_ID));
   if (demo) return { ...summary, familyCreated: false };
-  // No demo family, and refuseNonSeedRows allowed no other, so there are no families, and so no
-  // members, lists, wishes or claims (each hangs off a family). Only users can be left.
   const [user] = await db.select({ email: users.email }).from(users).limit(1);
   if (user) throw new SeedConflictError(`the user ${user.email}`);
 
-  // An empty database: write the whole demo. Adults are the only people with accounts.
   const created = await db
     .insert(users)
     .values(DEMO_ADULTS.map((a) => ({ name: a.name, email: a.email })))
@@ -133,16 +107,12 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
     email: adult.email,
   });
 
-  // The first adult creates the family and the rest join through its invite link, like real
-  // people do.
   const { family } = await createFamilyWithOwner(
     db,
     account(DEMO_ADULTS[0]),
     DEMO_FAMILY_NAME,
     DEMO_FAMILY_ID,
   );
-  // The rest writes inside the family, some of it (the wishes) directly: hold its row as every
-  // membership change does (src/family/lock.ts).
   await lockFamily(db, family.id, "membership");
   const token = await activeInviteToken(db, family.id);
   if (!token) throw new Error("The new demo family has no invite link.");
@@ -153,7 +123,6 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
     }
   }
 
-  // name -> member id, for adults and kids alike (the demo's names are unique).
   const memberIds = new Map<string, MemberId>();
   const actor = (name: string): AdultMember => ({
     id: memberIds.get(name)!,
@@ -173,8 +142,6 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
     memberIds.set(kid.name, added.id);
   }
 
-  // Wishes go in list order, one insert each, so `items.seq` (the order a list shows) is the order
-  // written in ./data.ts.
   const wishIds = new Map<string, ItemId>();
   for (const person of [...DEMO_ADULTS, ...DEMO_KIDS]) {
     const target = await listOfMember(db, memberIds.get(person.name)!);
@@ -195,11 +162,6 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
   return { ...summary, familyCreated: true };
 }
 
-/**
- * Throws SeedConflictError when the database has any family but the demo family, any user who
- * isn't a seed adult, or any kid who isn't one of DEMO_KIDS (or is a second of the same name), so
- * a demo database that real people have joined is never taken for an already seeded one.
- */
 async function refuseNonSeedRows(db: Db) {
   const [other] = await db
     .select({ name: families.name })
@@ -214,9 +176,6 @@ async function refuseNonSeedRows(db: Db) {
     .where(or(isNull(users.email), notInArray(users.email, emails)))
     .limit(1);
   if (stranger) throw new SeedConflictError(`the user ${stranger.email ?? "(no email)"}`);
-  // Kids have no user row, so the user check can't see them. Every adult member is a seed adult
-  // (the check above covers every user, and families holds only the demo family), so what is left
-  // is the kids: each must be one of DEMO_KIDS, once.
   const kids = await db
     .select({ name: members.displayName })
     .from(members)
@@ -229,7 +188,6 @@ async function refuseNonSeedRows(db: Db) {
   }
 }
 
-/** A wish through the app's own `itemInput`, as the form would submit it. */
 function parseWish(wish: DemoWish) {
   return itemInput.parse({
     title: wish.title,

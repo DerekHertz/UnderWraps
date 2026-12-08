@@ -38,7 +38,6 @@ describe("navTimingLines", () => {
   });
 });
 
-/** This document and address, with frames that run only when the test steps them. */
 function fakeWindow(frames: FrameRequestCallback[]): Window {
   const requestAnimationFrame = (cb: FrameRequestCallback) => frames.push(cb);
   return { document, location: window.location, requestAnimationFrame } as unknown as Window;
@@ -65,18 +64,15 @@ describe("watchNavTaps", () => {
     link.dispatchEvent(tap);
     const step = (at: number) => frames.shift()!(tap.timeStamp + at);
 
-    // The router has moved and the bar marks the tab, but the old page is still the one on screen.
     window.history.pushState(null, "", "/shopping");
     link.setAttribute("aria-current", "page");
     step(8);
     expect(samples).toEqual([]);
-    // The new page's skeleton.
     document.body.innerHTML = `
       <nav aria-label="Main"><a href="/" data-tab>Family</a><a href="/shopping" data-tab aria-current="page">Shopping</a></nav>
       <main><div role="status" data-loading="">Loading</div></main>`;
     step(16);
     expect(samples).toEqual([]);
-    // Its content.
     document.querySelector("[data-loading]")!.remove();
     step(150);
     expect(samples).toEqual([{ to: "/shopping", tab: 8, shown: 16, done: 150 }]);

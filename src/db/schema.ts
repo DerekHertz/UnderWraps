@@ -37,13 +37,11 @@ import { newInviteToken } from "./ids";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
-// ---------------------------------------------------------------------------
 // Auth.js (@auth/drizzle-adapter) tables. Property names and column types
 // match the adapter's DefaultPostgresSchema so #4 can pass them straight to
 // DrizzleAdapter(db, { usersTable, accountsTable, sessionsTable }). Only Google
 // OAuth + database sessions are planned, so verificationToken (email) and
 // authenticator (WebAuthn) tables are deliberately omitted.
-// ---------------------------------------------------------------------------
 
 export const users = pgTable("users", {
   id: text("id")
@@ -82,10 +80,6 @@ export const sessions = pgTable("sessions", {
     .references(() => users.id, { onDelete: "cascade" }),
   expires: timestamp("expires", { mode: "date" }).notNull(),
 });
-
-// ---------------------------------------------------------------------------
-// Domain
-// ---------------------------------------------------------------------------
 
 /**
  * adult: signs in with Google (has a userId). kid: no login, managed by one

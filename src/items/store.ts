@@ -6,20 +6,13 @@ import { LIST_ORDER } from "@/lists/order";
 import type { EditableList } from "./can-edit-list";
 import type { ItemInput } from "./input";
 
-// Wishes on any database handle (the app's, or a test's). Callers decide who may edit a list
-// (`canEditList`) before calling a write; every write is pinned to that list by id, so it cannot
-// reach an item on another list. Nothing here reads claims: the owner's editor never shows them.
-
-/** A wish as its owner edits it. */
 export type EditorItem = {
   id: ItemId;
   title: string;
-  /** The product link, or null for a wish with none (#90). */
   url: string | null;
   priceCents: number | null;
   note: string | null;
   imageUrl: string | null;
-  /** A top wish: shown first, with a tag the family sees. */
   priority: boolean;
 };
 
@@ -40,7 +33,6 @@ const listColumns = {
   familyId: lists.familyId,
 };
 
-/** The member's own list (every member has exactly one), or null if they have none. */
 export async function listOfMember(db: Db, memberId: MemberId): Promise<EditableList | null> {
   const [list] = await db
     .select(listColumns)
@@ -50,7 +42,6 @@ export async function listOfMember(db: Db, memberId: MemberId): Promise<Editable
   return list ?? null;
 }
 
-/** The list an item is on, or null for an unknown item. */
 export async function listOfItem(db: Db, itemId: ItemId): Promise<EditableList | null> {
   const [list] = await db
     .select(listColumns)
@@ -61,7 +52,6 @@ export async function listOfItem(db: Db, itemId: ItemId): Promise<EditableList |
   return list ?? null;
 }
 
-/** The list's wishes in list order: top wishes first, then oldest first. */
 export function itemsOnList(db: Db, list: EditableList): Promise<EditorItem[]> {
   return db
     .select(editorColumns)
@@ -88,7 +78,6 @@ export async function addItem(db: Db, list: EditableList, input: ItemInput): Pro
   return item;
 }
 
-/** Replaces the wish's fields. False when no such item is on `list`. */
 export async function updateItem(
   db: Db,
   list: EditableList,
@@ -110,7 +99,6 @@ export async function updateItem(
   return updated.length === 1;
 }
 
-/** Removes the wish (its claim goes with it). False when no such item is on `list`. */
 export async function deleteItem(db: Db, list: EditableList, itemId: ItemId): Promise<boolean> {
   const deleted = await db
     .delete(items)

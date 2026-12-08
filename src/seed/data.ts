@@ -1,16 +1,12 @@
-// The demo family. Every name, email and wish here is invented: the Marigolds do not exist, their
-// addresses are on example.com (reserved by RFC 2606, so nothing can be delivered there) and every
-// product link is an example.com placeholder. Wishes are written the way the editor's form
-// delivers them (raw strings), so seeding runs them through the same `itemInput` the app does.
+// Every person here is invented. Addresses and links are on example.com, reserved by RFC 2606, so
+// nothing can be delivered there.
 
 import type { FamilyId } from "@/db/ids";
 
 export const DEMO_FAMILY_NAME = "Marigold";
 /**
- * The demo family's id, reserved for the seed: the UUIDv5 (RFC 9562) of
- * "https://github.com/DerekHertz/gift-app/seed/demo-family" in the URL namespace. The app's families
- * get version-4 ids from `gen_random_uuid()`, and a v5 id differs from every v4 id in its version
- * digit, so no family the app creates can ever have this id.
+ * UUIDv5 (RFC 9562) of "https://github.com/DerekHertz/gift-app/seed/demo-family" in the URL
+ * namespace: its version digit means no `gen_random_uuid()` (v4) family can ever have it.
  */
 export const DEMO_FAMILY_ID = "5511d0f1-e129-5521-b3bc-5b35fb305a6d" as FamilyId;
 export const DEMO_EMAIL_DOMAIN = "example.com";
@@ -20,7 +16,6 @@ export type DemoWish = { title: string; slug: string; price: string; note?: stri
 export type DemoAdult = { name: string; email: string; wishes: DemoWish[] };
 export type DemoKid = { name: string; manager: string; wishes: DemoWish[] };
 
-/** First adult creates the family (and so owns its invite link); the rest join through it. */
 export const DEMO_ADULTS: DemoAdult[] = [
   {
     name: "Opal Marigold",
@@ -80,7 +75,6 @@ export const DEMO_ADULTS: DemoAdult[] = [
   },
 ];
 
-/** Each kid has a manager (an adult above, by name), which the database requires. */
 export const DEMO_KIDS: DemoKid[] = [
   {
     name: "Pip",
@@ -114,10 +108,6 @@ export const DEMO_KIDS: DemoKid[] = [
   },
 ];
 
-/**
- * Who is getting what: the claimer, the owner whose list it is, and the wish. Never an owner's own
- * wish. Opal's list carries claims too, which Opal herself never sees: sign in as her to check.
- */
 export const DEMO_CLAIMS: { claimer: string; owner: string; wish: string }[] = [
   { claimer: "Basil Marigold", owner: "Opal Marigold", wish: "Pour-over coffee kit" },
   { claimer: "Hazel Marigold", owner: "Opal Marigold", wish: "Wool hiking socks" },

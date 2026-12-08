@@ -2,6 +2,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import prettier from "eslint-config-prettier/flat";
+import comments from "./scripts/eslint-comments.mjs";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -26,6 +27,15 @@ const eslintConfig = defineConfig([
           ],
         },
       ],
+    },
+  },
+  {
+    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    ignores: ["mockups/**"],
+    plugins: { comments },
+    rules: {
+      "comments/no-commented-out-code": "error",
+      "comments/no-banner-comments": "error",
     },
   },
   globalIgnores([

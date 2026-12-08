@@ -9,7 +9,6 @@ import { timed } from "@/perf/timing";
 import { leavePreview, type BlockingKid, type FamilySummary } from "@/family/store";
 import { ACCOUNT_PATH } from "./paths";
 
-/** What `/account` shows. `family` is null until you start or join one. */
 export type Account = {
   email: string | null;
   family:
@@ -21,7 +20,7 @@ export type Account = {
     | null;
 };
 
-/** The signed-in person's account, from the session alone; signed out goes to sign-in. */
+/** From the session alone; signed out redirects to sign-in. */
 export async function getAccount(): Promise<Account> {
   const user = await getCurrentUser();
   if (!user) redirect(signInRedirectPath(ACCOUNT_PATH, ""));
