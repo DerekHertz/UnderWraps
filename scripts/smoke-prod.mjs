@@ -4,27 +4,20 @@
 // not served. Sends GET requests only.
 //
 // A deployment URL behind Vercel Authentication needs VERCEL_AUTOMATION_BYPASS_SECRET (Protection
-// Bypass for Automation) in the environment: it goes on every request as a header. Every line this
-// prints passes through redact(), so a site that reflects the header back can't get it printed.
+// Bypass for Automation) in the environment: it goes on every request as a header. A site can
+// reflect that header back in anything it sends, so this prints no response text at all: only the
+// check's name, the status code, and fixed words chosen in code. Every line also passes through
+// redact() as a second layer.
 import { pathToFileURL } from "node:url";
 
-/** Null when `res` (for `path`) is a 404 or a redirect to this site's /sign-in, else what it is. */
-function notServed(res, origin, path) {
-  if (res.status === 404) return null;
-  const location = res.headers.get("location") ?? "";
-  // Resolve as a browser does: against the URL requested, so `Location: sign-in` from
-  // /test/seed-list means /test/sign-in.
-  const target = new URL(location, res.url);
-  if (
-    res.status >= 300 &&
-    res.status < 400 &&
-    target.origin === origin &&
-    target.pathname === "/sign-in"
-  ) {
-    return null;
-  }
-  return `status ${res.status}${location ? ` to ${location}` : ""} for ${path}, expected 404 or a redirect to ${origin}/sign-in`;
-}
+/** How long one request may take, headers and body together. */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+/** The most of a body a check reads. The /sign-in page is the largest, well under this. */
+const BODY_LIMIT = 1024 * 1024;
+
+/** A bypass secret shorter than this is a mistake, and redact() would blank ordinary text. */
+const SECRET_MIN = 16;
 
 /**
  * A product photo the /dev gallery really shows (src/app/dev/ui/fixtures.ts), served by
@@ -33,28 +26,50 @@ function notServed(res, origin, path) {
  */
 export const DEV_IMAGE = "/dev/img/dutch-oven.jpg";
 
+/** The words /api/health answers with (src/db/health.ts), so a reply prints as one of these. */
+const DB_STATES = ["up", "down"];
+const SCHEMA_STATES = ["match", "behind", "ahead", "missing", "unknown"];
+
+/** `value` if it is one of `known`, as written here, else "(other)": never the site's text. */
+function known(words, value) {
+  return words.find((word) => word === value) ?? "(other)";
+}
+
+/** Null when `res` is a 404 or a redirect to this site's /sign-in, else what it is. */
+function notServed(res, { url, origin }) {
+  if (res.status === 404) return null;
+  if (res.status < 300 || res.status >= 400) {
+    return `status ${res.status}, expected 404 or a redirect to this site's /sign-in`;
+  }
+  // Resolved as a browser does: against the URL requested, so `Location: sign-in` from
+  // /test/seed-list means /test/sign-in.
+  const target = URL.parse(res.headers.get("location") ?? "", url);
+  if (target?.origin === origin && target.pathname === "/sign-in") return null;
+  return `status ${res.status} redirected somewhere unexpected, expected 404 or a redirect to this site's /sign-in`;
+}
+
 /**
- * Each check is a GET and a verdict on its response and the site's origin: null when it passes,
- * else what went wrong.
+ * Each check is a GET and a verdict on its response: null when it passes, else what went wrong,
+ * in fixed words. `body()` reads the body within the size cap and the request's deadline.
  */
 const CHECKS = [
   {
     name: "/api/health returns 200 with the database up and its schema matching this build",
     path: "/api/health",
-    verdict: async (res) => {
-      const body = await res.json().catch(() => null);
-      const db = word(body?.db);
-      const schema = word(body?.schema);
-      if (res.status === 200 && body?.ok === true && db === "up" && schema === "match") return null;
+    verdict: async (res, { body }) => {
+      const json = parseJson(await body());
+      const db = known(DB_STATES, json?.db);
+      const schema = known(SCHEMA_STATES, json?.schema);
+      if (res.status === 200 && json?.ok === true && db === "up" && schema === "match") return null;
       return `status ${res.status}, db ${db}, schema ${schema}; expected 200, db up, schema match`;
     },
   },
   {
     name: "/sign-in returns 200 and offers Google sign-in, not the test form",
     path: "/sign-in",
-    verdict: async (res) => {
+    verdict: async (res, { body }) => {
       if (res.status !== 200) return `status ${res.status}, expected 200`;
-      const html = await res.text();
+      const html = await body();
       if (!html.includes("Continue with Google")) return "no Google sign-in button";
       if (html.includes('aria-label="Test sign-in"')) return "the test sign-in form is on the page";
       return null;
@@ -63,12 +78,12 @@ const CHECKS = [
   {
     name: "/api/auth/providers lists Google only",
     path: "/api/auth/providers",
-    verdict: async (res) => {
+    verdict: async (res, { body }) => {
       if (res.status !== 200) return `status ${res.status}, expected 200`;
-      const ids = Object.keys(await res.json()).sort();
-      return ids.join(",") === "google"
-        ? null
-        : `providers are [${ids.join(", ")}], expected [google]`;
+      const json = parseJson(await body());
+      if (!json || typeof json !== "object") return "the answer is not a JSON object";
+      const ids = Object.keys(json);
+      return ids.length === 1 && ids[0] === "google" ? null : "providers are not exactly [google]";
     },
   },
   {
@@ -87,36 +102,70 @@ const CHECKS = [
   ...["/test/seed-list", "/test/seed-family"].map((path) => ({
     name: `${path} is not served signed out (404, or a redirect to this site's /sign-in)`,
     path,
-    verdict: (res, origin) => notServed(res, origin, path),
+    verdict: async (res, context) => notServed(res, context),
   })),
 ];
 
-/** A health field as the site sent it, if it is one plain word, so a reply can't fill the log. */
-function word(value) {
-  return typeof value === "string" && /^[a-z]{1,16}$/.test(value) ? value : "(none)";
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 /**
- * True when Vercel's Deployment Protection, not the app, turned the request away. Vercel
- * Authentication sends a visitor it doesn't let in to sign in at vercel.com/sso-api. Vercel documents
- * a 401 for a non-browser request to a password-protected deployment, but no header or body that
- * names the protection, so a 401 or 403 counts only with what Vercel's protection page sends (seen on
- * this project's previews, 2026-12-08): its _vercel_sso_nonce cookie, its "Protected by Vercel"
- * text, or a link to vercel.com/sso-api. The app sends none of these, so its own 401 or 403 is
- * judged by the check as usual.
+ * True when Vercel's Deployment Protection, not the app, turned the request away, told from headers
+ * only: a redirect to vercel.com/sso-api (Vercel Authentication sending a visitor to sign in), or a
+ * 401 or 403 that sets the cookie named exactly _vercel_sso_nonce (Vercel's protection page, seen on
+ * this project's previews, 2026-12-08). The app sets no such cookie, so its own 401 or 403 is judged
+ * by the check as usual, whatever its body says.
  */
-async function isVercelProtection(res) {
+function isVercelProtection(res, url) {
   if (res.status >= 300 && res.status < 400) {
-    const location = URL.parse(res.headers.get("location") ?? "", res.url);
+    const location = URL.parse(res.headers.get("location") ?? "", url);
     return location?.hostname === "vercel.com" && location.pathname.startsWith("/sso-api");
   }
   if (res.status !== 401 && res.status !== 403) return false;
-  if (/(^|[\s,])_vercel_sso_nonce=/.test(res.headers.get("set-cookie") ?? "")) return true;
-  const body = await res
-    .clone()
-    .text()
-    .catch(() => "");
-  return /Protected by Vercel|vercel\.com\/sso-api/i.test(body.slice(0, 16_384));
+  return res.headers
+    .getSetCookie()
+    .some((cookie) => cookie.slice(0, cookie.indexOf("=")).trim() === "_vercel_sso_nonce");
+}
+
+class BodyTooLarge extends Error {}
+
+/**
+ * `res`'s body as text, read until BODY_LIMIT bytes at most. The request's abort signal ends a body
+ * that is still streaming at the deadline, so a site that holds it open can't hang the run.
+ */
+async function readBody(res) {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > BODY_LIMIT) throw new BodyTooLarge();
+      chunks.push(value);
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/** A failed request in fixed words: the error's name and code only, never its message. */
+function requestFailure(error, timeoutMs) {
+  if (error instanceof BodyTooLarge) return "response body over the size limit";
+  if (error?.name === "TimeoutError") return `request timed out after ${timeoutMs} ms`;
+  const name = /^[A-Za-z]{1,40}$/.test(error?.name) ? error.name : "Error";
+  const code = [error?.code, error?.cause?.code].find(
+    (c) => typeof c === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(c),
+  );
+  return `request failed (${name}${code ? `, ${code}` : ""})`;
 }
 
 /** Shortest run of the secret's characters that redact() removes on its own (or all of it). */
@@ -125,7 +174,8 @@ const PARTIAL_MIN = 8;
 /**
  * `text` with `secret` removed: as sent, URL-encoded (either hex case, `+` for spaces, twice
  * over), and any run of at least PARTIAL_MIN characters of one of those forms, so a truncated
- * echo is caught too. Everything the smoke checks print goes through here.
+ * echo is caught too. Everything the smoke checks print goes through here, as a second layer: they
+ * print no response text in the first place.
  */
 export function redact(text, secret) {
   const out = String(text);
@@ -160,24 +210,44 @@ export function redact(text, secret) {
 
 /**
  * Runs every check against `baseUrl` and prints one line each. Resolves to true when all pass.
- * `bypassSecret` is sent as x-vercel-protection-bypass on every request and never printed.
+ * `bypassSecret` is sent as x-vercel-protection-bypass on every request and never printed. Each
+ * request, body included, gets `timeoutMs`.
  */
-export async function smoke(baseUrl, bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
+export async function smoke(
+  baseUrl,
+  bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+  { timeoutMs = REQUEST_TIMEOUT_MS } = {},
+) {
   const say = (line) => console.log(redact(line, bypassSecret));
+  if (bypassSecret && bypassSecret.length < SECRET_MIN) {
+    console.error(
+      `VERCEL_AUTOMATION_BYPASS_SECRET is shorter than ${SECRET_MIN} characters; no requests sent.`,
+    );
+    return false;
+  }
   const origin = new URL(baseUrl).origin;
   const headers = bypassSecret ? { "x-vercel-protection-bypass": bypassSecret } : {};
   const protectionProblem = `turned away by Vercel's deployment protection: VERCEL_AUTOMATION_BYPASS_SECRET is ${bypassSecret ? "wrong" : "not set"}`;
   say(`Smoke checks against ${origin}`);
   let ok = true;
   for (const check of CHECKS) {
+    const url = new URL(check.path, origin);
     let problem;
+    let res;
     try {
-      const res = await fetch(new URL(check.path, origin), { redirect: "manual", headers });
-      problem = (await isVercelProtection(res))
+      res = await fetch(url, {
+        redirect: "manual",
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      problem = isVercelProtection(res, url)
         ? protectionProblem
-        : await check.verdict(res, origin);
+        : await check.verdict(res, { url, origin, body: () => readBody(res) });
     } catch (error) {
-      problem = `request failed: ${error?.message ?? error}`;
+      problem = requestFailure(error, timeoutMs);
+    } finally {
+      // A body no check read is dropped, so its connection doesn't stay open.
+      if (res?.body && !res.bodyUsed) res.body.cancel().catch(() => {});
     }
     say(`${problem ? "FAIL" : "PASS"}  ${check.name}${problem ? `: ${problem}` : ""}`);
     ok &&= !problem;

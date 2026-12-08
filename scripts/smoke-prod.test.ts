@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -37,6 +38,7 @@ function respond(url: URL, seedRedirect: string): Response {
 
 beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "");
 });
 afterEach(() => {
@@ -145,8 +147,9 @@ function redirect(res: ServerResponse, location: string) {
   res.writeHead(302, { location }).end();
 }
 
+/** Everything the run printed, to stdout and stderr. */
 function printed() {
-  return vi.mocked(console.log).mock.calls.flat().join("\n");
+  return [console.log, console.error].flatMap((f) => vi.mocked(f).mock.calls.flat()).join("\n");
 }
 
 describe("smoke against a deployment behind Vercel Authentication", () => {
@@ -209,7 +212,7 @@ describe("smoke against a deployment behind Vercel Authentication", () => {
     try {
       const bad = "secret-with\nnewline-5555";
       expect(await smoke(site.url, bad)).toBe(false);
-      expect(printed()).toContain("request failed:");
+      expect(printed()).toContain("request failed (TypeError");
       expect(printed()).not.toContain("secret-with");
       expect(printed()).not.toContain("newline-5555");
       expect(site.seen).toHaveLength(0);
@@ -229,7 +232,10 @@ async function stubSite(handle: (path: string, bypass: string, res: ServerRespon
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () => {
+      server.closeAllConnections(); // Including a response a test left open.
+      return new Promise((resolve) => server.close(resolve));
+    },
   };
 }
 
@@ -239,51 +245,100 @@ function send(res: ServerResponse, answer: Response) {
   void answer.text().then((text) => res.end(text));
 }
 
-describe("smoke against a site that reflects the bypass header", () => {
-  // Characters that URL encoding changes, so an encoded echo differs from the raw secret.
-  const SECRET = "Byp4ss/secret+with=odd&chars 0123456789xyz";
+/** Every form of `secret` a reflecting site might send back, and each 7-character piece of it. */
+function secretForms(secret: string) {
+  const base64 = Buffer.from(secret).toString("base64");
+  const escaped = [...secret]
+    .map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)
+    .join("");
+  const chunks: string[] = [];
+  for (let i = 0; i < secret.length; i += 7) chunks.push(secret.slice(i, i + 7));
+  return { base64, escaped, chunks, all: [secret, base64, escaped, ...chunks] };
+}
 
-  it("prints neither the secret nor its encoded or partial forms, from a redirect or a body", async () => {
-    // Review of #108: a reflected `Location` was printed raw.
+describe("smoke against a site that reflects the bypass header", () => {
+  it("prints no response text, so no reflected form of the secret can reach the output", async () => {
+    // Review of #108 (round 2): a `Location` carrying the secret as base64, \uXXXX escapes or
+    // 7-character chunks was printed. The fix prints no response text at all.
+    const secret = randomBytes(24).toString("base64url");
     const site = await stubSite((path, bypass, res) => {
-      const encoded = encodeURIComponent(bypass);
-      if (path.startsWith("/test/")) {
-        const location = `https://elsewhere.example.test/cb?raw=${bypass}&enc=${encoded}&head=${bypass.slice(0, 14)}&tail=${encoded.slice(-12)}&form=${new URLSearchParams({ s: bypass }).toString()}`;
-        return redirect(res, location);
+      const { base64, escaped, chunks, all } = secretForms(bypass);
+      const body = all.join(" ");
+      const cookie = [`echo=${bypass}`, `b64=${base64}`, `_vercel_sso_nonce_x=${chunks[0]}`];
+      switch (path) {
+        case "/test/seed-list":
+          return redirect(
+            res,
+            `https://elsewhere.example.test/cb?raw=${bypass}&b64=${base64}&u=${escaped}&c=${chunks.join("/")}`,
+          );
+        case "/test/seed-family":
+          return redirect(res, `/elsewhere/${bypass}/${chunks.join("-")}`);
+        case "/api/health":
+          return send(
+            res,
+            Response.json(
+              { ok: true, db: bypass, schema: base64, note: escaped },
+              { headers: { "set-cookie": cookie.join(", ") } },
+            ),
+          );
+        case "/api/auth/providers":
+          return send(res, Response.json(Object.fromEntries(all.map((form) => [form, {}]))));
+        case "/sign-in":
+          return send(res, new Response(body, { status: 500, headers: { "x-echo": bypass } }));
+        case "/dev/ui":
+          return send(
+            res,
+            new Response(body, { status: 403, headers: { "set-cookie": cookie.join(", ") } }),
+          );
+        default:
+          return send(
+            res,
+            new Response(body, {
+              status: 401,
+              headers: { "set-cookie": `_vercel_sso_nonce=${bypass}`, location: escaped },
+            }),
+          );
       }
-      if (path === "/api/auth/providers") {
-        // Reflected into the body, as provider ids the check prints.
-        return send(
-          res,
-          Response.json({ google: {}, [bypass]: {}, [encoded]: {}, [bypass.slice(3, 15)]: {} }),
-        );
-      }
-      if (path === "/sign-in") return send(res, new Response(`<p>${bypass}</p>`, { status: 500 }));
-      send(res, respond(new URL(path, "http://stub"), "/sign-in"));
     });
     try {
-      expect(await smoke(site.url, SECRET)).toBe(false);
+      expect(await smoke(site.url, secret)).toBe(false);
       const out = printed();
-      expect(out).toContain("elsewhere.example.test/cb?raw=[secret]");
-      expect(out).toContain("[secret]");
-      const encoded = encodeURIComponent(SECRET);
-      for (const form of [
-        SECRET,
-        encoded,
-        SECRET.slice(0, 14),
-        SECRET.slice(3, 15),
-        encoded.slice(-12),
-      ]) {
-        expect(out).not.toContain(form);
-      }
-      for (let i = 0; i + 8 <= SECRET.length; i++)
-        expect(out).not.toContain(SECRET.slice(i, i + 8));
-      for (let i = 0; i + 8 <= encoded.length; i++) {
-        expect(out).not.toContain(encoded.slice(i, i + 8));
-      }
+      expect(out).toContain("Smoke checks FAILED.");
+      const leaked = secretForms(secret).all.filter((form) => out.includes(form));
+      expect(leaked.length).toBe(0);
     } finally {
       await site.close();
     }
+  });
+
+  it("prints a fixed 'request failed' with the error's name and code, never its message", async () => {
+    const secret = randomBytes(24).toString("base64url");
+    const { base64, escaped } = secretForms(secret);
+    vi.stubGlobal("fetch", async () => {
+      throw Object.assign(new TypeError(`fetch failed for ${base64}`), {
+        cause: Object.assign(new Error(`connect refused ${escaped}`), { code: "ECONNREFUSED" }),
+      });
+    });
+    expect(await smoke(SITE, secret)).toBe(false);
+    const out = printed();
+    // Booleans only: a failing assertion would print the captured output.
+    expect(out.includes("request failed (TypeError, ECONNREFUSED)")).toBe(true);
+    expect(secretForms(secret).all.filter((form) => out.includes(form)).length).toBe(0);
+  });
+
+  it("refuses to run with a bypass secret shorter than 16 characters", async () => {
+    // Review of #108 (round 2): a one-character secret redacted that character from every line.
+    let requests = 0;
+    vi.stubGlobal("fetch", async (url: URL) => {
+      requests++;
+      return fakeSite("/sign-in")(url);
+    });
+    expect(await smoke(SITE, "x")).toBe(false);
+    expect(requests).toBe(0);
+    expect(printed()).toContain(
+      "VERCEL_AUTOMATION_BYPASS_SECRET is shorter than 16 characters; no requests sent.",
+    );
+    expect(await smoke(SITE, "a".repeat(16))).toBe(true);
   });
 
   it("redacts every encoded form and leaves other text alone", () => {
@@ -305,56 +360,60 @@ describe("smoke against a protection page that answers 401 or 403", () => {
   const message =
     /turned away by Vercel's deployment protection: VERCEL_AUTOMATION_BYPASS_SECRET is (wrong|not set)$/;
 
-  /** Vercel's protection page as seen on this project's previews, with `status`. */
-  function protectionPage(status: number, marker: "cookie" | "body") {
-    return marker === "cookie"
-      ? new Response("Unauthorized", {
-          status,
-          headers: { "set-cookie": "_vercel_sso_nonce=abc123; Path=/; Secure; HttpOnly" },
-        })
-      : new Response("<title>Protected by Vercel Authentication</title>", { status });
-  }
-
   for (const status of [401, 403]) {
-    for (const marker of ["cookie", "body"] as const) {
-      it(`names the bypass secret for a ${status} protection page (${marker})`, async () => {
-        // Review of #108: only the redirect form got the bypass-secret message.
-        const site = await stubSite((path, bypass, res) =>
-          send(
-            res,
-            bypass === SECRET
-              ? respond(new URL(path, "http://stub"), "/sign-in")
-              : protectionPage(status, marker),
-          ),
-        );
-        try {
-          expect(await smoke(site.url)).toBe(false);
-          const fails = printed()
-            .split("\n")
-            .filter((line) => line.startsWith("FAIL"));
-          expect(fails.length).toBeGreaterThan(5);
-          for (const line of fails) expect(line).toMatch(message);
-          vi.mocked(console.log).mockClear();
-          expect(await smoke(site.url, "wrong-secret-42424242")).toBe(false);
-          expect(printed()).toContain("VERCEL_AUTOMATION_BYPASS_SECRET is wrong");
-          vi.mocked(console.log).mockClear();
-          expect(await smoke(site.url, SECRET)).toBe(true);
-        } finally {
-          await site.close();
-        }
-      });
-    }
+    it(`names the bypass secret for a ${status} with Vercel's _vercel_sso_nonce cookie`, async () => {
+      // Review of #108: only the redirect form got the bypass-secret message.
+      const site = await stubSite((path, bypass, res) =>
+        send(
+          res,
+          bypass === SECRET
+            ? respond(new URL(path, "http://stub"), "/sign-in")
+            : new Response("Unauthorized", {
+                status,
+                headers: { "set-cookie": "_vercel_sso_nonce=abc123; Path=/; Secure; HttpOnly" },
+              }),
+        ),
+      );
+      try {
+        expect(await smoke(site.url)).toBe(false);
+        const fails = printed()
+          .split("\n")
+          .filter((line) => line.startsWith("FAIL"));
+        expect(fails.length).toBeGreaterThan(5);
+        for (const line of fails) expect(line).toMatch(message);
+        vi.mocked(console.log).mockClear();
+        expect(await smoke(site.url, "wrong-secret-42424242")).toBe(false);
+        expect(printed()).toContain("VERCEL_AUTOMATION_BYPASS_SECRET is wrong");
+        vi.mocked(console.log).mockClear();
+        expect(await smoke(site.url, SECRET)).toBe(true);
+      } finally {
+        await site.close();
+      }
+    });
   }
 
-  it("keeps an app's own plain 401 or 403 as an ordinary failure", async () => {
-    for (const status of [401, 403]) {
+  it("keeps an app's own 401 or 403 as an ordinary failure, whatever its body says", async () => {
+    // Review of #108 (round 2): a 403 whose body linked to notvercel.com/sso-api was blamed on
+    // Vercel. Protection is now told from the cookie's exact name only, never from the body.
+    const answers = [
+      () => Response.json({ error: "Unauthorized" }, { status: 401 }),
+      () => new Response('<a href="https://notvercel.com/sso-api">sign in</a>', { status: 403 }),
+      () => new Response("<title>Protected by Vercel Authentication</title>", { status: 401 }),
+      () =>
+        new Response("Unauthorized", {
+          status: 403,
+          headers: { "set-cookie": "x_vercel_sso_nonce=abc; Path=/, _vercel_sso_nonce_2=abc" },
+        }),
+    ];
+    for (const answer of answers) {
       const site = await stubSite((path, _bypass, res) =>
         path === "/sign-in"
-          ? send(res, Response.json({ error: "Unauthorized" }, { status }))
+          ? send(res, answer())
           : send(res, respond(new URL(path, "http://stub"), "/sign-in")),
       );
       try {
         vi.mocked(console.log).mockClear();
+        const status = answer().status;
         expect(await smoke(site.url, SECRET)).toBe(false);
         const out = printed();
         expect(out).toContain(
@@ -364,6 +423,53 @@ describe("smoke against a protection page that answers 401 or 403", () => {
       } finally {
         await site.close();
       }
+    }
+  });
+
+  it("finishes within its timeout when a 401 sends headers and 'Unauthorized' and holds the stream open", async () => {
+    // Review of #108 (round 2): the protection check read the whole body, so a response that kept
+    // its stream open hung the run.
+    const site = await stubSite((_path, _bypass, res) => {
+      res.writeHead(401, { "content-type": "text/plain" });
+      res.write("Unauthorized");
+    });
+    try {
+      const run = smoke(site.url, SECRET, { timeoutMs: 300 });
+      const settled = await Promise.race([
+        run.then(() => true),
+        new Promise((resolve) => setTimeout(() => resolve(false), 5_000)),
+      ]);
+      expect(settled).toBe(true);
+      expect(await run).toBe(false);
+      expect(printed()).toContain("/api/health returns 200");
+    } finally {
+      await site.close();
+    }
+  });
+
+  it("stops reading a body past its size cap", async () => {
+    const site = await stubSite((path, _bypass, res) => {
+      if (path !== "/api/health")
+        return send(res, respond(new URL(path, "http://stub"), "/sign-in"));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write(`{"ok":true,"db":"up","schema":"match","pad":"`);
+      const chunk = "x".repeat(64 * 1024);
+      const pump = () => {
+        while (res.write(chunk));
+        res.once("drain", pump);
+      };
+      pump();
+    });
+    try {
+      const run = smoke(site.url, SECRET, { timeoutMs: 10_000 });
+      const settled = await Promise.race([
+        run.then(() => true),
+        new Promise((resolve) => setTimeout(() => resolve(false), 5_000)),
+      ]);
+      expect(settled).toBe(true);
+      expect(printed()).toContain("response body over the size limit");
+    } finally {
+      await site.close();
     }
   });
 });

@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import journal from "../../drizzle/meta/_journal.json";
 import type { Db } from "./client";
 
@@ -23,17 +22,10 @@ export const EXPECTED_MIGRATION_COUNT: number = journal.entries.length;
 export const HEALTH_REUSE_MS = 5_000;
 
 /**
- * The longest a health answer waits on the database before it is "down". The query also carries it
- * as its statement_timeout, so Postgres cancels it instead of leaving it running.
+ * The longest a health answer waits on the database before it is "down". Past it the check's
+ * connection is destroyed, not returned to the pool, so nothing it started is left running here.
  */
 export const HEALTH_DEADLINE_MS = 3_000;
-
-/**
- * How long a check that has not settled keeps the next one from starting. The pool gives up a
- * connection attempt after 10 s and Postgres cancels the query at HEALTH_DEADLINE_MS, so a check
- * settles well before this unless the driver hangs; then one more query may start.
- */
-export const HEALTH_ABANDON_MS = 30_000;
 
 /** "behind": migrations this build expects are missing. "ahead": a newer build migrated it. */
 export type SchemaState = "match" | "behind" | "ahead" | "missing" | "unknown";
@@ -45,10 +37,73 @@ const NO_MIGRATIONS_TABLE = new Set(["42P01", "3F000"]);
 
 const DOWN: Health = { ok: false, db: "down", schema: "unknown" };
 
+const MIGRATIONS_QUERY =
+  "select max(created_at) as latest, count(*) as applied from drizzle.__drizzle_migrations";
+
+type MigrationsRow = { latest: string | number | bigint | null; applied: string | number | bigint };
+
+/** One connection checked out for the check: pg's PoolClient has this shape. */
+type HealthClient = {
+  query(text: string): Promise<{ rows: unknown[] }>;
+  /** `true` destroys the connection instead of returning it to the pool. */
+  release(destroy?: boolean): void;
+};
+
 /**
- * One query: the newest migration applied to `db` and how many there are, compared with what this
- * build expects. A database that can't answer is "down". The result holds only these fixed words:
- * never a driver message, which can name the host or user, and never the migration itself.
+ * Where the check gets its connection. On Neon, `db.$client` is the app's pg Pool, whose
+ * `connect()` checks one out. PGlite (local dev, tests) is one in-process connection with nothing
+ * to check out or destroy.
+ */
+function connectFor(db: Db): () => Promise<HealthClient> {
+  const client = (db as unknown as { $client: unknown }).$client as {
+    connect?: () => Promise<HealthClient>;
+    query: (text: string) => Promise<{ rows: unknown[] }>;
+  };
+  if (typeof client.connect === "function") return () => client.connect!();
+  return async () => ({ query: (text) => client.query(text), release: () => {} });
+}
+
+class DeadlinePassed extends Error {}
+
+/**
+ * The migrations row, read on one connection the check checks out itself. Every step races the
+ * deadline. On success the connection goes back to the pool; on an error or the deadline it is
+ * destroyed, which frees its pool slot. A connection that arrives after the deadline is destroyed
+ * as soon as it does; a connect that fails leaves nothing checked out.
+ */
+async function readMigrations(getDb: () => Promise<Db>): Promise<MigrationsRow | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new DeadlinePassed()), HEALTH_DEADLINE_MS);
+  });
+  const race = <T>(step: Promise<T>) => Promise.race([step, deadline]);
+  try {
+    const connecting = connectFor(await race(getDb()))();
+    let client: HealthClient;
+    try {
+      client = await race(connecting);
+    } catch (error) {
+      connecting.then((late) => late.release(true)).catch(() => {});
+      throw error;
+    }
+    try {
+      const { rows } = await race(client.query(MIGRATIONS_QUERY));
+      client.release();
+      return rows[0] as MigrationsRow | undefined;
+    } catch (error) {
+      client.release(true);
+      throw error;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The newest migration applied to the database and how many there are, compared with what this
+ * build expects. A database that can't answer within HEALTH_DEADLINE_MS is "down". The result holds
+ * only these fixed words: never a driver message, which can name the host or user, and never the
+ * migration itself.
  */
 export async function checkHealth(
   getDb: () => Promise<Db>,
@@ -58,20 +113,14 @@ export async function checkHealth(
   let latest: number | null;
   let applied: number;
   try {
-    const db = await getDb();
-    const result = (await db.transaction(async (tx) => {
-      // Postgres cancels the query itself past the deadline; SET LOCAL ends with the transaction.
-      await tx.execute(sql.raw(`set local statement_timeout = ${HEALTH_DEADLINE_MS}`));
-      return tx.execute(
-        sql`select max(created_at) as latest, count(*) as applied from drizzle.__drizzle_migrations`,
-      );
-    })) as unknown as {
-      rows: { latest: string | number | bigint | null; applied: string | number | bigint }[];
-    };
-    const value = result.rows[0]?.latest;
-    latest = value == null ? null : Number(value);
-    applied = Number(result.rows[0]?.applied ?? 0);
+    const row = await readMigrations(getDb);
+    latest = row?.latest == null ? null : Number(row.latest);
+    applied = Number(row?.applied ?? 0);
   } catch (error) {
+    if (error instanceof DeadlinePassed) {
+      console.error("[health] database check passed its deadline; answering down");
+      return DOWN;
+    }
     const code = errorCode(error);
     console.error(`[health] database check failed (code ${code ?? "unknown"})`);
     if (code && NO_MIGRATIONS_TABLE.has(code)) return { ok: false, db: "up", schema: "missing" };
@@ -90,41 +139,18 @@ export async function checkHealth(
 
 /**
  * The health answer for one instance's requests. Requests share one check, in flight or finished
- * within HEALTH_REUSE_MS, and none waits longer than HEALTH_DEADLINE_MS: past it the answer is
- * "down". Until a timed-out query settles (or HEALTH_ABANDON_MS passes) no new one starts, and
- * requests get "down" at once, so a slow database sees at most one health query per instance.
+ * within HEALTH_REUSE_MS. A check settles within HEALTH_DEADLINE_MS (shorter than the reuse window),
+ * so concurrent requests always share it, and a slow database sees at most one health query per
+ * instance per window.
  */
 export function sharedHealthCheck(getDb: () => Promise<Db>): () => Promise<Health> {
   let last: { at: number; health: Promise<Health> } | undefined;
-  let running: { since: number } | undefined;
   return () => {
     const now = Date.now();
     if (last && now - last.at < HEALTH_REUSE_MS) return last.health;
-    if (running && now - running.since < HEALTH_ABANDON_MS) {
-      console.error("[health] the previous database check has not finished; answering down");
-      last = { at: now, health: Promise.resolve(DOWN) };
-      return last.health;
-    }
-    const token = { since: now };
-    running = token;
-    const query = checkHealth(getDb).finally(() => {
-      if (running === token) running = undefined;
-    });
-    last = { at: now, health: withDeadline(query) };
+    last = { at: now, health: checkHealth(getDb) };
     return last.health;
   };
-}
-
-/** `check`, or "down" if it hasn't settled within HEALTH_DEADLINE_MS. */
-function withDeadline(check: Promise<Health>): Promise<Health> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<Health>((resolve) => {
-    timer = setTimeout(() => {
-      console.error("[health] database check passed its deadline; answering down");
-      resolve(DOWN);
-    }, HEALTH_DEADLINE_MS);
-  });
-  return Promise.race([check, deadline]).finally(() => clearTimeout(timer));
 }
 
 /** The Postgres error code, from the error or the driver error drizzle wraps in `cause`. */

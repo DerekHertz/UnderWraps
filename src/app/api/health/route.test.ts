@@ -1,9 +1,12 @@
+import { EventEmitter } from "node:events";
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db";
 import {
   EXPECTED_MIGRATION,
-  HEALTH_ABANDON_MS,
+  EXPECTED_MIGRATION_COUNT,
   HEALTH_DEADLINE_MS,
   HEALTH_REUSE_MS,
 } from "@/db/health";
@@ -176,6 +179,18 @@ describe("GET /api/health", () => {
   });
 });
 
+/** The route's answer if it settles within `ms` of (fake) time, else "pending". */
+async function answerWithin(request: Promise<Response>, ms: number) {
+  let settled: Response | undefined;
+  void request.then((r) => (settled = r));
+  await vi.advanceTimersByTimeAsync(ms);
+  if (!settled) return "pending";
+  return { status: settled.status, body: await settled.json() };
+}
+
+const DOWN = { status: 503, body: { ok: false, db: "down", schema: "unknown" } };
+const OK = { status: 200, body: { ok: true, db: "up", schema: "match" } };
+
 describe("GET /api/health with a database that doesn't answer", () => {
   /** getDb that hangs until `release` is called, then opens the test database. */
   function stalledDb() {
@@ -184,17 +199,6 @@ describe("GET /api/health with a database that doesn't answer", () => {
     vi.mocked(getDb).mockImplementation(() => opened);
     return { release };
   }
-
-  /** The route's answer if it settles within `ms` of (fake) time, else "pending". */
-  async function answerWithin(request: Promise<Response>, ms: number) {
-    let settled: Response | undefined;
-    void request.then((r) => (settled = r));
-    await vi.advanceTimersByTimeAsync(ms);
-    if (!settled) return "pending";
-    return { status: settled.status, body: await settled.json() };
-  }
-
-  const DOWN = { status: 503, body: { ok: false, db: "down", schema: "unknown" } };
 
   it("answers 503 down at the deadline, with one query shared by concurrent requests", async () => {
     // Review of #108: a stalled query hung the request, and each new window started another.
@@ -206,35 +210,123 @@ describe("GET /api/health with a database that doesn't answer", () => {
     for (const request of requests) expect(await answerWithin(request, 1)).toEqual(DOWN);
     expect(getDb).toHaveBeenCalledTimes(1);
   });
+});
 
-  it("starts no second query while the first is stuck, and answers at once", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    const stalled = stalledDb();
-    const { GET } = await import("./route");
-    expect(await answerWithin(GET(), HEALTH_DEADLINE_MS)).toEqual(DOWN);
-    vi.setSystemTime(Date.now() + HEALTH_REUSE_MS);
-    // Not left waiting on the old check: the answer comes without any time passing.
-    expect(await answerWithin(GET(), 0)).toEqual(DOWN);
-    expect(getDb).toHaveBeenCalledTimes(1);
+/**
+ * What the fake Postgres connections do, in order: each connect and each query takes the next
+ * step, and "ok" once the list runs out. A hung query rejects only when its connection is ended,
+ * as pg's does when the socket is destroyed.
+ */
+const plan: { connect: ("ok" | "reject")[]; query: ("ok" | "reject" | "hang")[] } = {
+  connect: [],
+  query: [],
+};
+const clients: FakeClient[] = [];
 
-    // Once the stuck check settles, the next window checks again and finds the database up.
-    stalled.release();
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.waitFor(async () => {
-      vi.setSystemTime(Date.now() + HEALTH_REUSE_MS);
-      const answer = await answerWithin(GET(), HEALTH_DEADLINE_MS);
-      expect(answer).toEqual({ status: 200, body: { ok: true, db: "up", schema: "match" } });
-    });
-    expect(getDb).toHaveBeenCalledTimes(2);
+/** A stand-in for pg's Client, enough for pg-pool: no network. */
+class FakeClient extends EventEmitter {
+  _queryable = true;
+  _ending = false;
+  ended = false;
+  private hung: ((error: Error) => void)[] = [];
+  constructor() {
+    super();
+    clients.push(this);
+  }
+  connect(callback: (error?: Error) => void) {
+    const step = plan.connect.shift() ?? "ok";
+    process.nextTick(() => callback(step === "ok" ? undefined : new Error("connect refused")));
+  }
+  query(config: string | { text: string }) {
+    const text = typeof config === "string" ? config : config.text;
+    const step = plan.query.shift() ?? "ok";
+    if (step === "reject") return Promise.reject(new Error("query failed"));
+    if (step === "hang") return new Promise((_resolve, reject) => this.hung.push(reject));
+    const rows = text.includes("__drizzle_migrations")
+      ? [{ latest: String(EXPECTED_MIGRATION), applied: String(EXPECTED_MIGRATION_COUNT) }]
+      : [];
+    return Promise.resolve({ rows, fields: [], command: "SELECT", rowCount: rows.length });
+  }
+  end(callback?: () => void) {
+    this._ending = true;
+    this.ended = true;
+    for (const reject of this.hung.splice(0)) reject(new Error("Connection terminated"));
+    process.nextTick(() => callback?.());
+    return Promise.resolve();
+  }
+}
+
+describe("GET /api/health on a pg pool", () => {
+  let pool: Pool;
+
+  beforeEach(() => {
+    plan.connect = [];
+    plan.query = [];
+    clients.length = 0;
+    pool = new Pool({ Client: FakeClient as never, max: 2 });
+    const poolDb = drizzle({ client: pool });
+    vi.mocked(getDb).mockImplementation(async () => poolDb as never);
+  });
+  afterEach(() => {
+    void pool.end();
   });
 
-  it("gives up on a check that never settles after HEALTH_ABANDON_MS", async () => {
+  /** Connections the pool has handed out and not had back. */
+  const checkedOut = () => pool.totalCount - pool.idleCount;
+
+  it("answers ok and returns its connection to the pool", async () => {
+    const { GET } = await import("./route");
+    const response = await GET();
+    expect({ status: response.status, body: await response.json() }).toEqual(OK);
+    expect(checkedOut()).toBe(0);
+  });
+
+  it("answers 503 down at the deadline for a query that never settles, and destroys its connection", async () => {
+    // Review of #108 (round 2): the timed-out query's connection stayed checked out.
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    stalledDb();
+    plan.query = ["hang", "hang", "hang"];
+    const { GET } = await import("./route");
+    const request = GET();
+    expect(await answerWithin(request, HEALTH_DEADLINE_MS - 1)).toBe("pending");
+    expect(await answerWithin(request, 1)).toEqual(DOWN);
+    expect(checkedOut()).toBe(0);
+    expect(pool.totalCount).toBe(0);
+    expect(clients.length).toBeGreaterThan(0);
+    expect(clients.every((client) => client.ended)).toBe(true);
+  });
+
+  it("leaves the pool fully available after two failed connects and two failed queries", async () => {
+    // Review of #108 (round 2): two rejected BEGINs left both slots of a 2-slot pool checked out.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { GET } = await import("./route");
+    const next = async () => {
+      vi.setSystemTime(Date.now() + HEALTH_REUSE_MS);
+      const response = await GET();
+      return { status: response.status, body: await response.json() };
+    };
+    plan.connect = ["reject", "reject"];
+    expect(await next()).toEqual(DOWN);
+    expect(await next()).toEqual(DOWN);
+    expect(checkedOut()).toBe(0);
+    plan.query = ["reject", "reject"];
+    expect(await next()).toEqual(DOWN);
+    expect(await next()).toEqual(DOWN);
+    expect(checkedOut()).toBe(0);
+    expect(await next()).toEqual(OK);
+    expect(checkedOut()).toBe(0);
+  });
+
+  it("starts a fresh check after one timed out, and that check can answer ok", async () => {
+    // Review of #108 (round 2): with the connection destroyed at the deadline, nothing is left
+    // running, so the next window checks again instead of answering down.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    plan.query = ["hang", "hang", "hang"];
     const { GET } = await import("./route");
     expect(await answerWithin(GET(), HEALTH_DEADLINE_MS)).toEqual(DOWN);
-    vi.setSystemTime(Date.now() + HEALTH_ABANDON_MS);
-    expect(await answerWithin(GET(), HEALTH_DEADLINE_MS)).toEqual(DOWN);
+    plan.query = [];
+    vi.setSystemTime(Date.now() + HEALTH_REUSE_MS);
+    expect(await answerWithin(GET(), HEALTH_DEADLINE_MS)).toEqual(OK);
     expect(getDb).toHaveBeenCalledTimes(2);
+    expect(checkedOut()).toBe(0);
   });
 });
