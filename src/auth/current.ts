@@ -49,8 +49,8 @@ export const getCurrentMember = cache(async (familyId: FamilyId): Promise<Curren
 });
 
 /**
- * React's cache() does not dedupe inside Proxy, so Proxy passes its user here instead of reading
- * the session twice.
+ * getCurrentMember() for a user id the caller already resolved with getCurrentUser(). The type
+ * accepts any string, so never pass an id from anywhere else.
  */
 export async function memberOfUser(
   familyId: FamilyId,

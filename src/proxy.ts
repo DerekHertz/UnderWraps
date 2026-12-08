@@ -14,8 +14,9 @@ const KID_PAGE = /^\/members\/([^/]+)\/(edit|import)$/;
 const NOT_FOUND_PATH = "/_not-found";
 
 /**
- * Optimistic guard: it never touches the database, so a stale cookie gets through here and is
- * caught by getCurrentUser() on the page.
+ * Optimistic guard: the first check only looks for a session cookie. A member or kid page with a
+ * well-formed id then checks the session against the database here (memberPage, kidListPage); on
+ * other protected routes a stale cookie gets through and getCurrentUser() on the page catches it.
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

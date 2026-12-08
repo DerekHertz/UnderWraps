@@ -10,8 +10,9 @@ import { DEMO_ADULTS } from "@/seed/data";
 export const TEST_PROVIDER_ID = "test-credentials";
 
 /**
- * Fake users only, even in test mode: both domains are reserved (RFC 2606), so neither is a real
- * mailbox. Matching is exact: the submitted string is never trimmed or lowercased.
+ * Fake users only, even in test mode: `@example.test` addresses by pattern, plus the exact
+ * `@example.com` addresses in DEMO_ADULTS. Both domains are reserved (RFC 2606). Matching is
+ * exact: the submitted string is never trimmed or lowercased.
  */
 const E2E_EMAIL = /^[a-z0-9._+-]+@example\.test$/;
 const SEED_EMAILS: ReadonlySet<string> = new Set(DEMO_ADULTS.map((a) => a.email));
@@ -76,8 +77,9 @@ export function testAuthConfig(
             typeof input.name === "string" && input.name.trim()
               ? input.name.trim()
               : email.split("@")[0];
-          // One statement: the update (and so the returned row) happens only while the user has no
-          // linked account, so a Google link can't land between a check and the sign-in.
+          // Inserts, or updates the name only while the user has no linked account (else no row).
+          // An account can still link after authorize() returns, so createTestSession() checks
+          // again under the user-row lock.
           const [user] = await db
             .insert(users)
             .values({ email, name })
