@@ -90,7 +90,7 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 
 ## 8. Check the live site
 
-1. From a clone of the repo, run `pnpm smoke:prod https://<domain>`. Every line must say `PASS`. It sends only GET requests and checks that `/sign-in` and `/api/auth/providers` offer Google only (no test sign-in), that `/dev/ui` and a `/dev/img/` gallery photo answer 404, and that `/test/seed-list` signed out is a 404 or a redirect to this site's `/sign-in`.
+1. From a clone of the repo, run `pnpm smoke:prod https://<domain>`. Every line must say `PASS`. It sends only GET requests and checks that `/sign-in` and `/api/auth/providers` offer Google only (no test sign-in), that `/dev/ui` and a `/dev/img/` gallery photo answer 404, and that `/test/seed-list` signed out is a 404 or a redirect to this site's `/sign-in`. It also checks that `/api/health` answers 200 with `db: "up"` and `schema: "match"` (the database's newest migration is this build's); for a deployment URL behind Vercel Authentication, set `VERCEL_AUTOMATION_BYPASS_SECRET` in the environment and it is sent as a header, never printed.
 2. On a phone, open `https://<domain>`, sign in with Google, and create a family or join one with an invite link.
 3. On a laptop, open `https://<domain>` and sign in with Google.
 

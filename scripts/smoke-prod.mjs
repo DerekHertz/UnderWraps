@@ -1,6 +1,10 @@
 // Usage: pnpm smoke:prod <url>
-// Read-only checks that a deployed build is the production one: sign-in works, offers Google only,
-// and the dev gallery and test-only routes are not served. Sends GET requests only.
+// Read-only checks that a deployed build is the production one: its database is up and migrated
+// for this build, sign-in works, offers Google only, and the dev gallery and test-only routes are
+// not served. Sends GET requests only.
+//
+// A deployment URL behind Vercel Authentication needs VERCEL_AUTOMATION_BYPASS_SECRET (Protection
+// Bypass for Automation) in the environment: it goes on every request as a header, never printed.
 import { pathToFileURL } from "node:url";
 
 /** Null when `res` (for `path`) is a 404 or a redirect to this site's /sign-in, else what it is. */
@@ -33,6 +37,17 @@ export const DEV_IMAGE = "/dev/img/dutch-oven.jpg";
  * else what went wrong.
  */
 const CHECKS = [
+  {
+    name: "/api/health returns 200 with the database up and its schema matching this build",
+    path: "/api/health",
+    verdict: async (res) => {
+      const body = await res.json().catch(() => null);
+      const db = word(body?.db);
+      const schema = word(body?.schema);
+      if (res.status === 200 && body?.ok === true && db === "up" && schema === "match") return null;
+      return `status ${res.status}, db ${db}, schema ${schema}; expected 200, db up, schema match`;
+    },
+  },
   {
     name: "/sign-in returns 200 and offers Google sign-in, not the test form",
     path: "/sign-in",
@@ -75,18 +90,39 @@ const CHECKS = [
   })),
 ];
 
-/** Runs every check against `baseUrl` and prints one line each. Resolves to true when all pass. */
-export async function smoke(baseUrl) {
+/** A health field as the site sent it, if it is one plain word, so a reply can't fill the log. */
+function word(value) {
+  return typeof value === "string" && /^[a-z]{1,16}$/.test(value) ? value : "(none)";
+}
+
+/** Vercel Authentication sends a visitor it doesn't let in to sign in at vercel.com/sso-api. */
+function isVercelSignIn(res) {
+  if (res.status < 300 || res.status >= 400) return false;
+  const location = URL.parse(res.headers.get("location") ?? "", res.url);
+  return location?.hostname === "vercel.com" && location.pathname.startsWith("/sso-api");
+}
+
+/**
+ * Runs every check against `baseUrl` and prints one line each. Resolves to true when all pass.
+ * `bypassSecret` is sent as x-vercel-protection-bypass on every request and never printed.
+ */
+export async function smoke(baseUrl, bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
   const origin = new URL(baseUrl).origin;
+  const headers = bypassSecret ? { "x-vercel-protection-bypass": bypassSecret } : {};
+  const signInProblem = `redirected to Vercel's sign-in: VERCEL_AUTOMATION_BYPASS_SECRET is ${bypassSecret ? "wrong" : "not set"}`;
   console.log(`Smoke checks against ${origin}`);
   let ok = true;
   for (const check of CHECKS) {
     let problem;
     try {
-      const res = await fetch(new URL(check.path, origin), { redirect: "manual" });
-      problem = await check.verdict(res, origin);
+      const res = await fetch(new URL(check.path, origin), { redirect: "manual", headers });
+      problem = isVercelSignIn(res) ? signInProblem : await check.verdict(res, origin);
     } catch (error) {
-      problem = `request failed: ${error.message}`;
+      // fetch quotes a header value it refuses, so the secret never reaches the message.
+      const message = bypassSecret
+        ? error.message.replaceAll(bypassSecret, "[secret]")
+        : error.message;
+      problem = `request failed: ${message}`;
     }
     console.log(`${problem ? "FAIL" : "PASS"}  ${check.name}${problem ? `: ${problem}` : ""}`);
     ok &&= !problem;
