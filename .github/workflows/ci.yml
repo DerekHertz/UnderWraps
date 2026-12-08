@@ -67,6 +67,22 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test
 
+  # Every migration must work with the previous release, which serves while a deploy migrates and
+  # after a rollback (docs/deploy.md). Compares drizzle/ with the merge base, so it needs history.
+  migrations:
+    name: Migration guard
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: pnpm check:migrations
+        env:
+          MIGRATIONS_BASE_REF: origin/${{ github.base_ref }}
+
   e2e:
     name: E2E (Playwright, Chromium)
     # Drafts don't run CI (no Actions minutes); marking one ready runs it.
