@@ -3,7 +3,7 @@
 // are in scripts/check-migrations-lib.mjs and docs/deploy.md. Needs only git: no database, no secrets.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { checkMigrations, RULES } from "./check-migrations-lib.mjs";
+import { checkMigrations } from "./check-migrations-lib.mjs";
 
 const git = (/** @type {string[]} */ args, /** @type {string} */ cwd) =>
   execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -41,14 +41,12 @@ function main() {
   for (const c of contracts) {
     console.log(`CONTRACT ${c.file}:${c.line}: ${c.reason}`);
     for (const f of c.allowed)
-      console.log(
-        `  allows ${RULES[/** @type {keyof typeof RULES} */ (f.rule)]}${f.line ? ` (line ${f.line})` : ""}: ${f.excerpt}`,
-      );
+      console.log(`  allows ${f.kind}${f.line ? ` (line ${f.line})` : ""}: ${f.excerpt}`);
   }
   if (errors.length) {
     for (const e of errors) console.error(`FAIL ${e}`);
     console.error(
-      "\nThe previous release keeps serving while a deploy migrates and after a rollback, so every migration must work with it (expand/contract, docs/deploy.md). Split the change: expand now, contract in a later release with a `-- contract: <reason>` comment line.",
+      "\nThe previous release keeps serving while a deploy migrates and after a rollback, so a new migration may only use known-safe expand steps (docs/deploy.md). Split the change: expand now, contract in a later release with a reviewed `-- contract: <reason>` comment line.",
     );
     process.exit(1);
   }

@@ -3,58 +3,86 @@
 // failed smoke test or a rollback. So migration history is append-only and every new migration must
 // be safe for the previous release (expand/contract, docs/deploy.md), unless it carries a
 // `-- contract: <reason>` comment line.
+//
+// The check is an allowlist: a statement passes only if it parses completely as one of the
+// known-safe expand forms below (classifyStatement). Anything else (a DO block, a function, a
+// drop, a rename, a statement this parser doesn't fully recognise) needs the contract marker.
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 
 export const JOURNAL = "drizzle/meta/_journal.json";
-
-export const RULES = {
-  "drop-table": "DROP TABLE",
-  "drop-column": "DROP COLUMN",
-  rename: "RENAME (table or column)",
-  "alter-column-type": "ALTER COLUMN ... TYPE",
-  "set-not-null": "SET NOT NULL",
-  "drop-type": "DROP TYPE",
-  "enum-value-removed": "removed enum value",
-  "add-not-null-column": "ADD COLUMN ... NOT NULL with no DEFAULT, GENERATED or IDENTITY",
-};
+const BREAKPOINT = "--> statement-breakpoint";
 
 /**
- * @typedef {{ type: "word" | "ident" | "string" | "number" | "op" | "break", value: string, raw: string, line: number }} Token
- * @typedef {{ line: number, text: string, ownLine: boolean }} LineComment
- * @typedef {{ rule: string, line: number, excerpt: string }} Finding
+ * @typedef {{ type: "word" | "ident" | "string" | "number" | "op", value: string, raw: string, start: number }} Token
+ * @typedef {Token & { depth: number }} DToken
+ * @typedef {{ start: number, text: string }} LineComment
+ * @typedef {{ kind: string, line: number, reason: string, excerpt: string }} Finding
  */
+
+/**
+ * The chunks drizzle-orm's migrator sends to Postgres for one migration file, each with its offset
+ * in the file. This calls drizzle's own reader (drizzle-kit migrate uses it too), so a drizzle
+ * upgrade that changes how files are split changes the guard with it.
+ * @param {string} sql
+ * @returns {{ text: string, offset: number }[]}
+ */
+export function drizzleChunks(sql) {
+  const dir = mkdtempSync(join(tmpdir(), "check-migrations-"));
+  try {
+    mkdirSync(join(dir, "meta"));
+    const entry = { idx: 0, version: "7", when: 0, tag: "m", breakpoints: true };
+    writeFileSync(join(dir, "meta", "_journal.json"), JSON.stringify({ entries: [entry] }));
+    writeFileSync(join(dir, "m.sql"), sql, "utf8");
+    const [migration] = readMigrationFiles({ migrationsFolder: dir });
+    const chunks = migration.sql;
+    // Line numbers come from offsets, which assume the chunks tile the file around breakpoints.
+    if (chunks.join(BREAKPOINT) !== sql)
+      throw new Error(
+        "drizzle-orm's migrator no longer splits files at statement breakpoints; update scripts/check-migrations-lib.mjs",
+      );
+    let offset = 0;
+    return chunks.map((/** @type {string} */ text) => {
+      const chunk = { text, offset };
+      offset += text.length + BREAKPOINT.length;
+      return chunk;
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 const WORD_START = /[A-Za-z_\u0080-￿]/;
 const WORD_CHAR = /[A-Za-z0-9_$\u0080-￿]/;
 const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/y;
 
 /**
- * Splits SQL into tokens. Comments are dropped (line comments are returned separately, for the
- * contract marker); string literals, dollar-quoted bodies and quoted identifiers become one token,
- * so nothing inside them reads as a keyword. drizzle's `--> statement-breakpoint` becomes a
- * `break` token. An unterminated string, identifier or comment throws: the check fails closed.
+ * Splits one chunk of SQL into tokens with Postgres's lexical rules. Comments are dropped (line
+ * comments are returned separately, for the contract marker); a `--` comment ends at `\n` or `\r`.
+ * String literals, dollar-quoted bodies and quoted identifiers become one token, so nothing inside
+ * them reads as a keyword. An unterminated string, identifier or comment throws: the check fails
+ * closed. Offsets are relative to `base`.
  * @param {string} sql
+ * @param {number} [base]
  * @returns {{ tokens: Token[], comments: LineComment[] }}
  */
-export function tokenize(sql) {
+export function tokenize(sql, base = 0) {
   /** @type {Token[]} */
   const tokens = [];
   /** @type {LineComment[]} */
   const comments = [];
   let i = 0;
-  let line = 1;
   const n = sql.length;
 
-  const advance = (/** @type {number} */ to) => {
-    for (let k = i; k < to; k++) if (sql[k] === "\n") line++;
-    i = to;
-  };
   const push = (
     /** @type {Token["type"]} */ type,
     /** @type {string} */ value,
     /** @type {number} */ end,
   ) => {
-    tokens.push({ type, value, raw: sql.slice(i, end), line });
-    advance(end);
+    tokens.push({ type, value, raw: sql.slice(i, end), start: base + i });
+    i = end;
   };
   const quoted = (/** @type {number} */ from, /** @type {string} */ q, backslash = false) => {
     // Scans a '…' or "…" literal opening at `from`, with doubled-quote (and optional backslash)
@@ -84,17 +112,12 @@ export function tokenize(sql) {
     DOLLAR_TAG.lastIndex = i;
     const dollar = c === "$" && DOLLAR_TAG.test(sql) ? sql.slice(i, DOLLAR_TAG.lastIndex) : null;
     if (/\s/.test(c)) {
-      advance(i + 1);
+      i++;
     } else if (c === "-" && sql[i + 1] === "-") {
-      let end = sql.indexOf("\n", i);
-      if (end === -1) end = n;
-      const text = sql.slice(i + 2, end).replace(/\r$/, "");
-      if (/^>\s*statement-breakpoint\b/.test(text)) push("break", "", end);
-      else {
-        const before = sql.slice(sql.lastIndexOf("\n", i - 1) + 1, i);
-        comments.push({ line, text, ownLine: /^\s*$/.test(before) });
-        advance(end);
-      }
+      let end = i + 2;
+      while (end < n && sql[end] !== "\n" && sql[end] !== "\r") end++;
+      comments.push({ start: base + i, text: sql.slice(i + 2, end) });
+      i = end;
     } else if (c === "/" && sql[i + 1] === "*") {
       // Postgres block comments nest.
       let depth = 1;
@@ -107,7 +130,7 @@ export function tokenize(sql) {
           k += 2;
         } else k++;
       }
-      advance(k);
+      i = k;
     } else if (c === "'") {
       const { end, value } = quoted(i, "'");
       push("string", value, end);
@@ -144,26 +167,27 @@ export function tokenize(sql) {
 }
 
 /**
- * Groups tokens into statements at `;` and at drizzle's statement breakpoints. Each token gets its
- * parenthesis depth within its statement.
+ * Groups one chunk's tokens into statements at `;`, with each token's parenthesis depth. Postgres
+ * ends a statement at a `;` outside parentheses; a `;` inside them (a BEGIN ATOMIC body, a rule)
+ * only ever splits a statement the allowlist rejects anyway.
  * @param {Token[]} tokens
- * @returns {(Token & { depth: number })[][]}
+ * @returns {DToken[][]}
  */
 export function splitStatements(tokens) {
   const statements = [];
-  /** @type {(Token & { depth: number })[]} */
+  /** @type {DToken[]} */
   let current = [];
   let depth = 0;
   for (const t of tokens) {
-    if (t.type === "break" || (t.type === "op" && t.value === ";")) {
+    if (t.type === "op" && t.value === ";") {
       if (current.length) statements.push(current);
       current = [];
       depth = 0;
       continue;
     }
-    if (t.type === "op" && t.value === ")") depth = Math.max(0, depth - 1);
+    if (t.type === "op" && (t.value === ")" || t.value === "]")) depth--;
     current.push({ ...t, depth });
-    if (t.type === "op" && t.value === "(") depth++;
+    if (t.type === "op" && (t.value === "(" || t.value === "[")) depth++;
   }
   if (current.length) statements.push(current);
   return statements;
@@ -171,133 +195,656 @@ export function splitStatements(tokens) {
 
 const isWord = (/** @type {Token | undefined} */ t, /** @type {string[]} */ ...words) =>
   t?.type === "word" && (words.length === 0 || words.includes(t.value));
+const isOp = (/** @type {Token | undefined} */ t, /** @type {string} */ v) =>
+  t?.type === "op" && t.value === v;
 
-// Word sequences that are breaking wherever they appear in a statement.
-const SEQUENCES = [
-  [["DROP", "TABLE"], "drop-table"],
-  [["DROP", "COLUMN"], "drop-column"],
-  [["DROP", "TYPE"], "drop-type"],
-  [["SET", "NOT", "NULL"], "set-not-null"],
-  [["SET", "DATA", "TYPE"], "alter-column-type"],
-  [["RENAME", "COLUMN"], "rename"],
-  // Postgres can't drop an enum value; renaming one removes the old value, and a future
-  // DROP VALUE would too. Recreating the type is caught by DROP TYPE.
-  [["RENAME", "VALUE"], "enum-value-removed"],
-  [["DROP", "VALUE"], "enum-value-removed"],
+/** Thrown when a statement is not one of the allowed forms. */
+class NotAllowed extends Error {
+  /** @param {string} kind @param {string} reason */
+  constructor(kind, reason) {
+    super(reason);
+    this.kind = kind;
+  }
+}
+
+/** A cursor over one statement's tokens. Every parse step consumes tokens or throws. */
+class Cursor {
+  /** @param {DToken[]} tokens @param {string} kind */
+  constructor(tokens, kind) {
+    this.t = tokens;
+    this.k = 0;
+    this.kind = kind;
+  }
+  peek(o = 0) {
+    return this.t[this.k + o];
+  }
+  done() {
+    return this.k >= this.t.length;
+  }
+  /** @param {string} reason @returns {never} */
+  fail(reason) {
+    throw new NotAllowed(this.kind, reason);
+  }
+  /** Consumes the words in order if they are next. @param {string[]} words */
+  words(...words) {
+    if (!words.every((w, j) => isWord(this.peek(j), w))) return false;
+    this.k += words.length;
+    return true;
+  }
+  /** @param {string[]} words */
+  expect(...words) {
+    if (!this.words(...words)) this.fail(`expected ${words.join(" ")}`);
+  }
+  /** @param {string} v */
+  op(v) {
+    if (!isOp(this.peek(), v)) return false;
+    this.k++;
+    return true;
+  }
+  end() {
+    if (!this.done()) this.fail(`unrecognised text after the statement: ${this.peek()?.raw}`);
+  }
+  /** An identifier, folded as Postgres does: unquoted to lower case. */
+  name() {
+    const t = this.peek();
+    if (t?.type === "ident") {
+      this.k++;
+      return t.value;
+    }
+    if (t?.type === "word") {
+      this.k++;
+      return t.raw.toLowerCase();
+    }
+    return this.fail("expected a name");
+  }
+  /** A possibly schema-qualified name, as "schema.name" (public when unqualified). */
+  qname() {
+    const parts = [this.name()];
+    while (isOp(this.peek(), ".")) {
+      this.k++;
+      parts.push(this.name());
+    }
+    if (parts.length > 3) this.fail("expected a name");
+    const [schema, name] = parts.length === 1 ? ["public", parts[0]] : parts.slice(-2);
+    return `${schema}.${name}`;
+  }
+  /** A parenthesised group; returns the tokens inside it. */
+  group() {
+    const open = this.peek();
+    if (!isOp(open, "(")) this.fail("expected (");
+    const d = /** @type {DToken} */ (open).depth;
+    let k = this.k + 1;
+    while (k < this.t.length && !(isOp(this.t[k], ")") && this.t[k].depth === d)) k++;
+    if (k >= this.t.length) this.fail("unbalanced parentheses");
+    const inner = this.t.slice(this.k + 1, k);
+    this.k = k + 1;
+    return inner;
+  }
+  /** A parenthesised list of names. */
+  names() {
+    const inner = this.group();
+    const c = new Cursor(inner, this.kind);
+    const out = [c.name()];
+    while (c.op(",")) out.push(c.name());
+    c.end();
+    return out;
+  }
+  /**
+   * Tokens up to (not including) the next token at this statement's depth 0 that `stop` matches,
+   * or the end. Takes at least one token.
+   * @param {(t: DToken) => boolean} stop
+   */
+  until(stop) {
+    const from = this.k;
+    if (this.done()) this.fail("expected an expression");
+    this.k++;
+    while (!this.done()) {
+      const t = /** @type {DToken} */ (this.peek());
+      if (t.depth === 0 && stop(t)) break;
+      this.k++;
+    }
+    return this.t.slice(from, this.k);
+  }
+  rest() {
+    if (this.done()) this.fail("expected an expression");
+    const out = this.t.slice(this.k);
+    this.k = this.t.length;
+    return out;
+  }
+}
+
+/** Splits tokens at commas at their own depth. @param {DToken[]} tokens */
+function splitTopCommas(tokens) {
+  if (!tokens.length) return [];
+  const d = Math.min(...tokens.map((t) => t.depth));
+  /** @type {DToken[][]} */
+  const parts = [[]];
+  for (const t of tokens) {
+    if (isOp(t, ",") && t.depth === d) parts.push([]);
+    else parts[parts.length - 1].push({ ...t, depth: t.depth - d });
+  }
+  return parts;
+}
+
+const CONSTANT_FUNCTIONS = [
+  "NOW",
+  "GEN_RANDOM_UUID",
+  "UUIDV4",
+  "UUIDV7",
+  "CLOCK_TIMESTAMP",
+  "STATEMENT_TIMESTAMP",
+  "TRANSACTION_TIMESTAMP",
+];
+const CONSTANT_WORDS = [
+  "TRUE",
+  "FALSE",
+  "CURRENT_TIMESTAMP",
+  "CURRENT_DATE",
+  "CURRENT_TIME",
+  "LOCALTIMESTAMP",
+  "LOCALTIME",
 ];
 
-const TABLE_CONSTRAINTS = ["CONSTRAINT", "CHECK", "UNIQUE", "PRIMARY", "FOREIGN", "EXCLUDE"];
-
 /**
- * The ALTER TABLE action that starts each comma-separated clause, with COLUMN optional as
- * Postgres allows (`ALTER TABLE t DROP c`, `ALTER TABLE t ALTER c TYPE int`, `ADD c int NOT NULL`).
- * @param {(Token & { depth: number })[]} action
- * @returns {string[]}
+ * Whether an expression is certainly not NULL: a literal, a known non-null function with no
+ * arguments, or one of those in parentheses, each with optional `::type` casts. Anything else
+ * (including NULL and expressions over other columns) is not provably non-null.
+ * @param {DToken[]} expr
  */
-function alterTableAction(action) {
-  const [a0, a1] = action;
-  if (!isWord(a0)) return [];
-  if (a0.value === "RENAME") return isWord(a1, "CONSTRAINT") ? [] : ["rename"];
-  if (a0.value === "DROP") return isWord(a1, "CONSTRAINT") ? [] : ["drop-column"];
-  if (a0.value === "ALTER") {
-    if (isWord(a1, "CONSTRAINT")) return [];
-    let k = isWord(a1, "COLUMN") ? 2 : 1;
-    k++; // the column name
-    if (isWord(action[k], "TYPE")) return ["alter-column-type"];
-    if (isWord(action[k], "SET") && isWord(action[k + 1], "DATA")) return ["alter-column-type"];
-    if (isWord(action[k], "SET") && isWord(action[k + 1], "NOT") && isWord(action[k + 2], "NULL"))
-      return ["set-not-null"];
-    return [];
+export function isNonNullConstant(expr) {
+  let e = expr;
+  for (;;) {
+    let ok = false;
+    try {
+      const c = new Cursor(e, "");
+      c.group();
+      ok = c.done();
+    } catch {
+      ok = false;
+    }
+    if (!ok) break;
+    e = e.slice(1, -1);
   }
-  if (a0.value === "ADD") {
-    if (isWord(a1, ...TABLE_CONSTRAINTS)) return [];
-    const top = action.filter((t) => t.depth === 0);
-    const has = (/** @type {string} */ w) => top.some((t) => isWord(t, w));
-    // A column may carry a named constraint: `ADD c int CONSTRAINT c_nn NOT NULL`.
-    const notNull = top.some(
-      (t, k) =>
-        (isWord(t, "NOT") && isWord(top[k + 1], "NULL") && !isWord(top[k - 1], "IS")) ||
-        (isWord(t, "PRIMARY") && isWord(top[k + 1], "KEY")),
-    );
-    if (notNull && !has("DEFAULT") && !has("GENERATED") && !has("IDENTITY"))
-      return ["add-not-null-column"];
+  const c = new Cursor(e, "");
+  try {
+    if (isOp(c.peek(), "-") || isOp(c.peek(), "+")) {
+      c.k++;
+      if (c.peek()?.type !== "number") return false;
+      c.k++;
+    } else if (c.peek()?.type === "number" || c.peek()?.type === "string") c.k++;
+    else if (isWord(c.peek(), ...CONSTANT_WORDS)) c.k++;
+    else if (
+      isWord(c.peek(), ...CONSTANT_FUNCTIONS) &&
+      isOp(c.peek(1), "(") &&
+      isOp(c.peek(2), ")")
+    )
+      c.k += 3;
+    else return false;
+    while (isOp(c.peek(), ":") && isOp(c.peek(1), ":")) {
+      c.k += 2;
+      c.qname();
+      if (isOp(c.peek(), "(")) c.group();
+      while (isOp(c.peek(), "[") && isOp(c.peek(1), "]")) c.k += 2;
+    }
+    return c.done();
+  } catch {
+    return false;
   }
-  return [];
+}
+
+const COLUMN_CONSTRAINT = [
+  "CONSTRAINT",
+  "NOT",
+  "NULL",
+  "CHECK",
+  "DEFAULT",
+  "GENERATED",
+  "UNIQUE",
+  "PRIMARY",
+  "REFERENCES",
+  "COLLATE",
+  "DEFERRABLE",
+  "INITIALLY",
+];
+const TABLE_CONSTRAINT = ["CONSTRAINT", "CHECK", "UNIQUE", "PRIMARY", "FOREIGN", "EXCLUDE"];
+
+/** `REFERENCES t [(cols)] [MATCH …] [ON DELETE|UPDATE …]`; returns whether it is MATCH FULL. */
+function referencesTail(/** @type {Cursor} */ c) {
+  c.expect("REFERENCES");
+  c.qname();
+  if (isOp(c.peek(), "(")) c.names();
+  let full = false;
+  if (c.words("MATCH")) {
+    if (c.words("FULL")) full = true;
+    else if (!c.words("SIMPLE") && !c.words("PARTIAL")) c.fail("expected a MATCH type");
+  }
+  while (c.words("ON")) {
+    if (!c.words("DELETE") && !c.words("UPDATE")) c.fail("expected ON DELETE or ON UPDATE");
+    if (c.words("CASCADE") || c.words("RESTRICT") || c.words("NO", "ACTION")) continue;
+    if (c.words("SET", "NULL") || c.words("SET", "DEFAULT")) {
+      if (isOp(c.peek(), "(")) c.names();
+      continue;
+    }
+    c.fail("expected a referential action");
+  }
+  return full;
+}
+
+/** `[NOT] DEFERRABLE`, `INITIALLY DEFERRED|IMMEDIATE`, `NOT VALID`, in any order. */
+function constraintAttributes(/** @type {Cursor} */ c) {
+  for (;;) {
+    if (c.words("DEFERRABLE") || c.words("NOT", "DEFERRABLE") || c.words("NOT", "VALID")) continue;
+    if (c.words("INITIALLY", "DEFERRED") || c.words("INITIALLY", "IMMEDIATE")) continue;
+    return;
+  }
 }
 
 /**
- * The breaking rules one statement trips.
- * @param {(Token & { depth: number })[]} st
- * @param {number} nesting how deep inside DO bodies / dynamic SQL this statement is
- * @returns {string[]}
+ * @typedef {{
+ *   newTables: Set<string>,
+ *   newColumns: Map<string, Set<string>>,
+ *   nullForOldWrites: Map<string, Set<string>>,
+ *   prevSnapshot: any,
+ * }} Context
+ * newTables: created (without IF NOT EXISTS) earlier in this migration, so the previous release
+ * never reads or writes them. newColumns: added (without IF NOT EXISTS) earlier in this migration,
+ * by table. nullForOldWrites: the new columns a write from the previous release leaves NULL
+ * (nullable, no default, not generated): a UNIQUE or foreign key that includes one of them never
+ * rejects such a write.
  */
-function statementRules(st, nesting = 0) {
-  const rules = new Set();
-  for (let k = 0; k < st.length; k++) {
-    for (const [words, rule] of SEQUENCES) {
-      if (words.every((w, j) => isWord(st[k + j], w))) rules.add(rule);
+
+/** Records a column added in this migration. */
+function addColumn(
+  /** @type {Context} */ ctx,
+  /** @type {string} */ table,
+  /** @type {string} */ column,
+  /** @type {boolean} */ nullForOld,
+) {
+  for (const [map, add] of /** @type {const} */ ([
+    [ctx.newColumns, true],
+    [ctx.nullForOldWrites, nullForOld],
+  ])) {
+    if (!add) continue;
+    if (!map.has(table)) map.set(table, new Set());
+    /** @type {Set<string>} */ (map.get(table)).add(column);
+  }
+}
+
+/** `ADD [COLUMN] [IF NOT EXISTS] name type constraints…` on an existing or new table. */
+function addColumnAction(
+  /** @type {Cursor} */ c,
+  /** @type {string} */ table,
+  /** @type {Context} */ ctx,
+) {
+  c.words("COLUMN");
+  const ifNotExists = c.words("IF", "NOT", "EXISTS");
+  const column = c.name();
+  const type = c.until((t) => isWord(t, ...COLUMN_CONSTRAINT));
+  if (!type.every((t) => ["word", "ident", "number", "op"].includes(t.type)))
+    c.fail("unrecognised column type");
+  if (type.some((t) => t.type === "op" && !".()[],".includes(t.value)))
+    c.fail("unrecognised column type");
+  let notNull = false;
+  let hasDefault = false;
+  let nonNullDefault = false;
+  let generated = false;
+  /** @type {string[]} */
+  const keyed = []; // UNIQUE and REFERENCES, which a NULL never violates
+  /** @type {string[]} */
+  const other = []; // CHECK and PRIMARY KEY, which can reject a write that leaves the column NULL
+  while (!c.done()) {
+    if (c.words("CONSTRAINT")) c.name();
+    else if (c.words("NOT", "NULL")) notNull = true;
+    else if (c.words("NULL")) continue;
+    else if (c.words("DEFAULT")) {
+      hasDefault = true;
+      nonNullDefault = isNonNullConstant(c.until((t) => isWord(t, ...COLUMN_CONSTRAINT)));
+    } else if (c.words("GENERATED")) {
+      if (c.words("ALWAYS", "AS") && isOp(c.peek(), "(")) {
+        // A generated column: NOT NULL is safe only if the expression is a non-null constant.
+        generated = isNonNullConstant(c.group());
+        hasDefault = true;
+        if (!c.words("STORED")) c.words("VIRTUAL");
+      } else if (
+        c.words("ALWAYS", "AS", "IDENTITY") ||
+        c.words("BY", "DEFAULT", "AS", "IDENTITY")
+      ) {
+        generated = true;
+        hasDefault = true;
+        if (isOp(c.peek(), "(")) c.group();
+      } else c.fail("unrecognised GENERATED clause");
+    } else if (c.words("COLLATE")) c.qname();
+    else if (isWord(c.peek(), "REFERENCES")) {
+      referencesTail(c);
+      keyed.push("REFERENCES");
+    } else if (c.words("UNIQUE")) {
+      if (c.words("NULLS", "NOT", "DISTINCT")) other.push("UNIQUE NULLS NOT DISTINCT");
+      else {
+        c.words("NULLS", "DISTINCT");
+        keyed.push("UNIQUE");
+      }
+    } else if (c.words("CHECK")) {
+      c.group();
+      c.words("NO", "INHERIT");
+      other.push("CHECK");
+    } else if (c.words("PRIMARY", "KEY")) other.push("PRIMARY KEY");
+    else {
+      const at = c.k;
+      constraintAttributes(c);
+      if (c.k === at) c.fail(`unrecognised column definition at ${c.peek()?.raw}`);
     }
   }
-  if (isWord(st[0], "ALTER") && isWord(st[1], "TABLE")) {
-    let k = 2;
-    if (isWord(st[k], "IF") && isWord(st[k + 1], "EXISTS")) k += 2;
-    if (isWord(st[k], "ONLY")) k++;
-    // The table name: dotted parts, a trailing `*`, or a format() placeholder like %I.
-    if (st[k]?.type === "op" && st[k].value === "%") k++;
-    k++;
-    while (st[k]?.type === "op" && st[k].value === "." && st[k + 1]) k += 2;
-    if (st[k]?.type === "op" && st[k].value === "*") k++;
-    let action = [];
-    for (; k <= st.length; k++) {
-      const t = st[k];
-      if (!t || (t.type === "op" && t.value === "," && t.depth === 0)) {
-        for (const r of alterTableAction(action)) rules.add(r);
-        action = [];
-      } else action.push(t);
-    }
+  const nullForOld = !notNull && !hasDefault;
+  if (!ifNotExists) addColumn(ctx, table, column, nullForOld);
+  if (ctx.newTables.has(table)) return;
+  const kind = "ALTER TABLE ... ADD COLUMN";
+  if (notNull && !nonNullDefault && !generated)
+    throw new NotAllowed(
+      kind,
+      `"${column}" is NOT NULL with no non-null constant DEFAULT, GENERATED constant or IDENTITY, so the previous release's inserts fail`,
+    );
+  if (other.length)
+    throw new NotAllowed(
+      kind,
+      `${other[0]} on "${column}" can reject the previous release's writes`,
+    );
+  if (keyed.length && !nullForOld)
+    throw new NotAllowed(
+      kind,
+      `${keyed[0]} on "${column}", which the previous release's writes do not leave NULL, can reject them`,
+    );
+}
+
+/** `ADD [CONSTRAINT name] CHECK|UNIQUE|PRIMARY KEY|FOREIGN KEY …`. */
+function addConstraintAction(
+  /** @type {Cursor} */ c,
+  /** @type {string} */ table,
+  /** @type {Context} */ ctx,
+) {
+  if (c.words("CONSTRAINT")) c.name();
+  const isNew = ctx.newTables.has(table);
+  const nullable = ctx.nullForOldWrites.get(table) ?? new Set();
+  const reason = (/** @type {string} */ what) =>
+    `${what} on existing table ${table} can reject the previous release's writes; only constraints on new tables, or that include a new column the previous release leaves NULL, are allowed`;
+  if (c.words("CHECK")) {
+    c.group();
+    c.words("NO", "INHERIT");
+    constraintAttributes(c);
+    if (!isNew) throw new NotAllowed("ALTER TABLE ... ADD CHECK", reason("CHECK"));
+    return;
   }
-  // A DO block runs at migration time: scan its body, and the strings inside it (EXECUTE).
-  if ((isWord(st[0], "DO") || nesting > 0) && nesting < 3) {
-    for (const t of st) {
-      if (t.type !== "string") continue;
+  if (c.words("PRIMARY", "KEY")) {
+    c.names();
+    constraintAttributes(c);
+    if (!isNew) throw new NotAllowed("ALTER TABLE ... ADD PRIMARY KEY", reason("PRIMARY KEY"));
+    return;
+  }
+  if (c.words("UNIQUE")) {
+    const nullsNotDistinct = c.words("NULLS", "NOT", "DISTINCT");
+    if (!nullsNotDistinct) c.words("NULLS", "DISTINCT");
+    const cols = c.names();
+    if (c.words("INCLUDE")) c.names();
+    constraintAttributes(c);
+    if (!isNew && (nullsNotDistinct || !cols.some((col) => nullable.has(col))))
+      throw new NotAllowed("ALTER TABLE ... ADD UNIQUE", reason("UNIQUE"));
+    return;
+  }
+  if (c.words("FOREIGN", "KEY")) {
+    const cols = c.names();
+    const full = referencesTail(c);
+    constraintAttributes(c);
+    if (!isNew && (full || !cols.some((col) => nullable.has(col))))
+      throw new NotAllowed("ALTER TABLE ... ADD FOREIGN KEY", reason("FOREIGN KEY"));
+    return;
+  }
+  c.fail("unrecognised constraint");
+}
+
+/** Whether the snapshot before this migration lists `name` as a CHECK constraint on `table`. */
+function snapshotCheck(
+  /** @type {Context} */ ctx,
+  /** @type {string} */ table,
+  /** @type {string} */ name,
+) {
+  const checks = ctx.prevSnapshot?.tables?.[table]?.checkConstraints;
+  return Boolean(checks && Object.hasOwn(checks, name));
+}
+
+// Keywords that name what a statement or action does, for its kind in a failure ("DROP TABLE",
+// "CREATE OR REPLACE FUNCTION", "ALTER TABLE ... SET SCHEMA"); names never become part of a kind.
+const KIND_WORDS = new Set(
+  (
+    "ACCESS AGGREGATE ALL ATTACH CAST COLUMN CONSTRAINT CONVERSION DATA DATABASE DEFAULT DOMAIN " +
+    "EVENT EXTENSION FOREIGN FROM FUNCTION GENERATED IDENTITY INDEX INHERIT INTO LANGUAGE LOGGED " +
+    "MATERIALIZED METHOD NOT NULL OF OPERATOR OR OWNER PARTITION POLICY PROCEDURE PUBLICATION " +
+    "REPLACE ROLE ROUTINE RULE SCHEMA SEQUENCE SERVER STATISTICS SUBSCRIPTION TABLE TABLESPACE " +
+    "TEMP TEMPORARY TO TRIGGER TYPE UNIQUE UNLOGGED USER VALUE VIEW WRAPPER"
+  ).split(" "),
+);
+
+/** The leading keywords of a statement or action. @param {Token[]} tokens */
+function leadKind(tokens) {
+  if (tokens[0]?.type !== "word") return tokens[0]?.raw ?? "";
+  const words = [tokens[0].value];
+  for (const t of tokens.slice(1, 5)) {
+    if (t.type !== "word" || !KIND_WORDS.has(t.value)) break;
+    words.push(t.value);
+  }
+  return words.join(" ");
+}
+
+/** One ALTER TABLE action (the text between top-level commas). */
+function alterTableAction(
+  /** @type {DToken[]} */ action,
+  /** @type {string} */ table,
+  /** @type {Context} */ ctx,
+) {
+  const c = new Cursor(action, `ALTER TABLE ... ${leadKind(action)}`);
+  if (c.words("ADD")) {
+    if (isWord(c.peek(), ...TABLE_CONSTRAINT)) {
+      c.kind = "ALTER TABLE ... ADD CONSTRAINT";
+      addConstraintAction(c, table, ctx);
+    } else {
+      c.kind = "ALTER TABLE ... ADD COLUMN";
+      addColumnAction(c, table, ctx);
+    }
+  } else if (c.words("ALTER")) {
+    if (isWord(c.peek(), "CONSTRAINT")) c.fail("altering a constraint is not an expand step");
+    c.words("COLUMN");
+    c.name();
+    c.kind = "ALTER TABLE ... ALTER COLUMN";
+    if (c.words("DROP", "NOT", "NULL")) {
+      /* allowed */
+    } else if (c.words("SET", "DEFAULT")) c.rest();
+    else
+      c.fail(
+        "only DROP NOT NULL and SET DEFAULT are allowed; other column changes can break the previous release",
+      );
+  } else if (c.words("DROP", "CONSTRAINT")) {
+    c.kind = "ALTER TABLE ... DROP CONSTRAINT";
+    c.words("IF", "EXISTS");
+    const name = c.name();
+    c.words("RESTRICT");
+    c.end();
+    if (!ctx.newTables.has(table) && !snapshotCheck(ctx, table, name))
+      c.fail(
+        `the previous snapshot does not show "${name}" as a CHECK constraint on ${table}; dropping a unique, key or other constraint can break the previous release`,
+      );
+  } else c.fail("not a known-safe expand step");
+  c.end();
+}
+
+/**
+ * Checks one statement against the allowlist, updating `ctx` with what it creates. Returns
+ * nothing when the statement is allowed; throws NotAllowed otherwise.
+ * @param {DToken[]} st
+ * @param {Context} ctx
+ */
+function classifyStatement(st, ctx) {
+  const c = new Cursor(st, leadKind(st));
+  const notExpand = () => c.fail("not a known-safe expand step");
+
+  if (c.words("CREATE", "TABLE")) {
+    const ifNotExists = c.words("IF", "NOT", "EXISTS");
+    const table = c.qname();
+    c.group();
+    c.end();
+    if (!ifNotExists) ctx.newTables.add(table);
+  } else if (c.words("CREATE", "TYPE")) {
+    c.qname();
+    c.expect("AS");
+    if (c.words("ENUM")) {
+      const values = c.group();
+      if (!splitTopCommas(values).every((v) => v.length === 1 && v[0].type === "string"))
+        c.fail("expected a list of enum values");
+    } else c.group();
+  } else if (c.words("CREATE", "SCHEMA")) {
+    c.words("IF", "NOT", "EXISTS");
+    c.name();
+  } else if (c.words("CREATE", "EXTENSION")) {
+    c.kind = "CREATE EXTENSION";
+    if (!c.words("IF", "NOT", "EXISTS")) c.fail("only CREATE EXTENSION IF NOT EXISTS is allowed");
+    c.name();
+    c.words("WITH");
+    if (c.words("SCHEMA")) c.name();
+    if (c.words("VERSION")) {
+      if (c.peek()?.type === "string") c.k++;
+      else c.name();
+    }
+    c.words("CASCADE");
+  } else if (isWord(st[0], "CREATE") && (isWord(st[1], "INDEX") || isWord(st[1], "UNIQUE"))) {
+    c.words("CREATE");
+    const unique = c.words("UNIQUE");
+    c.kind = unique ? "CREATE UNIQUE INDEX" : "CREATE INDEX";
+    c.expect("INDEX");
+    c.words("CONCURRENTLY");
+    const ifNotExists = c.words("IF", "NOT", "EXISTS");
+    if (ifNotExists || !isWord(c.peek(), "ON")) c.name();
+    c.expect("ON");
+    c.words("ONLY");
+    const table = c.qname();
+    if (c.words("USING")) c.name();
+    c.group();
+    if (c.words("INCLUDE")) c.group();
+    if (unique && !c.words("NULLS", "NOT", "DISTINCT")) c.words("NULLS", "DISTINCT");
+    if (c.words("WITH")) c.group();
+    if (c.words("TABLESPACE")) c.name();
+    if (c.words("WHERE")) c.rest();
+    if (unique && !ctx.newTables.has(table))
+      c.fail(
+        `a unique index on existing table ${table} can reject the previous release's writes; only non-unique indexes are allowed there`,
+      );
+  } else if (c.words("ALTER", "TYPE")) {
+    c.qname();
+    c.kind = "ALTER TYPE";
+    if (!c.words("ADD", "VALUE")) c.fail("only ALTER TYPE ... ADD VALUE is allowed");
+    c.kind = "ALTER TYPE ... ADD VALUE";
+    c.words("IF", "NOT", "EXISTS");
+    if (c.peek()?.type !== "string") c.fail("expected an enum value");
+    c.k++;
+    if (c.words("BEFORE") || c.words("AFTER")) {
+      if (c.peek()?.type !== "string") c.fail("expected an enum value");
+      c.k++;
+    }
+  } else if (c.words("ALTER", "TABLE")) {
+    c.words("IF", "EXISTS");
+    c.words("ONLY");
+    const table = c.qname();
+    c.op("*");
+    const actions = splitTopCommas(st.slice(c.k));
+    if (!actions.length) c.fail("expected an action");
+    for (const action of actions) {
+      if (!action.length) c.fail("empty action");
+      alterTableAction(action, table, ctx);
+    }
+    c.k = st.length;
+  } else if (c.words("UPDATE")) {
+    c.words("ONLY");
+    const table = c.qname();
+    c.op("*");
+    if (c.words("AS")) c.name();
+    else if (!isWord(c.peek(), "SET")) c.name();
+    c.expect("SET");
+    const assignments = c.until((t) => isWord(t, "FROM", "WHERE", "RETURNING"));
+    if (!c.done()) c.rest();
+    const added = ctx.newColumns.get(table) ?? new Set();
+    for (const a of splitTopCommas(assignments)) {
+      const ac = new Cursor(a, c.kind);
+      const cols = isOp(ac.peek(), "(") ? ac.names() : [ac.name()];
+      if (!ac.op("=")) ac.fail("expected column = value");
+      ac.rest();
+      const old = cols.find((col) => !added.has(col));
+      if (old)
+        c.fail(
+          `"${old}" was not added by this migration; only backfills of new columns are allowed`,
+        );
+    }
+  } else if (c.words("COMMENT", "ON")) {
+    c.until((t) => isWord(t, "IS"));
+    c.expect("IS");
+    if (c.peek()?.type === "string") c.k++;
+    else c.expect("NULL");
+  } else notExpand();
+  c.end();
+}
+
+/** Line number (1-based) of an offset. @param {string} sql @param {number} offset */
+const lineAt = (sql, offset) => {
+  let line = 1;
+  for (let k = 0; k < offset; k++) if (sql[k] === "\n") line++;
+  return line;
+};
+
+/**
+ * Statements in one migration that are not on the allowlist, and its `-- contract: <reason>`
+ * marker lines. `prevSnapshot` is the drizzle snapshot before this migration (parsed JSON), used
+ * to prove a dropped constraint is a CHECK.
+ * @param {string} sql
+ * @param {any} [prevSnapshot]
+ */
+export function analyzeSql(sql, prevSnapshot) {
+  /** @type {Context} */
+  const ctx = {
+    newTables: new Set(),
+    newColumns: new Map(),
+    nullForOldWrites: new Map(),
+    prevSnapshot,
+  };
+  /** @type {Finding[]} */
+  const findings = [];
+  /** @type {LineComment[]} */
+  const allComments = [];
+  for (const chunk of drizzleChunks(sql)) {
+    const { tokens, comments } = tokenize(chunk.text, chunk.offset);
+    allComments.push(...comments);
+    for (const st of splitStatements(tokens)) {
       try {
-        for (const inner of splitStatements(tokenize(t.value).tokens)) {
-          for (const r of statementRules(inner, nesting + 1)) rules.add(r);
-        }
-      } catch {
-        // A plain string literal that isn't SQL (a RAISE message, say).
+        classifyStatement(st, ctx);
+      } catch (e) {
+        if (!(e instanceof NotAllowed)) throw e;
+        const end = st[st.length - 1];
+        const text = sql.slice(st[0].start, end.start + end.raw.length).replace(/\s+/g, " ");
+        findings.push({
+          kind: /** @type {string} */ (e.kind),
+          line: lineAt(sql, st[0].start),
+          reason: e.message,
+          excerpt: text.length > 120 ? `${text.slice(0, 117)}...` : text,
+        });
       }
     }
   }
-  return [...rules];
-}
-
-/**
- * Breaking statements in one migration, and its `-- contract: <reason>` marker lines.
- * @param {string} sql
- */
-export function analyzeSql(sql) {
-  const { tokens, comments } = tokenize(sql);
-  /** @type {Finding[]} */
-  const findings = [];
-  for (const st of splitStatements(tokens)) {
-    const excerpt = st
-      .map((t) => (t.type === "string" ? "'…'" : t.raw))
-      .join(" ")
-      .replace(/ ([,)])/g, "$1")
-      .replace(/ \. /g, ".")
-      .replace(/\( /g, "(");
-    for (const rule of statementRules(st)) {
-      findings.push({
-        rule,
-        line: st[0].line,
-        excerpt: excerpt.length > 120 ? `${excerpt.slice(0, 117)}...` : excerpt,
-      });
-    }
-  }
-  const contracts = comments
-    .filter((c) => c.ownLine && /^\s*contract\s*:/i.test(c.text))
-    .map((c) => ({ line: c.line, reason: c.text.replace(/^\s*contract\s*:/i, "").trim() }));
+  const contracts = allComments
+    .filter((c) => {
+      const before = sql.slice(
+        Math.max(sql.lastIndexOf("\n", c.start - 1), sql.lastIndexOf("\r", c.start - 1)) + 1,
+        c.start,
+      );
+      return /^\s*$/.test(before) && /^\s*contract\s*:/i.test(c.text);
+    })
+    .map((c) => ({
+      line: lineAt(sql, c.start),
+      reason: c.text.replace(/^\s*contract\s*:/i, "").trim(),
+    }));
   return { findings, contracts };
 }
 
@@ -365,6 +912,15 @@ export function checkMigrations(base, head) {
         `${JOURNAL}: entry ${k} (${entry.tag}) was edited, removed or reordered. Existing entries are append-only.`,
       );
   });
+  // drizzle runs every journal entry whose `when` is newer than the last applied one, so a repeated
+  // tag (or a new entry pointing at an already-applied file) runs that SQL a second time.
+  for (const key of ["tag", "idx"]) {
+    const seen = new Set();
+    for (const e of headEntries) {
+      if (seen.has(e[key])) errors.push(`${JOURNAL}: duplicate ${key} ${JSON.stringify(e[key])}.`);
+      seen.add(e[key]);
+    }
+  }
 
   const newEntries = headEntries.slice(baseEntries.length);
   const journaled = new Set(headEntries.map((/** @type {any} */ e) => `drizzle/${e.tag}.sql`));
@@ -385,26 +941,38 @@ export function checkMigrations(base, head) {
       errors.push(
         `${JOURNAL}: entry ${k} (${entry.tag}) has "when" ${entry.when}, not after ${prev.tag}'s ${prev.when}; drizzle would skip it in production. Regenerate it on top of main.`,
       );
+    if (base.has(file)) {
+      errors.push(
+        `${JOURNAL}: new entry ${k} (${entry.tag}) points at ${file}, which the merge base already has; drizzle would run it again.`,
+      );
+      return;
+    }
     const sql = head.get(file);
     if (sql === undefined) {
       errors.push(`${file}: in ${JOURNAL} but missing.`);
       return;
     }
 
+    const prevSnapshotText = prev ? head.get(snapshotPath(prev.tag)) : undefined;
     let analysis;
     try {
-      analysis = analyzeSql(sql);
+      analysis = analyzeSql(sql, prevSnapshotText ? JSON.parse(prevSnapshotText) : undefined);
     } catch (e) {
       errors.push(`${file}: could not parse (${/** @type {Error} */ (e).message}).`);
       return;
     }
     const findings = [...analysis.findings];
     const removed = removedEnumValues(
-      prev ? head.get(snapshotPath(prev.tag)) : JSON.stringify({ enums: {} }),
+      prev ? prevSnapshotText : JSON.stringify({ enums: {} }),
       head.get(snapshotPath(entry.tag)),
     );
     for (const v of removed)
-      findings.push({ rule: "enum-value-removed", line: 0, excerpt: `snapshot drops ${v}` });
+      findings.push({
+        kind: "removed enum value",
+        line: 0,
+        reason: `the snapshot drops ${v}, which the previous release may still write`,
+        excerpt: `snapshot drops ${v}`,
+      });
 
     for (const c of analysis.contracts) {
       if (!c.reason) errors.push(`${file}:${c.line}: "-- contract:" needs a reason.`);
@@ -416,7 +984,7 @@ export function checkMigrations(base, head) {
     }
     for (const f of findings) {
       errors.push(
-        `${file}${f.line ? `:${f.line}` : ""}: ${RULES[/** @type {keyof typeof RULES} */ (f.rule)]} is not backward-compatible with the previous release: ${f.excerpt}`,
+        `${file}${f.line ? `:${f.line}` : ""}: ${f.kind}: ${f.reason}. A "-- contract: <reason>" comment line allows it after review.`,
       );
     }
   });

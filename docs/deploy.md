@@ -78,7 +78,7 @@ How migrations run:
 - Every production deploy runs `next build`, then applies the pending migrations in `drizzle/` over `DATABASE_URL_UNPOOLED`, all in one transaction: if one fails, none apply, the build fails and the previous deployment keeps serving.
 - Preview deploys never migrate: `scripts/vercel-build.mjs` checks `VERCEL_ENV` before it reads any URL. A build with no `VERCEL_ENV` fails instead.
 - **Migrations are expand/contract.** A migration lands before the new code goes live, so the previous release runs briefly against the new schema. Add columns and tables first; drop or rename them only in a later release, after no deployed code reads them.
-- `pnpm check:migrations` (CI's **Migration guard**) fails a PR that edits migration history or adds a breaking migration (drops, renames, type changes, `SET NOT NULL`, removed enum values, a `NOT NULL` column with no default). A contract step passes only with a `-- contract: <reason>` comment line, which the check prints for review.
+- `pnpm check:migrations` (CI's **Migration guard**) fails a PR that edits migration history or adds a migration with any statement outside its allowlist of known-safe expand steps (new tables, types, schemas, non-unique indexes, `ADD VALUE`, nullable or defaulted columns, `DROP NOT NULL`, `SET DEFAULT`, dropping a `CHECK`, constraints on new tables or new nullable columns, backfills of new columns, `COMMENT ON`; the full list is in `scripts/check-migrations-lib.mjs`). A contract step passes only with a `-- contract: <reason>` comment line, which the check prints for review.
 
 ## 7. Register the domain with Google
 
