@@ -3,23 +3,35 @@
 // on one exact commit, in a git worktree under F:\gate\UnderWraps with its own node_modules, .next,
 // temp folder and test output, and a throwaway Postgres cluster for the real-Postgres tests.
 //
-//   pnpm gate <ref|sha|pr-number> [--clean] [--work-root F:\...]   gate that commit
-//   pnpm gate --clean [--work-root F:\...]                          remove leftover build output
+//   pnpm gate <ref|sha|pr-number> [--clean] [--work-root F:\gate\...]   gate that commit
+//   pnpm gate --clean [--work-root F:\gate\...]                          remove leftover build output
 //
-// After a pass it removes the worktree's build output; after a failure it keeps it for a look unless
-// --clean is given. Logs stay in <work root>\logs. Exit 0 every step passed, 1 a step failed, 2 the
-// gate refused to start (a work root off F:, an unknown ref, another gate running).
+// The commit's ci.yml and setup action must match the pins in merge-gate-lib.mjs, or the gate fails
+// before installing anything. After a pass it removes the worktree's build output; after a failure it
+// keeps it for a look unless --clean is given. Logs stay in <work root>\logs. Exit 0 every step
+// passed, 1 a step failed or cleanup failed, 2 the gate refused to start (a work root outside
+// F:\gate, an unknown ref, another gate running), 130 interrupted.
 
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  GATE_STEPS,
-  INSTALL,
+  Processes,
+  Refusal,
+  ThrowawayPostgres,
+  acquireLock,
+  addCheckout,
+  checkHead,
   checkWorkRoot,
   gateEnv,
+  gatePlan,
+  gitRunner,
+  lockName,
+  prepareWorkRoot,
+  removeCheckout,
+  resolveCommit,
+  runStep,
   summarize,
   workflowDrift,
 } from "./merge-gate-lib.mjs";
@@ -27,17 +39,6 @@ import {
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_WORK_ROOT = "F:\\gate\\UnderWraps";
 const STEP_TIMEOUT_MS = 40 * 60 * 1000;
-const BROWSERS = "pnpm exec playwright install chromium";
-
-class Refusal extends Error {}
-
-function git(args, cwd, { allowFail = false } = {}) {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
-  if (r.status !== 0 && !allowFail) {
-    throw new Refusal(`git ${args.join(" ")}: ${(r.stderr || "").trim()}`);
-  }
-  return r.status === 0 ? r.stdout.trim() : null;
-}
 
 function parseArgs(argv) {
   const args = { clean: false, workRoot: DEFAULT_WORK_ROOT, target: null };
@@ -55,26 +56,14 @@ function parseArgs(argv) {
   return args;
 }
 
-/** The commit to gate: a PR's head for a number, else the ref or SHA, fetched from origin if missing. */
-function resolveCommit(target, repo) {
-  if (/^\d+$/.test(target)) {
-    git(["fetch", "--quiet", "origin", `refs/pull/${target}/head`], repo);
-    return git(["rev-parse", "FETCH_HEAD^{commit}"], repo);
-  }
-  const local = git(["rev-parse", "--verify", "--quiet", `${target}^{commit}`], repo, {
-    allowFail: true,
-  });
-  if (local) return local;
-  git(["fetch", "--quiet", "origin", target], repo);
-  return git(["rev-parse", "FETCH_HEAD^{commit}"], repo);
-}
-
 /** The user's and machine's saved PLAYWRIGHT_BROWSERS_PATH and npm_config_cache. */
-function machineEnv() {
+function machineEnv(env) {
   const ps =
     "$o=@{}; foreach($n in 'PLAYWRIGHT_BROWSERS_PATH','npm_config_cache'){ $v=[Environment]::GetEnvironmentVariable($n,'User'); if(-not $v){ $v=[Environment]::GetEnvironmentVariable($n,'Machine') }; if($v){ $o[$n]=$v } }; $o | ConvertTo-Json -Compress";
   const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], {
+    env,
     encoding: "utf8",
+    windowsHide: true,
   });
   try {
     return JSON.parse(r.stdout || "{}") ?? {};
@@ -82,72 +71,6 @@ function machineEnv() {
     return {};
   }
 }
-
-// ---------------------------------------------------------------- processes
-
-const running = new Set();
-
-function killTree(pid) {
-  spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
-}
-
-/** Processes whose command line contains any of `needles` (any case), not this one. */
-function processesUnder(needles) {
-  const list = needles.map((n) => `'${n.toLowerCase().replace(/'/g, "''")}'`).join(",");
-  const ps = `$n=@(${list}); Get-CimInstance Win32_Process | Where-Object { $c=$_.CommandLine; $c -and -not $c.Contains('Get-CimInstance') -and ($n | Where-Object { $c.ToLower().Contains($_) }) } | ForEach-Object { $_.ProcessId }`;
-  const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], {
-    encoding: "utf8",
-  });
-  return (r.stdout || "")
-    .split(/\r?\n/)
-    .map(Number)
-    .filter((pid) => pid && pid !== process.pid);
-}
-
-/** Kills every child the gate started and anything still running out of its folders. */
-function killEverything(paths) {
-  for (const pid of running) killTree(pid);
-  running.clear();
-  const needles = [paths.wt, paths.tmp, paths.pg];
-  for (let round = 0; round < 3; round++) {
-    const left = processesUnder(needles);
-    if (!left.length) return [];
-    for (const pid of left) killTree(pid);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-  }
-  return processesUnder(needles);
-}
-
-function runLogged(command, { cwd, env, logFile }) {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const fd = fs.openSync(logFile, "w");
-    fs.writeSync(fd, `$ ${command}\n# cwd ${cwd}\n`);
-    const child = spawn(command, {
-      cwd,
-      env,
-      shell: true,
-      stdio: ["ignore", fd, fd],
-      windowsHide: true,
-    });
-    running.add(child.pid);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killTree(child.pid);
-    }, STEP_TIMEOUT_MS);
-    const done = (code) => {
-      clearTimeout(timer);
-      running.delete(child.pid);
-      fs.closeSync(fd);
-      resolve({ exitCode: timedOut ? 124 : code, ms: Date.now() - started });
-    };
-    child.on("error", () => done(127));
-    child.on("exit", (code) => done(code ?? 1));
-  });
-}
-
-// ---------------------------------------------------------------- throwaway Postgres
 
 function pgBin() {
   const root = "C:\\Program Files\\PostgreSQL";
@@ -161,228 +84,239 @@ function pgBin() {
   return path.join(root, versions[0], "bin");
 }
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
-
-/**
- * A new cluster in <work root>\pg on a free port, trust auth on localhost only. It never touches
- * an installed PostgreSQL service: only the binaries are used.
- */
-async function startPostgres(paths, env, logsDir) {
-  const bin = pgBin();
-  const data = path.join(paths.pg, "data");
-  fs.rmSync(paths.pg, { recursive: true, force: true });
-  fs.mkdirSync(paths.pg, { recursive: true });
-  const log = fs.openSync(path.join(logsDir, "postgres-setup.log"), "w");
-  const opts = { env, stdio: ["ignore", log, log], windowsHide: true };
-  try {
-    const init = spawnSync(
-      path.join(bin, "initdb.exe"),
-      ["-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8", "--no-instructions"],
-      opts,
-    );
-    if (init.status !== 0) throw new Error(`initdb exited ${init.status}`);
-    const port = await freePort();
-    const start = spawnSync(
-      path.join(bin, "pg_ctl.exe"),
-      [
-        "-D",
-        data,
-        "-l",
-        path.join(logsDir, "postgres.log"),
-        "-o",
-        `-p ${port} -c listen_addresses=localhost`,
-        "-w",
-        "-t",
-        "60",
-        "start",
-      ],
-      opts,
-    );
-    if (start.status !== 0) throw new Error(`pg_ctl start exited ${start.status}`);
-    return { bin, data, url: `postgres://postgres:postgres@localhost:${port}/postgres` };
-  } finally {
-    fs.closeSync(log);
-  }
-}
-
-function stopPostgres(pg, env) {
-  spawnSync(path.join(pg.bin, "pg_ctl.exe"), ["-D", pg.data, "-m", "fast", "-w", "stop"], {
-    env,
-    stdio: "ignore",
-    windowsHide: true,
-  });
-}
-
-// ---------------------------------------------------------------- the gate
-
-function gatePaths(workRoot) {
-  return {
-    root: workRoot,
-    wt: path.join(workRoot, "checkout"),
-    tmp: path.join(workRoot, "tmp"),
-    pg: path.join(workRoot, "pg"),
-    logs: path.join(workRoot, "logs"),
+/** pg_ctl.exe or initdb.exe, run with `env` and its output appended to `log.path`. */
+function pgTool(exe, env, log) {
+  return (args) => {
+    const fd = fs.openSync(log.path, "a");
+    try {
+      return spawnSync(path.join(pgBin(), exe), args, {
+        env,
+        stdio: ["ignore", fd, fd],
+        windowsHide: true,
+      }).status;
+    } finally {
+      fs.closeSync(fd);
+    }
   };
 }
 
-/** Removes the worktree (node_modules, .next, test output), temp folder and Postgres data. */
-function removeBuildOutput(paths, repo) {
-  const left = killEverything(paths);
-  if (left.length) throw new Error(`still running after kill: ${left.join(", ")}`);
-  for (const dir of [paths.wt, paths.tmp, paths.pg]) {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
-  }
-  git(["worktree", "prune"], repo);
-}
-
-function acquireLock(file) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      fs.writeFileSync(file, String(process.pid), { flag: "wx" });
-      return () => fs.rmSync(file, { force: true });
-    } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-      const pid = Number(fs.readFileSync(file, "utf8"));
-      let alive = false;
-      try {
-        process.kill(pid, 0);
-        alive = true;
-      } catch {}
-      if (alive) throw new Refusal(`another gate (pid ${pid}) holds ${file}`);
-      fs.rmSync(file, { force: true });
-    }
-  }
-  throw new Refusal(`could not take ${file}`);
+function gatePaths(root) {
+  return {
+    root,
+    wt: path.join(root, "checkout"),
+    marker: path.join(root, "checkout.gate"),
+    noHooks: path.join(root, "no-hooks"),
+    tmp: path.join(root, "tmp"),
+    pg: path.join(root, "pg"),
+    logs: path.join(root, "logs"),
+  };
 }
 
 const minutes = (ms) =>
   `${Math.floor(ms / 60000)}m${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`;
 
-async function runGate(args, paths, repo) {
+/** Removes the worktree (node_modules, .next, test output), temp folder and Postgres data. */
+function removeBuildOutput(gate) {
+  gate.pg.reset();
+  removeCheckout(gate.paths, gate.git);
+  fs.rmSync(gate.paths.tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  fs.mkdirSync(gate.paths.tmp, { recursive: true });
+}
+
+async function runGate(args, gate) {
+  const { paths, git } = gate;
   const t0 = Date.now();
-  const sha = resolveCommit(args.target, repo);
+  const sha = resolveCommit(args.target, git);
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "");
   const logsDir = path.join(paths.logs, `${sha.slice(0, 8)}-${stamp}`);
-  removeBuildOutput(paths, repo);
   fs.mkdirSync(logsDir, { recursive: true });
-  fs.mkdirSync(paths.tmp, { recursive: true });
   console.log(`gate ${args.target} -> ${sha}\n  worktree ${paths.wt}\n  logs     ${logsDir}`);
-  git(["worktree", "add", "--quiet", "--detach", paths.wt, sha], repo);
 
-  const env = gateEnv(process.env, { tmpDir: paths.tmp, machine: machineEnv() });
   const results = [];
   const record = (r) => {
     results.push(r);
     console.log(summarize([r]).lines[0]);
   };
-  const run = async (id, command, stepEnv = env) => {
-    const log = path.join(logsDir, `${id.replace(/:/g, "-")}.log`);
-    record({
-      id,
-      log,
-      ...(await runLogged(command, { cwd: paths.wt, env: stepEnv, logFile: log })),
-    });
+  const plan = gatePlan();
+  const planned = ["ci-steps", ...plan.map((s) => s.id), "commit", "cleanup"];
+  const finish = (lines = []) => {
+    const summary = summarize(results, planned);
+    console.log(
+      `\n${[...summary.lines, ...lines].join("\n")}\ngate ${summary.exitCode ? "FAIL" : "PASS"} on ${sha} in ${minutes(Date.now() - t0)}`,
+    );
+    return summary.exitCode;
   };
 
-  let pg = null;
-  try {
-    // The commit's own workflow must still run exactly these steps, or the gate is not CI.
-    const drift = workflowDrift(
-      fs.readFileSync(path.join(paths.wt, ".github/workflows/ci.yml"), "utf8"),
-    );
-    const driftLog = path.join(logsDir, "ci-steps.log");
-    fs.writeFileSync(driftLog, drift.join("\n") + "\n");
-    record({ id: "ci-steps", exitCode: drift.length ? 1 : 0, ms: 0, log: driftLog });
-
-    await run("install", INSTALL);
-    const installed = results.at(-1).exitCode === 0;
-    if (installed && GATE_STEPS.some((s) => s.browsers)) await run("browsers", BROWSERS);
-
-    for (const step of GATE_STEPS) {
-      const id = step.command.replace(/^pnpm /, "");
-      if (!installed) {
-        record({ id, skipped: "install failed" });
-        continue;
-      }
-      let stepEnv = env;
-      if (step.services.includes("postgres")) {
-        try {
-          pg = await startPostgres(paths, env, logsDir);
-          stepEnv = { ...env, TEST_POSTGRES_URL: pg.url };
-        } catch (e) {
-          record({ id, exitCode: null, ms: 0, log: path.join(logsDir, "postgres-setup.log") });
-          console.log(`  throwaway Postgres: ${e.message}`);
-          continue;
-        }
-      }
-      await run(id, step.command, stepEnv);
-      if (pg) {
-        stopPostgres(pg, env);
-        pg = null;
-      }
-    }
-  } finally {
-    if (pg) stopPostgres(pg, env);
-    const left = killEverything(paths);
-    if (left.length) record({ id: "cleanup", exitCode: 1, ms: 0, log: `still running: ${left}` });
+  // The commit's own workflow must still run exactly the pinned steps, or the gate is not CI.
+  const show = (file) => git(["show", `${sha}:${file}`], { allowFail: true }) ?? "";
+  const drift = workflowDrift(
+    show(".github/workflows/ci.yml"),
+    show(".github/actions/setup/action.yml"),
+  );
+  const driftLog = path.join(logsDir, "ci-steps.log");
+  fs.writeFileSync(driftLog, drift.join("\n") + "\n");
+  record({ id: "ci-steps", exitCode: drift.length ? 1 : 0, ms: 0, log: driftLog });
+  if (drift.length) {
+    for (const line of drift) console.log(`  ${line}`);
+    return finish(["CI drift: nothing installed or run"]);
   }
 
-  const { lines, exitCode } = summarize(results);
-  if (exitCode === 0 || args.clean) {
-    removeBuildOutput(paths, repo);
-    lines.push(`build output removed (${paths.wt})`);
-  } else lines.push(`build output kept for a look: ${paths.wt} (pnpm gate --clean removes it)`);
-  console.log(
-    `\n${lines.join("\n")}\ngate ${exitCode ? "FAIL" : "PASS"} on ${sha} in ${minutes(Date.now() - t0)}`,
-  );
-  return exitCode;
+  removeBuildOutput(gate);
+  addCheckout(paths, sha, git);
+  gate.pg.logFile = path.join(logsDir, "postgres.log");
+  gate.pgSetupLog.path = path.join(logsDir, "postgres-setup.log");
+  const env = gateEnv(process.env, {
+    tmpDir: paths.tmp,
+    checkout: paths.wt,
+    noHooks: paths.noHooks,
+    machine: machineEnv(gate.env),
+  });
+
+  let installed = false;
+  for (const step of plan) {
+    if (step.id !== "install" && !installed) {
+      record({ id: step.id, skipped: "install failed" });
+      continue;
+    }
+    const log = path.join(logsDir, `${step.id.replace(/:/g, "-")}.log`);
+    let stepEnv = env;
+    if (step.dbEnv.length) {
+      try {
+        const url = await gate.pg.start();
+        stepEnv = { ...env, ...Object.fromEntries(step.dbEnv.map((name) => [name, url])) };
+      } catch (e) {
+        console.log(`  throwaway Postgres: ${e.message}`);
+        record({ id: step.id, exitCode: null, ms: 0, log: gate.pgSetupLog.path });
+        const stopError = gate.pg.stop();
+        if (stopError) return abort(stopError);
+        continue;
+      }
+    }
+    const result = await runStep(gate.procs, step.command, {
+      cwd: paths.wt,
+      env: stepEnv,
+      logFile: log,
+      timeoutMs: STEP_TIMEOUT_MS,
+    });
+    record({ id: step.id, log, ...result });
+    if (result.killFailed) return abort(`could not kill ${step.id} (pid ${result.killFailed})`);
+    if (step.id === "install") installed = result.exitCode === 0;
+    if (step.dbEnv.length) {
+      const stopError = gate.pg.stop();
+      if (stopError) return abort(stopError);
+    }
+  }
+
+  try {
+    checkHead(paths.wt, sha, git);
+    record({ id: "commit", exitCode: 0, ms: 0 });
+  } catch (e) {
+    console.log(`  ${e.message}`);
+    record({ id: "commit", exitCode: 1, ms: 0 });
+  }
+  const problems = await gate.cleanup();
+  for (const p of problems) console.log(`  ${p}`);
+  record({ id: "cleanup", exitCode: problems.length ? 1 : 0, ms: 0 });
+
+  const passed = summarize(results, planned).exitCode === 0;
+  if (passed || args.clean) {
+    try {
+      removeBuildOutput(gate);
+    } catch (e) {
+      record({ id: "remove", exitCode: 1, ms: 0 });
+      return finish([`build output not removed: ${e.message}`]);
+    }
+    return finish([`build output removed (${paths.wt})`]);
+  }
+  return finish([`build output kept for a look: ${paths.wt} (pnpm gate --clean removes it)`]);
+
+  function abort(problem) {
+    console.log(`  ${problem}`);
+    record({ id: "cleanup", exitCode: 1, ms: 0 });
+    return finish(["stopped: a process or the throwaway cluster may still be running"]);
+  }
 }
 
 async function main(argv) {
-  let release = null;
-  let paths = null;
+  let args;
+  let root;
   try {
-    const args = parseArgs(argv);
+    args = parseArgs(argv);
     if (process.platform !== "win32") {
       checkWorkRoot(args.workRoot);
-      throw new Refusal("the gate runs on Windows (work root on F:)");
+      throw new Refusal("the gate runs on Windows (work root under F:\\gate)");
     }
-    const workRoot = checkWorkRoot(args.workRoot, (p) => {
-      fs.mkdirSync(p, { recursive: true });
-      return fs.realpathSync.native(p);
-    });
-    paths = gatePaths(workRoot);
-    const repo = git(["rev-parse", "--show-toplevel"], SCRIPT_DIR);
-    release = acquireLock(path.join(workRoot, "gate.lock"));
-    const stop = () => {
-      killEverything(paths);
-      release?.();
-      process.exit(130);
-    };
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
-    if (!args.target) {
-      removeBuildOutput(paths, repo);
-      console.log(`removed build output under ${workRoot}`);
-      return 0;
-    }
-    return await runGate(args, paths, repo);
+    root = prepareWorkRoot(args.workRoot);
   } catch (e) {
-    if (paths) killEverything(paths);
     console.error(`merge-gate: ${e.message}`);
-    return e instanceof Refusal || !paths ? 2 : 1;
-  } finally {
-    release?.();
+    return 2;
   }
+
+  // Nothing is killed, stopped or removed unless this gate holds the lock.
+  let release;
+  try {
+    release = await acquireLock(lockName(root));
+  } catch (e) {
+    console.error(`merge-gate: ${e.message}`);
+    return 2;
+  }
+
+  const paths = gatePaths(root);
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const env = gateEnv(process.env, { tmpDir: paths.tmp, noHooks: paths.noHooks });
+  const pgSetupLog = { path: path.join(paths.logs, "postgres-setup.log") };
+  fs.mkdirSync(paths.logs, { recursive: true });
+  const gate = {
+    paths,
+    env,
+    pgSetupLog,
+    procs: new Processes(),
+    git: gitRunner(SCRIPT_DIR, env),
+  };
+  // The setup and server logs move into the run's logs folder once there is one.
+  gate.pg = new ThrowawayPostgres({
+    dir: paths.pg,
+    logFile: path.join(paths.logs, "postgres.log"),
+    pgCtl: pgTool("pg_ctl.exe", env, pgSetupLog),
+    initdb: pgTool("initdb.exe", env, pgSetupLog),
+  });
+  /** Kills the gate's processes and stops its cluster; returns what could not be cleaned up. */
+  gate.cleanup = async () => {
+    const problems = [];
+    const left = await gate.procs.killAll();
+    if (left.length) problems.push(`could not kill pid ${left.join(", ")}`);
+    const pgError = gate.pg.stop();
+    if (pgError) problems.push(pgError);
+    return problems;
+  };
+
+  const interrupted = async () => {
+    for (const p of await gate.cleanup()) console.error(`merge-gate: ${p}`);
+    await release();
+    process.exit(130);
+  };
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
+
+  let code;
+  try {
+    gate.git(["rev-parse", "--show-toplevel"]);
+    if (args.target) code = await runGate(args, gate);
+    else {
+      removeBuildOutput(gate);
+      console.log(`removed build output under ${root}`);
+      code = 0;
+    }
+  } catch (e) {
+    console.error(`merge-gate: ${e.message}`);
+    code = e instanceof Refusal ? 2 : 1;
+  } finally {
+    const problems = await gate.cleanup();
+    for (const p of problems) console.error(`merge-gate: ${p}`);
+    if (problems.length && !code) code = 1;
+    await release();
+  }
+  return code;
 }
 
 process.exitCode = await main(process.argv.slice(2));
