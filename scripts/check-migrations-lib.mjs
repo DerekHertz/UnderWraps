@@ -371,11 +371,29 @@ function unwrap(expr) {
   }
 }
 
-/** Consumes optional `::type` casts. @param {Cursor} c */
+// The only types a `::` cast in a DEFAULT or backfill may name: built-ins (unqualified or in
+// pg_catalog) and this schema's own enum (unqualified or in public). A cast to another type (a
+// reg* type, a domain) can look up catalog objects or run code on every row.
+const CAST_TYPES = new Set(
+  (
+    "text varchar char bpchar smallint integer int bigint int2 int4 int8 numeric decimal real " +
+    "float4 float8 boolean bool uuid date timestamp timestamptz json jsonb"
+  ).split(" "),
+);
+const ENUM_TYPES = new Set(["member_kind"]);
+
+/** Consumes optional `::type` casts, each to an allowed type. @param {Cursor} c */
 function casts(c) {
   while (isOp(c.peek(), ":") && isOp(c.peek(1), ":")) {
     c.k += 2;
-    c.qname();
+    const parts = [c.name()];
+    while (c.op(".")) parts.push(c.name());
+    const [schema, type] = parts.length === 1 ? ["", parts[0]] : parts;
+    const ok =
+      parts.length <= 2 &&
+      ((CAST_TYPES.has(type) && (schema === "" || schema === "pg_catalog")) ||
+        (ENUM_TYPES.has(type) && (schema === "" || schema === "public")));
+    if (!ok) c.fail(`a cast to ${parts.join(".")} is not allowed`);
     if (isOp(c.peek(), "(")) c.group();
     while (isOp(c.peek(), "[") && isOp(c.peek(1), "]")) c.k += 2;
   }
@@ -383,7 +401,7 @@ function casts(c) {
 
 /**
  * Whether an expression is a constant: a literal, NULL, `now()` or `gen_random_uuid()`, with
- * optional parentheses and `::type` casts. Returns `{ nonNull }` for a constant and null for
+ * optional parentheses and `::type` casts to CAST_TYPES. Returns `{ nonNull }` for a constant and null for
  * anything else (an operator, another function, a column, a subquery).
  * @param {DToken[]} expr
  * @returns {{ nonNull: boolean } | null}
@@ -537,6 +555,15 @@ function addColumn(
   }
 }
 
+const SERIAL_TYPES = new Set([
+  "smallserial",
+  "serial",
+  "bigserial",
+  "serial2",
+  "serial4",
+  "serial8",
+]);
+
 /** `ADD [COLUMN] [IF NOT EXISTS] name type constraints…` on an existing or new table. */
 function addColumnAction(
   /** @type {Cursor} */ c,
@@ -552,8 +579,10 @@ function addColumnAction(
   if (type.some((t) => t.type === "op" && !".()[],".includes(t.value)))
     c.fail("unrecognised column type");
   const isNew = ctx.newTables.has(table);
-  let notNull = false;
-  let hasDefault = false;
+  // A serial type is NOT NULL with a nextval() default: the previous release's inserts get values.
+  const serial = type.some((t) => SERIAL_TYPES.has(t.value.toLowerCase()));
+  let notNull = serial;
+  let hasDefault = serial;
   let nonNullDefault = false;
   let identity = false;
   let expression = false;
@@ -570,7 +599,7 @@ function addColumnAction(
       const value = constant(c.until((t) => isWord(t, ...COLUMN_CONSTRAINT)));
       if (!value)
         c.fail(
-          `the DEFAULT of "${column}" must be a literal, NULL, now() or gen_random_uuid(), with optional casts`,
+          `the DEFAULT of "${column}" must be a literal, NULL, now() or gen_random_uuid(), with optional casts to built-in types`,
         );
       hasDefault = true;
       nonNullDefault = value.nonNull;
@@ -612,15 +641,22 @@ function addColumnAction(
   if (!ifNotExists) addColumn(ctx, table, column, nullForOld);
   if (isNew) return;
   const kind = "ALTER TABLE ... ADD COLUMN";
+  // A sequence fills the column on the previous release's inserts, and its type or options (a
+  // MAXVALUE, a later UNIQUE) can make them fail.
+  if (serial || identity)
+    throw new NotAllowed(
+      kind,
+      `"${column}" takes ${serial ? "a serial type" : "IDENTITY"}, so the previous release's inserts draw from a new sequence that can make them fail; only a table created in this migration may add one`,
+    );
   if (expression)
     throw new NotAllowed(
       kind,
       `a GENERATED expression on "${column}" runs on every existing row and every write of the previous release, and can fail them`,
     );
-  if (notNull && !nonNullDefault && !identity)
+  if (notNull && !nonNullDefault)
     throw new NotAllowed(
       kind,
-      `"${column}" is NOT NULL with no non-null constant DEFAULT or IDENTITY, so the previous release's inserts fail`,
+      `"${column}" is NOT NULL with no non-null constant DEFAULT, so the previous release's inserts fail`,
     );
   if (other.length)
     throw new NotAllowed(
@@ -662,9 +698,10 @@ function addConstraintAction(
     const nullsNotDistinct = c.words("NULLS", "NOT", "DISTINCT");
     if (!nullsNotDistinct) c.words("NULLS", "DISTINCT");
     const cols = c.names();
-    if (c.words("INCLUDE")) c.names();
+    const include = c.words("INCLUDE");
+    if (include) c.names();
     constraintAttributes(c);
-    if (!isNew && (nullsNotDistinct || !cols.some((col) => nullable.has(col))))
+    if (!isNew && (include || nullsNotDistinct || !cols.some((col) => nullable.has(col))))
       throw new NotAllowed("ALTER TABLE ... ADD UNIQUE", reason("UNIQUE"));
     return;
   }
@@ -804,7 +841,13 @@ function classifyStatement(st, ctx) {
     const isNew = ctx.newTables.has(table);
     if (c.words("USING")) c.name();
     const keys = c.group();
-    if (c.words("INCLUDE")) c.names();
+    if (c.words("INCLUDE")) {
+      c.names();
+      if (!isNew)
+        c.fail(
+          `INCLUDE on an index of existing table ${table} can make an index entry too large for the previous release's writes; only plain key columns are allowed there`,
+        );
+    }
     if (unique && !c.words("NULLS", "NOT", "DISTINCT")) c.words("NULLS", "DISTINCT");
     if (c.words("WITH")) c.group();
     if (c.words("TABLESPACE")) c.name();
@@ -882,7 +925,7 @@ function classifyStatement(st, ctx) {
         );
       if (!constant(value) && !isColumnRef(value))
         c.fail(
-          `the value for "${col}" must be a literal, NULL, now(), gen_random_uuid() or a column of the same row, with optional casts`,
+          `the value for "${col}" must be a literal, NULL, now(), gen_random_uuid() or a column of the same row, with optional casts to built-in types`,
         );
     }
   } else if (c.words("COMMENT", "ON")) {
