@@ -42,7 +42,7 @@ const withMigration = (sql: string, snapshot = SNAPSHOT) => {
   return head;
 };
 const check = (sql: string) => checkMigrations(base(), withMigration(sql));
-const kinds = (sql: string) => analyzeSql(sql, JSON.parse(SNAPSHOT)).findings.map((f) => f.kind);
+const kinds = (sql: string) => analyzeSql(sql).findings.map((f) => f.kind);
 
 // Every bypass from the review of c0f7299 (PR #107, blockers 1 to 7). Each passed there.
 describe("checkMigrations: the review's bypasses fail", () => {
@@ -124,6 +124,105 @@ describe("checkMigrations: the review's bypasses fail", () => {
   });
 });
 
+// Every bypass from the re-review of 8932d33 (PR #107, round 2, items 1 to 6). Each passed there.
+describe("checkMigrations: the round-2 bypasses fail", () => {
+  it.each([
+    // 1. Unicode escapes and backslashes in names: the parser and Postgres could disagree.
+    [
+      'ALTER TABLE items ADD COLUMN "\\006eote" text;\nUPDATE items SET U&"\\006eote" = NULL;',
+      ["ALTER TABLE ... ADD COLUMN", "UPDATE"],
+    ],
+    [
+      'CREATE TABLE "\\0069tems" ("id" uuid);\nALTER TABLE U&"\\0069tems" ADD CONSTRAINT "c" CHECK (false);',
+      ["CREATE TABLE", "ALTER TABLE"],
+    ],
+    ["COMMENT ON TABLE items IS U&'\\0041';", ["COMMENT"]],
+    // 2. SET DEFAULT on an existing column, or on a new one that a constraint relies on.
+    ["ALTER TABLE items ALTER COLUMN id SET DEFAULT NULL;", ["ALTER TABLE ... ALTER COLUMN"]],
+    [
+      "ALTER TABLE items ADD COLUMN marker integer;\nALTER TABLE items ALTER COLUMN marker SET DEFAULT 0;\nALTER TABLE items ADD UNIQUE (marker);",
+      ["ALTER TABLE ... ALTER COLUMN"],
+    ],
+    // 3. Side effects and locks in defaults and backfills.
+    [
+      "ALTER TABLE items ADD COLUMN breaker bigint DEFAULT setval('public.items_seq_seq', 9223372036854775807);",
+      ["ALTER TABLE ... ADD COLUMN"],
+    ],
+    [
+      "ALTER TABLE items ADD COLUMN marker integer;\nUPDATE items SET marker = 1 RETURNING setval('public.items_seq_seq', 9223372036854775807);",
+      ["UPDATE"],
+    ],
+    [
+      "ALTER TABLE items ADD COLUMN marker integer;\nUPDATE items SET marker = 1 FROM claims WHERE claims.item_id = items.id;",
+      ["UPDATE"],
+    ],
+    [
+      "ALTER TABLE items ADD COLUMN marker integer;\nUPDATE items SET marker = (SELECT 1 FROM claims LIMIT 1 FOR UPDATE);",
+      ["UPDATE"],
+    ],
+    [
+      "ALTER TABLE items ADD COLUMN marker integer;\nUPDATE items SET marker = 1 WHERE id IN (SELECT item_id FROM claims FOR UPDATE);",
+      ["UPDATE"],
+    ],
+    [
+      "ALTER TABLE items ADD COLUMN marker integer;\nUPDATE items SET marker = nextval('public.items_seq_seq');",
+      ["UPDATE"],
+    ],
+    // 4. Expression and partial indexes, and stored generated columns, on existing tables.
+    [
+      "CREATE INDEX items_title_ratio_idx ON items ((1 / (char_length(title) - 120)));",
+      ["CREATE INDEX"],
+    ],
+    ["CREATE INDEX items_lower_idx ON items (lower(title));", ["CREATE INDEX"]],
+    [
+      "ALTER TABLE items ADD COLUMN ratio integer GENERATED ALWAYS AS (1 / (char_length(title) - 120)) STORED;",
+      ["ALTER TABLE ... ADD COLUMN"],
+    ],
+    // 5. A new foreign key that changes what the previous release may delete.
+    [
+      "ALTER TABLE items ADD COLUMN legacy_claim_id uuid REFERENCES claims(id);\nUPDATE items SET legacy_claim_id = c.id FROM claims AS c WHERE c.item_id = items.id;",
+      ["ALTER TABLE ... ADD COLUMN", "UPDATE"],
+    ],
+    [
+      "ALTER TABLE items ADD COLUMN legacy_claim_id uuid;\nALTER TABLE items ADD CONSTRAINT fk FOREIGN KEY (legacy_claim_id) REFERENCES claims(id) NOT VALID;",
+      ["ALTER TABLE ... ADD FOREIGN KEY"],
+    ],
+    [
+      "CREATE TABLE notes (id uuid PRIMARY KEY, item_id uuid REFERENCES items(id));",
+      ["CREATE TABLE"],
+    ],
+    [
+      "CREATE TABLE notes (id uuid, item_id uuid, FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE SET NULL);",
+      ["CREATE TABLE"],
+    ],
+    [
+      "CREATE TABLE notes (id uuid, item_id uuid);\nALTER TABLE notes ADD CONSTRAINT fk FOREIGN KEY (item_id) REFERENCES items(id) NOT VALID;",
+      ["ALTER TABLE ... ADD FOREIGN KEY"],
+    ],
+  ])("fails %s", (sql, expected) => {
+    expect(kinds(sql)).toEqual(expected);
+    expect(check(sql).errors).toHaveLength(expected.length);
+  });
+
+  it("fails dropping a constraint that a new snapshot lists as a CHECK (6)", () => {
+    const forged = JSON.stringify({
+      enums: {},
+      tables: {
+        "public.claims": {
+          checkConstraints: { claims_item_unique: { name: "claims_item_unique" } },
+        },
+      },
+    });
+    const head = withMigration('COMMENT ON TABLE "claims" IS NULL;', forged);
+    head.set(JOURNAL, journal([...BASE_ENTRIES, entry(2, "0002_new"), entry(3, "0003_drop")]));
+    head.set("drizzle/0003_drop.sql", "ALTER TABLE claims DROP CONSTRAINT claims_item_unique;");
+    head.set("drizzle/meta/0003_snapshot.json", forged);
+    expect(checkMigrations(base(), head).errors).toEqual([
+      expect.stringMatching(/^drizzle\/0003_drop\.sql:1: ALTER TABLE \.\.\. DROP CONSTRAINT: /),
+    ]);
+  });
+});
+
 describe("checkMigrations: only known-safe expand steps pass", () => {
   it.each([
     'CREATE TABLE "t" ("id" uuid PRIMARY KEY NOT NULL, "n" integer NOT NULL, CONSTRAINT "c" CHECK ("n" > 0));',
@@ -132,7 +231,7 @@ describe("checkMigrations: only known-safe expand steps pass", () => {
     'CREATE SCHEMA "archive";',
     'CREATE SCHEMA IF NOT EXISTS "archive";',
     'CREATE INDEX "items_note_idx" ON "items" USING btree ("note");',
-    'CREATE INDEX CONCURRENTLY IF NOT EXISTS "i" ON ONLY "items" ("note") INCLUDE ("id") WHERE "note" IS NOT NULL;',
+    'CREATE INDEX CONCURRENTLY IF NOT EXISTS "i" ON ONLY "items" ("note" DESC NULLS LAST, "title" COLLATE "C") INCLUDE ("id");',
     'CREATE EXTENSION IF NOT EXISTS "pg_trgm" WITH SCHEMA "public";',
     "ALTER TYPE \"member_kind\" ADD VALUE 'teen';",
     "ALTER TYPE \"member_kind\" ADD VALUE IF NOT EXISTS 'teen' AFTER 'kid';",
@@ -142,12 +241,8 @@ describe("checkMigrations: only known-safe expand steps pass", () => {
     'ALTER TABLE "items" ADD COLUMN "tags" jsonb DEFAULT \'[]\'::jsonb NOT NULL;',
     'ALTER TABLE "items" ADD COLUMN "at" timestamp with time zone DEFAULT now() NOT NULL;',
     'ALTER TABLE "items" ADD COLUMN "seq" bigint NOT NULL GENERATED BY DEFAULT AS IDENTITY (sequence name "s" START WITH 1);',
-    'ALTER TABLE "items" ADD COLUMN "k" "member_kind" GENERATED ALWAYS AS (\'adult\'::member_kind) STORED NOT NULL;',
-    'ALTER TABLE "items" ADD COLUMN "list2" uuid REFERENCES "lists"("id") ON DELETE cascade;',
+    'ALTER TABLE "items" ADD COLUMN "seq2" bigint NOT NULL GENERATED ALWAYS AS IDENTITY;',
     'ALTER TABLE "items" ALTER COLUMN "note" DROP NOT NULL;',
-    'ALTER TABLE "items" ALTER "note" SET DEFAULT \'\';',
-    'ALTER TABLE "items" DROP CONSTRAINT "items_url_http";',
-    'ALTER TABLE "items" DROP CONSTRAINT IF EXISTS "items_url_http";',
     [
       'CREATE TABLE "t" ("id" uuid NOT NULL, "item_id" uuid NOT NULL);',
       'ALTER TABLE "t" ADD CONSTRAINT "t_pk" PRIMARY KEY ("id");',
@@ -159,11 +254,22 @@ describe("checkMigrations: only known-safe expand steps pass", () => {
     ].join("--> statement-breakpoint\n"),
     [
       'ALTER TABLE "items" ADD COLUMN "by" uuid;',
-      'ALTER TABLE "items" ADD COLUMN "by_kind" "member_kind" GENERATED ALWAYS AS (\'adult\'::member_kind) STORED NOT NULL;',
-      'ALTER TABLE "items" ADD CONSTRAINT "items_by_fk" FOREIGN KEY ("by","family_id","by_kind") REFERENCES "public"."members"("id","family_id","kind");',
       'ALTER TABLE "items" ADD CONSTRAINT "items_by_u" UNIQUE ("by", "id");',
     ].join("\n"),
-    'ALTER TABLE "items" ADD COLUMN "n" bigint;\nUPDATE "items" SET "n" = "r"."n" FROM (SELECT "id", row_number() OVER (ORDER BY "id") AS "n" FROM "items") AS "r" WHERE "items"."id" = "r"."id";',
+    // A new table may hold any index, a GENERATED column, a dropped constraint or a SET DEFAULT.
+    [
+      'CREATE TABLE "t" ("id" uuid, "n" integer, CONSTRAINT "t_c" CHECK ("n" > 0));',
+      'CREATE INDEX "t_expr" ON "t" ((1 / "n")) WHERE "n" > 1;',
+      'ALTER TABLE "t" ADD COLUMN "k" "member_kind" GENERATED ALWAYS AS (\'adult\'::member_kind) STORED NOT NULL;',
+      'ALTER TABLE "t" ADD COLUMN "s" bigint GENERATED ALWAYS AS IDENTITY;',
+      'ALTER TABLE "t" DROP CONSTRAINT "t_c";',
+      'ALTER TABLE "t" ALTER COLUMN "n" SET DEFAULT 1;',
+    ].join("\n"),
+    // A new table's foreign key to an existing table, ON DELETE CASCADE, inline or added.
+    'CREATE TABLE "t" ("id" uuid, "item_id" uuid REFERENCES "items"("id") ON DELETE cascade);',
+    // Backfills of a new column: a literal or a column of the same row, with a same-row WHERE.
+    'ALTER TABLE "items" ADD COLUMN "n" bigint;\nUPDATE "items" SET "n" = 0;',
+    'ALTER TABLE "items" ADD COLUMN "n" bigint, ADD COLUMN "m" text;\nUPDATE ONLY "items" SET "n" = "items"."price_cents"::bigint, "m" = \'x\' WHERE "price_cents" IS NOT NULL AND ("note" <> \'\' OR "seq" > 3);',
     "COMMENT ON COLUMN \"items\".\"note\" IS 'DROP TABLE items; it''s fine';",
     'ALTER TABLE "items" ADD COLUMN "a" text, ADD COLUMN "b" text, ALTER COLUMN "note" DROP NOT NULL;',
     '-- just a comment\nALTER TABLE "items" ADD COLUMN "a" text;--> statement-breakpoint\n',
@@ -214,19 +320,40 @@ describe("checkMigrations: only known-safe expand steps pass", () => {
     ['CREATE TABLE "t" AS SELECT * FROM "items";', "CREATE TABLE"],
     ["CREATE EXTENSION pg_trgm;", "CREATE EXTENSION"],
     ["SELECT 1;", "SELECT"],
+    // Passed before round 2 of the review; each is now outside the allowlist.
+    ['CREATE INDEX "i" ON "items" ("note") WHERE "note" IS NOT NULL;', "CREATE INDEX"],
+    [
+      'ALTER TABLE "items" ADD COLUMN "k" "member_kind" GENERATED ALWAYS AS (\'adult\'::member_kind) STORED NOT NULL;',
+      "ALTER TABLE ... ADD COLUMN",
+    ],
+    [
+      'ALTER TABLE "items" ADD COLUMN "list2" uuid REFERENCES "lists"("id") ON DELETE cascade;',
+      "ALTER TABLE ... ADD COLUMN",
+    ],
+    ['ALTER TABLE "items" ALTER "note" SET DEFAULT \'\';', "ALTER TABLE ... ALTER COLUMN"],
+    ['ALTER TABLE "items" DROP CONSTRAINT "items_url_http";', "ALTER TABLE ... DROP CONSTRAINT"],
+    [
+      'ALTER TABLE "items" DROP CONSTRAINT IF EXISTS "items_url_http";',
+      "ALTER TABLE ... DROP CONSTRAINT",
+    ],
+    [
+      'ALTER TABLE "items" ADD COLUMN "by" uuid;\nALTER TABLE "items" ADD CONSTRAINT "items_by_fk" FOREIGN KEY ("by") REFERENCES "public"."members"("id");',
+      "ALTER TABLE ... ADD FOREIGN KEY",
+    ],
+    [
+      'ALTER TABLE "items" ADD COLUMN "n" bigint;\nUPDATE "items" SET "n" = "r"."n" FROM (SELECT "id", row_number() OVER (ORDER BY "id") AS "n" FROM "items") AS "r" WHERE "items"."id" = "r"."id";',
+      "UPDATE",
+    ],
   ])("fails %s", (sql, kind) => {
     expect(kinds(sql)).toContain(kind);
     expect(check(sql).errors.length).toBeGreaterThan(0);
   });
 
-  it("fails dropping a constraint the snapshot doesn't show as a CHECK", () => {
+  it("fails dropping any constraint on an existing table, whatever the snapshot lists", () => {
     expect(kinds('ALTER TABLE "items" DROP CONSTRAINT "items_title_length";')).toEqual([
       "ALTER TABLE ... DROP CONSTRAINT",
     ]);
-    // Without a previous snapshot there is no proof.
-    expect(
-      analyzeSql('ALTER TABLE "items" DROP CONSTRAINT "items_url_http";').findings,
-    ).toHaveLength(1);
+    expect(check('ALTER TABLE "items" DROP CONSTRAINT "items_url_http";').errors).toHaveLength(1);
   });
 
   it("fails an enum value removed in the snapshot, whatever the SQL", () => {
@@ -415,6 +542,14 @@ describe("the current drizzle/ history", () => {
       },
     ],
     [
+      "0002_items_seq",
+      {
+        reason:
+          "Backfills the new seq column with UPDATE ... FROM a window over items itself: it writes only the new column and reads only the table the UPDATE already locks, with no side effects.",
+        kinds: ["UPDATE"],
+      },
+    ],
+    [
       "0003_link_preview",
       {
         reason:
@@ -431,11 +566,19 @@ describe("the current drizzle/ history", () => {
       },
     ],
     [
+      "0007_families_created_by",
+      {
+        reason:
+          "families_creator_fk (on an existing table, ON DELETE NO ACTION) references only adult members: creator_kind is generated as 'adult' and the backfill picks adults. The previous release's only member delete removed kids (src/kids/store.ts before #50), so it never deleted a referenced row. The backfill reads members through UPDATE ... FROM with no side effects.",
+        kinds: ["ALTER TABLE ... ADD COLUMN", "ALTER TABLE ... ADD FOREIGN KEY", "UPDATE"],
+      },
+    ],
+    [
       "0009_items_url_optional",
       {
         reason:
-          "Re-adds items_url_http with an `url is null or` branch: looser than the CHECK it replaces, so every write the previous release makes still passes.",
-        kinds: ["ALTER TABLE ... ADD CHECK"],
+          "Drops items_url_http and re-adds it with an `url is null or` branch in the same migration and transaction: looser than the CHECK it replaces, so every write the previous release makes still passes.",
+        kinds: ["ALTER TABLE ... DROP CONSTRAINT", "ALTER TABLE ... ADD CHECK"],
       },
     ],
   ]);

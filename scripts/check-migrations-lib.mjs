@@ -7,6 +7,8 @@
 // The check is an allowlist: a statement passes only if it parses completely as one of the
 // known-safe expand forms below (classifyStatement). Anything else (a DO block, a function, a
 // drop, a rename, a statement this parser doesn't fully recognise) needs the contract marker.
+// The forms are deliberately narrow: rejecting a safe migration costs one reviewed marker, while
+// accepting an unsafe one breaks the release that is serving.
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -198,6 +200,20 @@ const isWord = (/** @type {Token | undefined} */ t, /** @type {string[]} */ ...w
 const isOp = (/** @type {Token | undefined} */ t, /** @type {string} */ v) =>
   t?.type === "op" && t.value === v;
 
+/**
+ * Why a token's name could differ from what Postgres resolves, or "" if it can't. The tokenizer
+ * does not decode `U&` escapes, so `U&"\006eote"` would read as a new name where Postgres sees
+ * `note`; the guard rejects every `U&` token and every quoted name with a backslash instead.
+ * @param {Token} t
+ */
+function escapedName(t) {
+  if ((t.type === "ident" || t.type === "string") && /^[uU]&/.test(t.raw))
+    return "U& (Unicode-escaped) names and strings are not allowed";
+  if (t.type === "ident" && t.value.includes("\\"))
+    return "quoted names with a backslash are not allowed";
+  return "";
+}
+
 /** Thrown when a statement is not one of the allowed forms. */
 class NotAllowed extends Error {
   /** @param {string} kind @param {string} reason */
@@ -244,16 +260,17 @@ class Cursor {
   end() {
     if (!this.done()) this.fail(`unrecognised text after the statement: ${this.peek()?.raw}`);
   }
-  /** An identifier, folded as Postgres does: unquoted to lower case. */
+  /** An identifier, folded as Postgres does: unquoted ASCII letters to lower case. */
   name() {
     const t = this.peek();
+    if (t && escapedName(t)) this.fail(escapedName(t));
     if (t?.type === "ident") {
       this.k++;
       return t.value;
     }
     if (t?.type === "word") {
       this.k++;
-      return t.raw.toLowerCase();
+      return t.raw.replace(/[A-Z]+/g, (s) => s.toLowerCase());
     }
     return this.fail("expected a name");
   }
@@ -326,15 +343,9 @@ function splitTopCommas(tokens) {
   return parts;
 }
 
-const CONSTANT_FUNCTIONS = [
-  "NOW",
-  "GEN_RANDOM_UUID",
-  "UUIDV4",
-  "UUIDV7",
-  "CLOCK_TIMESTAMP",
-  "STATEMENT_TIMESTAMP",
-  "TRANSACTION_TIMESTAMP",
-];
+// The only functions a DEFAULT or backfill value may call: the ones this schema uses (drizzle's
+// defaultNow() and defaultRandom()). Neither has a side effect or reads another row.
+const CONSTANT_FUNCTIONS = ["NOW", "GEN_RANDOM_UUID"];
 const CONSTANT_WORDS = [
   "TRUE",
   "FALSE",
@@ -345,51 +356,96 @@ const CONSTANT_WORDS = [
   "LOCALTIME",
 ];
 
-/**
- * Whether an expression is certainly not NULL: a literal, a known non-null function with no
- * arguments, or one of those in parentheses, each with optional `::type` casts. Anything else
- * (including NULL and expressions over other columns) is not provably non-null.
- * @param {DToken[]} expr
- */
-export function isNonNullConstant(expr) {
+/** Strips parentheses that wrap the whole expression. @param {DToken[]} expr */
+function unwrap(expr) {
   let e = expr;
   for (;;) {
-    let ok = false;
     try {
       const c = new Cursor(e, "");
       c.group();
-      ok = c.done();
+      if (!c.done()) return e;
     } catch {
-      ok = false;
+      return e;
     }
-    if (!ok) break;
     e = e.slice(1, -1);
   }
-  const c = new Cursor(e, "");
+}
+
+/** Consumes optional `::type` casts. @param {Cursor} c */
+function casts(c) {
+  while (isOp(c.peek(), ":") && isOp(c.peek(1), ":")) {
+    c.k += 2;
+    c.qname();
+    if (isOp(c.peek(), "(")) c.group();
+    while (isOp(c.peek(), "[") && isOp(c.peek(1), "]")) c.k += 2;
+  }
+}
+
+/**
+ * Whether an expression is a constant: a literal, NULL, `now()` or `gen_random_uuid()`, with
+ * optional parentheses and `::type` casts. Returns `{ nonNull }` for a constant and null for
+ * anything else (an operator, another function, a column, a subquery).
+ * @param {DToken[]} expr
+ * @returns {{ nonNull: boolean } | null}
+ */
+export function constant(expr) {
+  const c = new Cursor(unwrap(expr), "");
+  let nonNull = true;
   try {
     if (isOp(c.peek(), "-") || isOp(c.peek(), "+")) {
       c.k++;
-      if (c.peek()?.type !== "number") return false;
+      if (c.peek()?.type !== "number") return null;
       c.k++;
-    } else if (c.peek()?.type === "number" || c.peek()?.type === "string") c.k++;
-    else if (isWord(c.peek(), ...CONSTANT_WORDS)) c.k++;
-    else if (
+    } else if (c.peek()?.type === "number" || c.peek()?.type === "string") {
+      if (escapedName(/** @type {Token} */ (c.peek()))) return null;
+      c.k++;
+    } else if (isWord(c.peek(), ...CONSTANT_WORDS)) c.k++;
+    else if (isWord(c.peek(), "NULL")) {
+      c.k++;
+      nonNull = false;
+    } else if (
       isWord(c.peek(), ...CONSTANT_FUNCTIONS) &&
       isOp(c.peek(1), "(") &&
       isOp(c.peek(2), ")")
     )
       c.k += 3;
-    else return false;
-    while (isOp(c.peek(), ":") && isOp(c.peek(1), ":")) {
-      c.k += 2;
-      c.qname();
-      if (isOp(c.peek(), "(")) c.group();
-      while (isOp(c.peek(), "[") && isOp(c.peek(1), "]")) c.k += 2;
-    }
+    else return null;
+    casts(c);
+    return c.done() ? { nonNull } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether an expression is one column (`col` or `table.col`) with optional casts. @param {DToken[]} expr */
+function isColumnRef(expr) {
+  const c = new Cursor(unwrap(expr), "");
+  try {
+    c.name();
+    if (c.op(".")) c.name();
+    casts(c);
     return c.done();
   } catch {
     return false;
   }
+}
+
+/**
+ * Why a backfill's WHERE is not a predicate on the row itself, or "". It may compare columns and
+ * literals with operators, AND, OR, NOT, IN and IS; it may not call a function (any other name
+ * followed by `(`, which also covers EXISTS, ANY (…) and ARRAY(…)) or hold a subquery or row lock.
+ * @param {DToken[]} expr
+ */
+function notSameRow(expr) {
+  for (let k = 0; k < expr.length; k++) {
+    const t = expr[k];
+    const grouping = isWord(t, "AND", "OR", "NOT", "IN", "IS");
+    if ((t.type === "word" || t.type === "ident") && !grouping && isOp(expr[k + 1], "("))
+      return `${t.raw}(…) is a function call or subquery`;
+    if (isWord(t, "SELECT", "VALUES", "TABLE", "WITH", "FROM", "RETURNING", "FOR"))
+      return `${t.value} reads beyond the row`;
+  }
+  return "";
 }
 
 const COLUMN_CONSTRAINT = [
@@ -408,26 +464,38 @@ const COLUMN_CONSTRAINT = [
 ];
 const TABLE_CONSTRAINT = ["CONSTRAINT", "CHECK", "UNIQUE", "PRIMARY", "FOREIGN", "EXCLUDE"];
 
-/** `REFERENCES t [(cols)] [MATCH …] [ON DELETE|UPDATE …]`; returns whether it is MATCH FULL. */
-function referencesTail(/** @type {Cursor} */ c) {
+/**
+ * `REFERENCES t [(cols)] [MATCH …] [ON DELETE|UPDATE …]`. Enforces the foreign-key rule: a new
+ * foreign key is allowed only on a table created in this migration, and only ON DELETE CASCADE.
+ * Any other one (on an existing table, NOT VALID or not, or with another delete action) can make
+ * a delete the previous release runs fail, or cascade into rows it relies on.
+ * @param {Cursor} c
+ * @param {boolean} onNewTable
+ */
+function foreignKey(c, onNewTable) {
   c.expect("REFERENCES");
-  c.qname();
+  const target = c.qname();
   if (isOp(c.peek(), "(")) c.names();
-  let full = false;
-  if (c.words("MATCH")) {
-    if (c.words("FULL")) full = true;
-    else if (!c.words("SIMPLE") && !c.words("PARTIAL")) c.fail("expected a MATCH type");
-  }
+  if (c.words("MATCH") && !c.words("FULL") && !c.words("SIMPLE") && !c.words("PARTIAL"))
+    c.fail("expected a MATCH type");
+  let cascade = false;
   while (c.words("ON")) {
-    if (!c.words("DELETE") && !c.words("UPDATE")) c.fail("expected ON DELETE or ON UPDATE");
-    if (c.words("CASCADE") || c.words("RESTRICT") || c.words("NO", "ACTION")) continue;
-    if (c.words("SET", "NULL") || c.words("SET", "DEFAULT")) {
+    const onDelete = c.words("DELETE");
+    if (!onDelete && !c.words("UPDATE")) c.fail("expected ON DELETE or ON UPDATE");
+    if (c.words("CASCADE")) cascade ||= onDelete;
+    else if (c.words("RESTRICT") || c.words("NO", "ACTION")) continue;
+    else if (c.words("SET", "NULL") || c.words("SET", "DEFAULT")) {
       if (isOp(c.peek(), "(")) c.names();
-      continue;
-    }
-    c.fail("expected a referential action");
+    } else c.fail("expected a referential action");
   }
-  return full;
+  if (!onNewTable)
+    c.fail(
+      `a foreign key on an existing table to ${target} can make the previous release's deletes fail; only a table created in this migration may add one`,
+    );
+  if (!cascade)
+    c.fail(
+      `a foreign key to ${target} without ON DELETE CASCADE can make the previous release's deletes fail`,
+    );
 }
 
 /** `[NOT] DEFERRABLE`, `INITIALLY DEFERRED|IMMEDIATE`, `NOT VALID`, in any order. */
@@ -444,13 +512,12 @@ function constraintAttributes(/** @type {Cursor} */ c) {
  *   newTables: Set<string>,
  *   newColumns: Map<string, Set<string>>,
  *   nullForOldWrites: Map<string, Set<string>>,
- *   prevSnapshot: any,
  * }} Context
  * newTables: created (without IF NOT EXISTS) earlier in this migration, so the previous release
  * never reads or writes them. newColumns: added (without IF NOT EXISTS) earlier in this migration,
  * by table. nullForOldWrites: the new columns a write from the previous release leaves NULL
- * (nullable, no default, not generated): a UNIQUE or foreign key that includes one of them never
- * rejects such a write.
+ * (nullable, no default, not generated; SET DEFAULT on an existing table is rejected, so this
+ * stays true): a UNIQUE that includes one of them never rejects such a write.
  */
 
 /** Records a column added in this migration. */
@@ -484,12 +551,14 @@ function addColumnAction(
     c.fail("unrecognised column type");
   if (type.some((t) => t.type === "op" && !".()[],".includes(t.value)))
     c.fail("unrecognised column type");
+  const isNew = ctx.newTables.has(table);
   let notNull = false;
   let hasDefault = false;
   let nonNullDefault = false;
-  let generated = false;
+  let identity = false;
+  let expression = false;
   /** @type {string[]} */
-  const keyed = []; // UNIQUE and REFERENCES, which a NULL never violates
+  const keyed = []; // UNIQUE, which a NULL never violates
   /** @type {string[]} */
   const other = []; // CHECK and PRIMARY KEY, which can reject a write that leaves the column NULL
   while (!c.done()) {
@@ -497,27 +566,32 @@ function addColumnAction(
     else if (c.words("NOT", "NULL")) notNull = true;
     else if (c.words("NULL")) continue;
     else if (c.words("DEFAULT")) {
+      // Postgres evaluates the default once per existing row, so it may hold no side effect.
+      const value = constant(c.until((t) => isWord(t, ...COLUMN_CONSTRAINT)));
+      if (!value)
+        c.fail(
+          `the DEFAULT of "${column}" must be a literal, NULL, now() or gen_random_uuid(), with optional casts`,
+        );
       hasDefault = true;
-      nonNullDefault = isNonNullConstant(c.until((t) => isWord(t, ...COLUMN_CONSTRAINT)));
+      nonNullDefault = value.nonNull;
     } else if (c.words("GENERATED")) {
-      if (c.words("ALWAYS", "AS") && isOp(c.peek(), "(")) {
-        // A generated column: NOT NULL is safe only if the expression is a non-null constant.
-        generated = isNonNullConstant(c.group());
+      if (isWord(c.peek(), "ALWAYS") && isWord(c.peek(1), "AS") && isOp(c.peek(2), "(")) {
+        c.k += 2;
+        c.group();
+        expression = true;
         hasDefault = true;
         if (!c.words("STORED")) c.words("VIRTUAL");
       } else if (
         c.words("ALWAYS", "AS", "IDENTITY") ||
         c.words("BY", "DEFAULT", "AS", "IDENTITY")
       ) {
-        generated = true;
+        identity = true;
         hasDefault = true;
         if (isOp(c.peek(), "(")) c.group();
       } else c.fail("unrecognised GENERATED clause");
     } else if (c.words("COLLATE")) c.qname();
-    else if (isWord(c.peek(), "REFERENCES")) {
-      referencesTail(c);
-      keyed.push("REFERENCES");
-    } else if (c.words("UNIQUE")) {
+    else if (isWord(c.peek(), "REFERENCES")) foreignKey(c, isNew);
+    else if (c.words("UNIQUE")) {
       if (c.words("NULLS", "NOT", "DISTINCT")) other.push("UNIQUE NULLS NOT DISTINCT");
       else {
         c.words("NULLS", "DISTINCT");
@@ -536,12 +610,17 @@ function addColumnAction(
   }
   const nullForOld = !notNull && !hasDefault;
   if (!ifNotExists) addColumn(ctx, table, column, nullForOld);
-  if (ctx.newTables.has(table)) return;
+  if (isNew) return;
   const kind = "ALTER TABLE ... ADD COLUMN";
-  if (notNull && !nonNullDefault && !generated)
+  if (expression)
     throw new NotAllowed(
       kind,
-      `"${column}" is NOT NULL with no non-null constant DEFAULT, GENERATED constant or IDENTITY, so the previous release's inserts fail`,
+      `a GENERATED expression on "${column}" runs on every existing row and every write of the previous release, and can fail them`,
+    );
+  if (notNull && !nonNullDefault && !identity)
+    throw new NotAllowed(
+      kind,
+      `"${column}" is NOT NULL with no non-null constant DEFAULT or IDENTITY, so the previous release's inserts fail`,
     );
   if (other.length)
     throw new NotAllowed(
@@ -590,24 +669,13 @@ function addConstraintAction(
     return;
   }
   if (c.words("FOREIGN", "KEY")) {
-    const cols = c.names();
-    const full = referencesTail(c);
+    c.kind = "ALTER TABLE ... ADD FOREIGN KEY";
+    c.names();
+    foreignKey(c, isNew);
     constraintAttributes(c);
-    if (!isNew && (full || !cols.some((col) => nullable.has(col))))
-      throw new NotAllowed("ALTER TABLE ... ADD FOREIGN KEY", reason("FOREIGN KEY"));
     return;
   }
   c.fail("unrecognised constraint");
-}
-
-/** Whether the snapshot before this migration lists `name` as a CHECK constraint on `table`. */
-function snapshotCheck(
-  /** @type {Context} */ ctx,
-  /** @type {string} */ table,
-  /** @type {string} */ name,
-) {
-  const checks = ctx.prevSnapshot?.tables?.[table]?.checkConstraints;
-  return Boolean(checks && Object.hasOwn(checks, name));
 }
 
 // Keywords that name what a statement or action does, for its kind in a failure ("DROP TABLE",
@@ -651,14 +719,21 @@ function alterTableAction(
   } else if (c.words("ALTER")) {
     if (isWord(c.peek(), "CONSTRAINT")) c.fail("altering a constraint is not an expand step");
     c.words("COLUMN");
-    c.name();
+    const column = c.name();
     c.kind = "ALTER TABLE ... ALTER COLUMN";
     if (c.words("DROP", "NOT", "NULL")) {
       /* allowed */
-    } else if (c.words("SET", "DEFAULT")) c.rest();
-    else
+    } else if (c.words("SET", "DEFAULT")) {
+      c.rest();
+      // A default changes what the previous release's inserts store (and a UNIQUE on a new
+      // column relies on them storing NULL), so only a new table may change one.
+      if (!ctx.newTables.has(table))
+        c.fail(
+          `SET DEFAULT on "${column}" of existing table ${table} changes what the previous release's inserts store; only new tables may change a default`,
+        );
+    } else
       c.fail(
-        "only DROP NOT NULL and SET DEFAULT are allowed; other column changes can break the previous release",
+        "only DROP NOT NULL (and SET DEFAULT on a new table) is allowed; other column changes can break the previous release",
       );
   } else if (c.words("DROP", "CONSTRAINT")) {
     c.kind = "ALTER TABLE ... DROP CONSTRAINT";
@@ -666,9 +741,9 @@ function alterTableAction(
     const name = c.name();
     c.words("RESTRICT");
     c.end();
-    if (!ctx.newTables.has(table) && !snapshotCheck(ctx, table, name))
+    if (!ctx.newTables.has(table))
       c.fail(
-        `the previous snapshot does not show "${name}" as a CHECK constraint on ${table}; dropping a unique, key or other constraint can break the previous release`,
+        `dropping "${name}" from existing table ${table} can break the previous release; only constraints on new tables may be dropped`,
       );
   } else c.fail("not a known-safe expand step");
   c.end();
@@ -687,8 +762,11 @@ function classifyStatement(st, ctx) {
   if (c.words("CREATE", "TABLE")) {
     const ifNotExists = c.words("IF", "NOT", "EXISTS");
     const table = c.qname();
-    c.group();
+    const body = c.group();
     c.end();
+    body.forEach((t, k) => {
+      if (isWord(t, "REFERENCES")) foreignKey(new Cursor(body.slice(k), c.kind), !ifNotExists);
+    });
     if (!ifNotExists) ctx.newTables.add(table);
   } else if (c.words("CREATE", "TYPE")) {
     c.qname();
@@ -723,17 +801,38 @@ function classifyStatement(st, ctx) {
     c.expect("ON");
     c.words("ONLY");
     const table = c.qname();
+    const isNew = ctx.newTables.has(table);
     if (c.words("USING")) c.name();
-    c.group();
-    if (c.words("INCLUDE")) c.group();
+    const keys = c.group();
+    if (c.words("INCLUDE")) c.names();
     if (unique && !c.words("NULLS", "NOT", "DISTINCT")) c.words("NULLS", "DISTINCT");
     if (c.words("WITH")) c.group();
     if (c.words("TABLESPACE")) c.name();
-    if (c.words("WHERE")) c.rest();
-    if (unique && !ctx.newTables.has(table))
+    if (c.words("WHERE")) {
+      c.rest();
+      if (!isNew)
+        c.fail(
+          `a partial index on existing table ${table} evaluates its WHERE on the previous release's writes; only indexes on plain columns are allowed there`,
+        );
+    }
+    if (unique && !isNew)
       c.fail(
         `a unique index on existing table ${table} can reject the previous release's writes; only non-unique indexes are allowed there`,
       );
+    // On an existing table, every key is a plain column: an expression or operator class runs on
+    // each of the previous release's writes and can fail them.
+    if (!isNew)
+      for (const key of splitTopCommas(keys)) {
+        const k = new Cursor(key, c.kind);
+        k.name();
+        if (k.words("COLLATE")) k.qname();
+        if (!k.words("ASC")) k.words("DESC");
+        if (!k.words("NULLS", "FIRST")) k.words("NULLS", "LAST");
+        if (!k.done())
+          c.fail(
+            `index keys on existing table ${table} must be plain columns (with COLLATE, ASC/DESC, NULLS FIRST/LAST); expressions and operator classes are not allowed`,
+          );
+      }
   } else if (c.words("ALTER", "TYPE")) {
     c.qname();
     c.kind = "ALTER TYPE";
@@ -759,24 +858,31 @@ function classifyStatement(st, ctx) {
     }
     c.k = st.length;
   } else if (c.words("UPDATE")) {
+    // Only `UPDATE [ONLY] t SET new_col = constant-or-column, … [WHERE same-row predicate]`: no
+    // alias, FROM, RETURNING, function call or subquery, so a backfill reads and locks only the
+    // rows it writes and has no side effect.
     c.words("ONLY");
     const table = c.qname();
-    c.op("*");
-    if (c.words("AS")) c.name();
-    else if (!isWord(c.peek(), "SET")) c.name();
-    c.expect("SET");
-    const assignments = c.until((t) => isWord(t, "FROM", "WHERE", "RETURNING"));
-    if (!c.done()) c.rest();
+    if (!c.words("SET"))
+      c.fail("only UPDATE t SET … [WHERE …] is allowed: no alias, FROM or inheritance marker");
+    const assignments = c.until((t) => isWord(t, "WHERE"));
+    if (c.words("WHERE")) {
+      const why = notSameRow(c.rest());
+      if (why) c.fail(`the WHERE must test only the row itself: ${why}`);
+    }
     const added = ctx.newColumns.get(table) ?? new Set();
     for (const a of splitTopCommas(assignments)) {
       const ac = new Cursor(a, c.kind);
-      const cols = isOp(ac.peek(), "(") ? ac.names() : [ac.name()];
+      const col = ac.name();
       if (!ac.op("=")) ac.fail("expected column = value");
-      ac.rest();
-      const old = cols.find((col) => !added.has(col));
-      if (old)
+      const value = ac.rest();
+      if (!added.has(col))
         c.fail(
-          `"${old}" was not added by this migration; only backfills of new columns are allowed`,
+          `"${col}" was not added by this migration; only backfills of new columns are allowed`,
+        );
+      if (!constant(value) && !isColumnRef(value))
+        c.fail(
+          `the value for "${col}" must be a literal, NULL, now(), gen_random_uuid() or a column of the same row, with optional casts`,
         );
     }
   } else if (c.words("COMMENT", "ON")) {
@@ -786,6 +892,8 @@ function classifyStatement(st, ctx) {
     else c.expect("NULL");
   } else notExpand();
   c.end();
+  // Names are checked as they are read; this also covers names and strings inside expressions.
+  for (const t of st) if (escapedName(t)) c.fail(escapedName(t));
 }
 
 /** Line number (1-based) of an offset. @param {string} sql @param {number} offset */
@@ -797,19 +905,13 @@ const lineAt = (sql, offset) => {
 
 /**
  * Statements in one migration that are not on the allowlist, and its `-- contract: <reason>`
- * marker lines. `prevSnapshot` is the drizzle snapshot before this migration (parsed JSON), used
- * to prove a dropped constraint is a CHECK.
+ * marker lines. Each migration is checked on its own: a table or column from an earlier pending
+ * migration counts as existing.
  * @param {string} sql
- * @param {any} [prevSnapshot]
  */
-export function analyzeSql(sql, prevSnapshot) {
+export function analyzeSql(sql) {
   /** @type {Context} */
-  const ctx = {
-    newTables: new Set(),
-    newColumns: new Map(),
-    nullForOldWrites: new Map(),
-    prevSnapshot,
-  };
+  const ctx = { newTables: new Set(), newColumns: new Map(), nullForOldWrites: new Map() };
   /** @type {Finding[]} */
   const findings = [];
   /** @type {LineComment[]} */
@@ -956,7 +1058,7 @@ export function checkMigrations(base, head) {
     const prevSnapshotText = prev ? head.get(snapshotPath(prev.tag)) : undefined;
     let analysis;
     try {
-      analysis = analyzeSql(sql, prevSnapshotText ? JSON.parse(prevSnapshotText) : undefined);
+      analysis = analyzeSql(sql);
     } catch (e) {
       errors.push(`${file}: could not parse (${/** @type {Error} */ (e).message}).`);
       return;
