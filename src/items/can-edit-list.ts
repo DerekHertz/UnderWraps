@@ -14,7 +14,10 @@ export type EditableList = {
   familyId: FamilyId;
 };
 
-/** Same family only: an adult's list by that adult, a kid's list by an adult who manages them. */
+/**
+ * Same family only: an adult's list by that adult, a kid's list by an adult who manages them. The
+ * owner's kind comes from the database, so a kid's id posing as the actor is never the owner.
+ */
 export async function canEditList(
   db: Db,
   actor: AdultMember,
@@ -28,7 +31,8 @@ export async function canEditList(
 export type ListTarget = { memberId: MemberId } | { itemId: ItemId };
 
 /**
- * Holds `actor`'s right to edit the list until `write` commits. Null, with nothing written, when
+ * Holds `actor`'s right to edit the list until `write` commits: the family row FOR SHARE, then
+ * canEditList. Every wish add, edit and delete goes through here. Null, with nothing written, when
  * they may not edit it once the family is locked.
  */
 export function withEditableList<T>(

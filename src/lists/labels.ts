@@ -19,6 +19,7 @@ export function privacyNote(name: string): string {
   return `${who} can’t see any of the wrapping.`;
 }
 
+/** Only for a giver's view of someone else's list; the owner's own pages keep fixed titles. */
 export function listTitle(name: string): string {
   return `${name}'s list`;
 }

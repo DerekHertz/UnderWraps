@@ -5,6 +5,10 @@ import type { MemberId } from "@/db/ids";
 import { items, kidManagers, lists, members } from "@/db/schema";
 import { asFamilyAdult } from "@/family/lock";
 
+// Every read and write is scoped to `manager`: a kid id that isn't a kid this adult manages matches
+// no row, so callers answer 404.
+
+/** As the session resolved them; never a client-sent id. */
 export type KidManager = AdultMember;
 
 export type Kid = { id: MemberId; displayName: string };

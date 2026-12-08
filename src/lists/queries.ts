@@ -61,11 +61,17 @@ export function memberPage(rawMemberId: string): Promise<MemberPage> {
   return decideMemberPage(rawMemberId, true);
 }
 
+/**
+ * memberPage(), checking that the member is in the viewer's family only when `checkFamily`. The
+ * page skips it safely: getGiverList() finds no such member in the family and answers null, a 404.
+ */
 async function decideMemberPage(rawMemberId: string, checkFamily: boolean): Promise<MemberPage> {
   const memberId = memberIdInput.safeParse(rawMemberId);
   if (!memberId.success) return { to: "not-found" };
   const user = await getCurrentUser();
   if (!user) return { to: "sign-in" };
+  // The viewer's membership first, and the member looked for only inside that family in the same
+  // read, so someone with no family (or removed from it) is turned away by that read alone.
   let viewer: Viewer | undefined;
   let inFamily = true;
   if (checkFamily) {

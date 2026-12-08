@@ -1,5 +1,6 @@
 // PGlite has one connection, so these races need a real Postgres: TEST_POSTGRES_URL, as a role that
-// may CREATE DATABASE.
+// may CREATE DATABASE. A deadlock surfaces as 40P01, after deadlock_timeout, in whichever
+// transaction loses.
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -143,6 +144,8 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
   });
 
   it("seeds nothing when Opal, holding her user lock, hasn't inserted her family yet", async () => {
+    // The seed's lock on users must wait for Opal's user lock, or the seed would later wait on Opal
+    // while she waits on it: a deadlock.
     const opal = await signIn(db, OPAL);
     const release = await hold("lock table members in access exclusive mode");
     const opalSession = await session();

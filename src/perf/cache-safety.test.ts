@@ -3,6 +3,10 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+// A server cache (`use cache`, `unstable_cache`, a cached fetch) could hand one viewer's wishes or
+// claims to another, or show an owner a claim (#9, #75). The four private tab caches in
+// src/app/tabData.ts are the only exception (#97); a new cache or full-list prefetch needs review.
+
 const ROOT = join(import.meta.dirname, "..", "..");
 const SRC = join(ROOT, "src");
 
@@ -152,6 +156,7 @@ describe("no cache shares one viewer's data with another", () => {
   it("drops the browser's cached tabs after every write", () => {
     // refresh() in a server action keeps prefetched data in the browser.
     expect(matches(/\brefresh\b.*"next\/cache"/)).toEqual([]);
+    // Link previews are exempt: they write only a rate limit's count, which no tab shows.
     const writers = sourceFiles(SRC).filter((file) => {
       const source = readFileSync(file, "utf8");
       return (

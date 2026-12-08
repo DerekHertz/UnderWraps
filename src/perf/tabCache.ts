@@ -3,6 +3,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { updateTag } from "next/cache";
 
+// Each tab's `"use cache: private"` data (src/app/tabData.ts, #97) is never stored on the server:
+// only this viewer's browser keeps it, for the session.
+
 /** Next's minimum for a private cache to be included in a route's App Shell (the tab prefetch). */
 export const TAB_STALE_SECONDS = 5 * 60;
 

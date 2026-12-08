@@ -1,3 +1,6 @@
+// Opt-in tap timing readout (#89), on with `?navtiming=1`. It records paths and milliseconds only,
+// never anything about the person or their data, and keeps them in this tab only.
+
 export const NAV_TIMING_KEY = "navtiming";
 
 export function navTimingOn(search: string, stored: string | null): boolean {

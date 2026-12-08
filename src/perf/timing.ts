@@ -3,8 +3,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { after } from "next/server";
 import { cache } from "react";
 
-// A page streams its shell before any read finishes, so its spans can't go in a Server-Timing
-// header; they are logged once the response is done.
+// Never on in a production deploy: span names and durations describe how the app reads its
+// database. A page streams its shell before any read finishes, so its spans can't go in a
+// Server-Timing header; they are logged once the response is done.
 
 type Env = Readonly<Record<string, string | undefined>>;
 

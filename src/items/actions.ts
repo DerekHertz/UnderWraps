@@ -17,6 +17,9 @@ import {
 } from "./input";
 import { addItem, deleteItem, updateItem } from "./store";
 
+// A client-sent item or kid id only names the target; it never grants access. The write checks
+// again inside withEditableList, so a leave or removal that lands first wins with a 404 (#50).
+
 export type ItemFormState =
   | { status: "idle" }
   | { status: "invalid"; errors: ItemFieldErrors; values: ItemFormValues }

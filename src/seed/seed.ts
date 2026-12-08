@@ -21,6 +21,10 @@ import {
   type DemoWish,
 } from "./data";
 
+// The demo family is the one with the reserved DEMO_FAMILY_ID, never one recognized by its name.
+// The seed is for a fresh database: it never completes or repairs a demo, and a refusal or any
+// failure rolls the whole run back.
+
 export type SeedEnv = { NODE_ENV?: string; SEED_DEMO?: string };
 
 export class SeedRefusedError extends Error {
@@ -70,6 +74,8 @@ export function seedDemoFamily(db: Db): Promise<SeedSummary> {
 }
 
 /**
+ * Users first, so nobody can register from here on; then every user row before families and
+ * members, the order the app's create and join take them (lockUser), so neither deadlocks with it.
  * SHARE ROW EXCLUSIVE leaves alone the row share that foreign-key checks take, so a kid insert,
  * which holds members while it checks users and families, never waits on the seed.
  */
@@ -113,6 +119,7 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
     DEMO_FAMILY_NAME,
     DEMO_FAMILY_ID,
   );
+  // The wishes are written directly, not through withEditableList, so hold the family row here.
   await lockFamily(db, family.id, "membership");
   const token = await activeInviteToken(db, family.id);
   if (!token) throw new Error("The new demo family has no invite link.");
@@ -162,6 +169,7 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
   return { ...summary, familyCreated: true };
 }
 
+/** So a demo database that real people have joined is never taken for an already seeded one. */
 async function refuseNonSeedRows(db: Db) {
   const [other] = await db
     .select({ name: families.name })

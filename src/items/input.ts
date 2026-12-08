@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { ItemId } from "@/db/ids";
 
+// The one wish parser: the editor form's instant errors, and the server actions' check that counts.
+
 export const TITLE_MAX = 120;
 export const NOTE_MAX = 500;
 export const URL_MAX = 2048;
@@ -70,6 +72,7 @@ const PRICE_MESSAGES = {
   "too-big": "That price is too high.",
 } as const;
 
+/** Blank is no link (#90) unless `required`: an imported draft is its link. */
 function linkField(required: boolean) {
   return z.string().transform((raw, ctx) => {
     const text = raw.trim();

@@ -34,6 +34,9 @@ import {
   type ImportResult,
 } from "./store";
 
+// Public POST endpoints: canEditList decides before anything is read or written, and nothing
+// reaches the list's wishes until an editor approves a draft through `itemInput`.
+
 function kidTarget(raw: unknown): MemberId | null {
   if (raw === null || raw === undefined || raw === "") return null;
   const kidId = memberIdInput.safeParse(raw);
@@ -73,7 +76,9 @@ const lookupIds = z.array(draftIdInput).min(1).max(LOOKUP_CHUNK);
 
 /**
  * Charges nothing (the import paid). A draft already taken elsewhere is skipped, never fetched
- * twice. A list the editor can no longer edit is a 404, with nothing stored.
+ * twice. A list the editor can no longer edit is a 404, with nothing stored. Two short
+ * withDraftWrite transactions, with the page fetches between them and no lock held, so a change to
+ * the family never waits on the network.
  */
 export async function lookUpDrafts(input: { kidId?: unknown; ids?: unknown }): Promise<void> {
   const { editor, list } = await requireImportList(kidTarget(input?.kidId));
@@ -128,7 +133,8 @@ export async function discardDraft(input: { kidId?: unknown; draftId?: unknown }
   refreshTabs();
 }
 
-// Shape only; the server action request body limit bounds these strings.
+// Shape only: each draft goes through `itemInput` on its own, so one bad field holds back only that
+// draft. The server action request body limit bounds these strings.
 const fieldText = z.string();
 const approveAllInput = z
   .array(

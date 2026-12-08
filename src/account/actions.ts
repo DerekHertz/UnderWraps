@@ -9,6 +9,9 @@ import { displayNameInput } from "./input";
 import { ACCOUNT_PATH } from "./paths";
 import { renameSelf } from "./store";
 
+// A member id from the client only names the row the form was shown for; one that isn't the
+// session's own member is a 404.
+
 export type DisplayNameState =
   { status: "idle" } | { status: "invalid"; error: string; name: string } | { status: "saved" };
 

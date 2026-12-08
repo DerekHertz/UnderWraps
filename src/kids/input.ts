@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { MemberId } from "@/db/ids";
 import { KID_NAME_MAX } from "./limits";
 
+// Shapes only: who may add, rename or remove a kid comes from the session and kid_managers.
+
 export { KID_NAME_MAX };
 
 export const kidNameInput = z

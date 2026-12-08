@@ -9,6 +9,9 @@ import { addAdult, addKid, createFamily, type TestMember } from "@/db/test-fixtu
 import { kidListPage } from "@/items/editor";
 import { memberPage } from "./queries";
 
+// Someone with no family, or removed from it, is turned away by their own membership (#75 review):
+// what they ask for can't decide, slow or break that answer, so every other store read fails here.
+
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();

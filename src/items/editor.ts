@@ -69,7 +69,10 @@ export async function getMyListPage(
   return { memberId: editor.id, items: view.items, draftsWaiting };
 }
 
-/** Your own id redirects to `/my-list`; anyone but a kid you manage is a 404. */
+/**
+ * Your own id redirects to `/my-list`; anyone but a kid you manage is a 404. `kidId` comes from
+ * `memberIdInput`, so it is in the stored lowercase spelling and compares equal.
+ */
 export async function getKidListEditor(
   kidId: MemberId,
 ): Promise<{ kid: Kid; items: EditorItem[]; draftsWaiting: number }> {
@@ -99,13 +102,14 @@ export type KidListPage = { to: "sign-in" } | { to: "not-found" } | { to: "own" 
 
 /**
  * For src/proxy.ts: with Cache Components the page's shell (and a 200) goes out before any check
- * inside it, so access is decided before rendering starts.
+ * inside it, so access is decided before rendering starts. The pages check again for themselves.
  */
 export async function kidListPage(rawMemberId: string): Promise<KidListPage> {
   const kidId = memberIdInput.safeParse(rawMemberId);
   if (!kidId.success) return { to: "not-found" };
   const user = await getCurrentUser();
   if (!user) return { to: "sign-in" };
+  // Your own membership first: without an adult one, the list asked for is never read.
   const me = (await membershipOf(user.id))?.member;
   if (me?.kind !== "adult") return { to: "not-found" };
   if (kidId.data === me.id) return { to: "own" };

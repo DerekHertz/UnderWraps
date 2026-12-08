@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 const root = join(__dirname, "..", "..");
 
 const OLD_NAME = /gift[\s_-]?app/i;
+// Never read as the product's name: the GitHub repo, the Vercel URL, the verify skill's folder,
+// and process-wide registry keys in src/db.
 const ALLOWED = [
   /Symbol\.for\("gift-app\.[\w.-]+"\)/g,
   /DerekHertz\/gift-app/g,
