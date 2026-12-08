@@ -84,9 +84,8 @@ describe("sign-in guard paths", () => {
     }
   });
 
-  // The guarantee, checked on every output instead of on hand-picked cases: the result is "/" or a
-  // path on this site that starts with exactly one "/", whatever origin the app runs on, and it
-  // passes validation again unchanged.
+  // The result is "/" or a path on this site that starts with exactly one "/", whatever origin the
+  // app runs on, and it passes validation again unchanged.
   it("only ever returns a same-site path, for any mix of hostile pieces", () => {
     const C = String.fromCharCode;
     const pieces = [

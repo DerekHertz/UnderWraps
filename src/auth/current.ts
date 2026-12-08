@@ -9,7 +9,6 @@ import { insideViewerCache } from "@/perf/tabCache";
 import { timed } from "@/perf/timing";
 import { auth } from "./index";
 
-/** The signed-in person, as Google described them. */
 export type CurrentUser = {
   id: string;
   name: string | null;
@@ -25,10 +24,7 @@ export type CurrentMember = typeof members.$inferSelect;
  */
 export type AdultMember = { id: MemberId; familyId: FamilyId; kind: "adult" };
 
-/**
- * Who is signed in, from the database session behind the request's cookie; null when signed out
- * or the session expired. The only source of a user id: nothing takes one from the client.
- */
+/** The only source of a user id: nothing takes one from the client. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   // A session is checked against the clock and the database, so it can never be prerendered. A
   // tab's private cache (src/perf/tabCache.ts) only ever runs at request time, and refuses this.
@@ -44,8 +40,8 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 });
 
 /**
- * The signed-in user's member row in `familyId`, or null if signed out or not in that family.
- * This is the viewer every family-scoped read and write starts from (claim redaction, #9).
+ * Null if signed out or not in that family. This is the viewer every family-scoped read and write
+ * starts from (claim redaction, #9).
  */
 export const getCurrentMember = cache(async (familyId: FamilyId): Promise<CurrentMember | null> => {
   const user = await getCurrentUser();
@@ -53,8 +49,8 @@ export const getCurrentMember = cache(async (familyId: FamilyId): Promise<Curren
 });
 
 /**
- * getCurrentMember() for a user the caller already read from the session. React's cache() does
- * not dedupe inside Proxy, so Proxy passes its user here instead of reading the session twice.
+ * React's cache() does not dedupe inside Proxy, so Proxy passes its user here instead of reading
+ * the session twice.
  */
 export async function memberOfUser(
   familyId: FamilyId,

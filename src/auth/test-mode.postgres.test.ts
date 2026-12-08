@@ -1,5 +1,4 @@
-// Test sign-in against a concurrent account link. PGlite has a single connection, so this needs a
-// real Postgres server: TEST_POSTGRES_URL, as in src/family/family.postgres.test.ts.
+// PGlite has a single connection, so this needs a real Postgres server: TEST_POSTGRES_URL.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sessions, users } from "@/db/schema";
