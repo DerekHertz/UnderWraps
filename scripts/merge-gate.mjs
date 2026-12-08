@@ -6,33 +6,42 @@
 //   pnpm gate <ref|sha|pr-number> [--clean] [--work-root F:\gate\...]   gate that commit
 //   pnpm gate --clean [--work-root F:\gate\...]                          remove leftover build output
 //
-// The commit's ci.yml and setup action must match the pins in merge-gate-lib.mjs, or the gate fails
-// before installing anything. After a pass it removes the worktree's build output; after a failure it
-// keeps it for a look unless --clean is given. Logs stay in <work root>\logs. Exit 0 every step
-// passed, 1 a step failed or cleanup failed, 2 the gate refused to start (a work root outside
-// F:\gate, an unknown ref, another gate running), 130 interrupted.
+// The commit's ci.yml, setup action, .nvmrc and packageManager must match the pins in
+// merge-gate-lib.mjs, and the local node and pnpm the pinned versions, or the gate fails before
+// installing anything. After a pass it removes the worktree's build output; after a failure it keeps
+// it for a look unless --clean is given. Logs stay in <work root>\logs. It kills every process its
+// steps started (descendants included), and fails if one survives or something still holds an e2e
+// port (3100-3102). Exit 0 every step passed, 1 a step failed or cleanup failed, 2 the gate refused to
+// start (a work root outside F:\gate, a junction in it, an unknown ref, another gate running), 130
+// interrupted.
 
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
+  E2E_PORTS,
+  OWNED,
   Processes,
   Refusal,
   ThrowawayPostgres,
   acquireLock,
   addCheckout,
   checkHead,
+  checkOwned,
   checkWorkRoot,
   gateEnv,
   gatePlan,
+  gateSpawnSync,
   gitRunner,
   lockName,
+  portHolders,
   prepareWorkRoot,
   removeCheckout,
   resolveCommit,
   runStep,
   summarize,
+  toolDrift,
+  withVars,
   workflowDrift,
 } from "./merge-gate-lib.mjs";
 
@@ -60,16 +69,24 @@ function parseArgs(argv) {
 function machineEnv(env) {
   const ps =
     "$o=@{}; foreach($n in 'PLAYWRIGHT_BROWSERS_PATH','npm_config_cache'){ $v=[Environment]::GetEnvironmentVariable($n,'User'); if(-not $v){ $v=[Environment]::GetEnvironmentVariable($n,'Machine') }; if($v){ $o[$n]=$v } }; $o | ConvertTo-Json -Compress";
-  const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], {
+  const r = gateSpawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], {
     env,
     encoding: "utf8",
-    windowsHide: true,
   });
   try {
     return JSON.parse(r.stdout || "{}") ?? {};
   } catch {
     return {};
   }
+}
+
+/** The local `node --version` and `pnpm --version` the steps will run, or null. */
+function localTools(env, cwd) {
+  const version = (command) => {
+    const r = gateSpawnSync(command, [], { env, cwd, shell: true, encoding: "utf8" });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  return { node: version("node --version"), pnpm: version("pnpm --version") };
 }
 
 function pgBin() {
@@ -84,18 +101,18 @@ function pgBin() {
   return path.join(root, versions[0], "bin");
 }
 
-/** pg_ctl.exe or initdb.exe, run with `env` and its output appended to `log.path`. */
+/** pg_ctl.exe or initdb.exe, run with `env` and its output appended to `log.path`; null if it could not run. */
 function pgTool(exe, env, log) {
   return (args) => {
-    const fd = fs.openSync(log.path, "a");
+    let fd = null;
     try {
-      return spawnSync(path.join(pgBin(), exe), args, {
-        env,
-        stdio: ["ignore", fd, fd],
-        windowsHide: true,
-      }).status;
+      fd = fs.openSync(log.path, "a");
+      return gateSpawnSync(path.join(pgBin(), exe), args, { env, stdio: ["ignore", fd, fd] })
+        .status;
+    } catch {
+      return null;
     } finally {
-      fs.closeSync(fd);
+      if (fd !== null) fs.closeSync(fd);
     }
   };
 }
@@ -116,8 +133,9 @@ const minutes = (ms) =>
   `${Math.floor(ms / 60000)}m${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`;
 
 /** Removes the worktree (node_modules, .next, test output), temp folder and Postgres data. */
-function removeBuildOutput(gate) {
-  gate.pg.reset();
+async function removeBuildOutput(gate) {
+  checkOwned(gate.paths.root, OWNED);
+  await gate.pg.reset();
   removeCheckout(gate.paths, gate.git);
   fs.rmSync(gate.paths.tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   fs.mkdirSync(gate.paths.tmp, { recursive: true });
@@ -147,12 +165,15 @@ async function runGate(args, gate) {
     return summary.exitCode;
   };
 
-  // The commit's own workflow must still run exactly the pinned steps, or the gate is not CI.
+  // The commit's own workflow must still run exactly the pinned steps and tools, or the gate is not CI.
   const show = (file) => git(["show", `${sha}:${file}`], { allowFail: true }) ?? "";
-  const drift = workflowDrift(
-    show(".github/workflows/ci.yml"),
-    show(".github/actions/setup/action.yml"),
-  );
+  const drift = [
+    ...workflowDrift(show(".github/workflows/ci.yml"), show(".github/actions/setup/action.yml")),
+    ...toolDrift(
+      { nvmrc: show(".nvmrc"), packageJson: show("package.json") },
+      localTools(gate.env, paths.root),
+    ),
+  ];
   const driftLog = path.join(logsDir, "ci-steps.log");
   fs.writeFileSync(driftLog, drift.join("\n") + "\n");
   record({ id: "ci-steps", exitCode: drift.length ? 1 : 0, ms: 0, log: driftLog });
@@ -161,7 +182,7 @@ async function runGate(args, gate) {
     return finish(["CI drift: nothing installed or run"]);
   }
 
-  removeBuildOutput(gate);
+  await removeBuildOutput(gate);
   addCheckout(paths, sha, git);
   gate.pg.logFile = path.join(logsDir, "postgres.log");
   gate.pgSetupLog.path = path.join(logsDir, "postgres-setup.log");
@@ -183,11 +204,11 @@ async function runGate(args, gate) {
     if (step.dbEnv.length) {
       try {
         const url = await gate.pg.start();
-        stepEnv = { ...env, ...Object.fromEntries(step.dbEnv.map((name) => [name, url])) };
+        stepEnv = withVars(env, Object.fromEntries(step.dbEnv.map((name) => [name, url])));
       } catch (e) {
         console.log(`  throwaway Postgres: ${e.message}`);
         record({ id: step.id, exitCode: null, ms: 0, log: gate.pgSetupLog.path });
-        const stopError = gate.pg.stop();
+        const stopError = await gate.pg.stop();
         if (stopError) return abort(stopError);
         continue;
       }
@@ -202,7 +223,7 @@ async function runGate(args, gate) {
     if (result.killFailed) return abort(`could not kill ${step.id} (pid ${result.killFailed})`);
     if (step.id === "install") installed = result.exitCode === 0;
     if (step.dbEnv.length) {
-      const stopError = gate.pg.stop();
+      const stopError = await gate.pg.stop();
       if (stopError) return abort(stopError);
     }
   }
@@ -221,7 +242,7 @@ async function runGate(args, gate) {
   const passed = summarize(results, planned).exitCode === 0;
   if (passed || args.clean) {
     try {
-      removeBuildOutput(gate);
+      await removeBuildOutput(gate);
     } catch (e) {
       record({ id: "remove", exitCode: 1, ms: 0 });
       return finish([`build output not removed: ${e.message}`]);
@@ -262,6 +283,13 @@ async function main(argv) {
   }
 
   const paths = gatePaths(root);
+  try {
+    checkOwned(root, OWNED);
+  } catch (e) {
+    console.error(`merge-gate: ${e.message}`);
+    await release();
+    return 2;
+  }
   fs.mkdirSync(paths.tmp, { recursive: true });
   const env = gateEnv(process.env, { tmpDir: paths.tmp, noHooks: paths.noHooks });
   const pgSetupLog = { path: path.join(paths.logs, "postgres-setup.log") };
@@ -270,7 +298,7 @@ async function main(argv) {
     paths,
     env,
     pgSetupLog,
-    procs: new Processes(),
+    procs: new Processes({ env }),
     git: gitRunner(SCRIPT_DIR, env),
   };
   // The setup and server logs move into the run's logs folder once there is one.
@@ -279,14 +307,32 @@ async function main(argv) {
     logFile: path.join(paths.logs, "postgres.log"),
     pgCtl: pgTool("pg_ctl.exe", env, pgSetupLog),
     initdb: pgTool("initdb.exe", env, pgSetupLog),
+    guard: () => checkOwned(root, OWNED),
   });
-  /** Kills the gate's processes and stops its cluster; returns what could not be cleaned up. */
+  /**
+   * Kills the gate's processes and their descendants, stops its cluster and checks the e2e ports;
+   * returns what is wrong. Refuses all of it when an owned folder is a junction or link.
+   */
   gate.cleanup = async () => {
+    try {
+      checkOwned(root, OWNED);
+    } catch (e) {
+      gate.procs.abandonAll();
+      return [e.message, `left running: pid ${gate.procs.pids().join(", ") || "none"}`];
+    }
     const problems = [];
     const left = await gate.procs.killAll();
     if (left.length) problems.push(`could not kill pid ${left.join(", ")}`);
-    const pgError = gate.pg.stop();
+    if (gate.procs.trackingError) problems.push(gate.procs.trackingError);
+    const pgError = await gate.pg.stop();
     if (pgError) problems.push(pgError);
+    try {
+      for (const { port, pid } of await portHolders(E2E_PORTS, env)) {
+        problems.push(`port ${port} is still held by pid ${pid} (not killed; stop it yourself)`);
+      }
+    } catch (e) {
+      problems.push(`could not check ports ${E2E_PORTS.join(", ")}: ${e.message}`);
+    }
     return problems;
   };
 
@@ -303,7 +349,7 @@ async function main(argv) {
     gate.git(["rev-parse", "--show-toplevel"]);
     if (args.target) code = await runGate(args, gate);
     else {
-      removeBuildOutput(gate);
+      await removeBuildOutput(gate);
       console.log(`removed build output under ${root}`);
       code = 0;
     }
