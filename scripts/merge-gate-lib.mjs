@@ -33,7 +33,7 @@ const uses = (action, extra = {}, pinWith = false) => ({
   gate: "ci-only",
   pinWith,
 });
-const CHECKOUT = uses("actions/checkout");
+const CHECKOUT = uses("actions/checkout", {}, true);
 const SETUP = uses("./.github/actions/setup");
 const RUNNER = "ubuntu-latest";
 
@@ -45,7 +45,8 @@ const RUNNER = "ubuntu-latest";
 
 /**
  * Every job in .github/workflows/ci.yml, in file order. A required job pins its `if`, runner,
- * services (image, env, ports and options), env and every step; a push-only job pins only its `if`.
+ * services (image, env, ports and options), env and every step (checkout with its inputs: none);
+ * a push-only job pins only its `if`.
  * Anything else in the file is drift.
  */
 /** @type {PinnedJob[]} */
@@ -402,7 +403,8 @@ export function gateSpawnSync(command, args, opts = {}) {
 /**
  * The environment for every step, git call and PowerShell helper: the allowlist from `base`, PATH
  * cleaned for `checkout`, CI=1 as GitHub sets it, the gate's temp folder, git hooks pointed at the
- * empty `noHooks` folder, and the shared caches on F: from `base` or `machine` (the saved user env).
+ * empty `noHooks` folder, the shared caches on F: from `base` or `machine` (the saved user env), and
+ * no NODE_V8_COVERAGE.
  * @param {Record<string, string | undefined>} base
  * @param {{ tmpDir: string, checkout?: string | null, noHooks?: string | null,
  *   machine?: Record<string, string> }} options
@@ -428,6 +430,8 @@ export function gateEnv(base, { tmpDir, checkout = null, noHooks = null, machine
   return brand({
     ...env,
     ...hooks,
+    // Node copies the parent's NODE_V8_COVERAGE into every child unless the env names it.
+    NODE_V8_COVERAGE: undefined,
     CI: "1",
     NEXT_TELEMETRY_DISABLED: "1",
     FORCE_COLOR: "0",
@@ -485,7 +489,7 @@ export function prepareWorkRoot(dir, base = GATE_BASE) {
 }
 
 /** The folders under the work root the gate stops, kills in or removes. */
-export const OWNED = ["checkout", "pg", path.join("pg", "data"), "tmp", "logs"];
+export const OWNED = ["checkout", "pg", path.join("pg", "data"), "tmp", "logs", "no-hooks"];
 
 const samePath = (a, b) =>
   process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
@@ -518,11 +522,47 @@ export function checkOwned(root, children = OWNED) {
   }
 }
 
+/**
+ * The folder git uses as core.hooksPath must be a real folder that resolves to itself (no junction
+ * or link anywhere on its path) and is empty. With `create` a missing one is made; without, a
+ * missing one is fine (git finds no hooks). Anything in it is refused, not deleted: the gate never
+ * put it there, so someone should look.
+ */
+export function checkNoHooks(dir, { create = false } = {}) {
+  let stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat) {
+    if (!create) return;
+    fs.mkdirSync(dir);
+    stat = fs.lstatSync(dir);
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new Refusal(`${dir} (git's hooks folder) is a junction, link or file, not a folder`);
+  }
+  const real = fs.realpathSync.native(dir);
+  if (!samePath(real, dir)) throw new Refusal(`${dir} (git's hooks folder) resolves to ${real}`);
+  const entries = fs.readdirSync(dir);
+  if (entries.length) {
+    throw new Refusal(
+      `${dir} must be empty (it is git's hooks folder) but has ${entries.slice(0, 3).join(", ")}; remove them yourself`,
+    );
+  }
+}
+
+/** The core.hooksPath that `env` gives git (gateEnv's GIT_CONFIG_*), or null. */
+function hooksPath(env) {
+  return env?.GIT_CONFIG_KEY_0 === "core.hooksPath" ? (env.GIT_CONFIG_VALUE_0 ?? null) : null;
+}
+
 // ---------------------------------------------------------------- git
 
-/** Runs git in `cwd` with `env`; throws a Refusal on failure unless `allowFail`. */
+/**
+ * Runs git in `cwd` with `env`; throws a Refusal on failure unless `allowFail`. Before each call the
+ * env's hooks folder must pass checkNoHooks.
+ */
 export function gitRunner(cwd, env) {
   return (args, { allowFail = false } = {}) => {
+    const hooks = hooksPath(env);
+    if (hooks) checkNoHooks(hooks);
     const r = gateSpawnSync("git", args, { cwd, env, encoding: "utf8" });
     if (r.status !== 0) {
       if (allowFail) return null;
@@ -578,11 +618,12 @@ export function checkHead(wt, sha, git) {
 }
 
 /**
- * A detached worktree of `sha` at `paths.wt` with git hooks off, marked as the gate's by
+ * A detached worktree of `sha` at `paths.wt` with git hooks off (an empty, real `paths.noHooks`
+ * folder), marked as the gate's by
  * `paths.marker`, and verified to be at `sha`.
  */
 export function addCheckout(paths, sha, git) {
-  fs.mkdirSync(paths.noHooks, { recursive: true });
+  checkNoHooks(paths.noHooks, { create: true });
   fs.writeFileSync(paths.marker, JSON.stringify({ path: paths.wt, sha }) + "\n");
   git([
     "-c",
@@ -689,20 +730,25 @@ function within(promise, ms, fallback) {
 }
 
 /**
- * Runs a helper (taskkill, netstat, PowerShell) with the cleaned env and its own deadline: resolves
- * with its exit status and output, or status null when it could not start or did not finish in
- * `deadlineMs`, in which case it is killed and let go.
+ * Runs a helper (taskkill, netstat, PowerShell, pg_ctl) with the cleaned env and its own deadline:
+ * resolves with its exit status and output, or status null when it could not start or did not
+ * finish in `deadlineMs` (then `timedOut`), in which case it is killed and let go. `stdio` replaces
+ * the default (stdout piped and returned).
  */
-export function runBounded(command, args, { env, deadlineMs = 10_000 }) {
+export function runBounded(
+  command,
+  args,
+  { env, deadlineMs = 10_000, stdio = ["ignore", "pipe", "ignore"] },
+) {
   return new Promise((resolve) => {
-    const child = gateSpawn(command, args, { env, stdio: ["ignore", "pipe", "ignore"] });
+    const child = gateSpawn(command, args, { env, stdio });
     let stdout = "";
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (d) => (stdout += d));
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (d) => (stdout += d));
     const timer = setTimeout(() => {
       child.kill();
       abandon(child);
-      resolve({ status: null, stdout });
+      resolve({ status: null, stdout, timedOut: true });
     }, deadlineMs);
     child.once("error", () => {
       clearTimeout(timer);
@@ -1043,21 +1089,26 @@ function waitExit(child, ms) {
 }
 
 /**
- * Runs `command` in a shell with its output in `logFile`. On timeout it kills every tracked process
- * and waits up to `graceMs`; if one is still there it lets it go and returns `killFailed` instead of
- * waiting for it.
+ * Runs `command` in a shell with its output in `logFile`, then kills every tracked process still
+ * there (killAll) and only then returns, so a descendant that survived is part of the step's result
+ * (`killFailed`). On timeout the exit code is 124. killAll is bounded by `graceMs`; if it has not
+ * reported shortly after that, the step returns `killFailed` with the root's PID instead of waiting.
  */
 export function runStep(procs, command, { cwd, env, logFile, timeoutMs, graceMs = 30_000 }) {
   return new Promise((resolve) => {
+    const hooks = hooksPath(env);
+    if (hooks) checkNoHooks(hooks);
     const started = Date.now();
     const fd = fs.openSync(logFile, "w");
     fs.writeSync(fd, `$ ${command}\n# cwd ${cwd}\n`);
     let timer = null;
+    let backstop = null;
     let settled = false;
     const finish = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(backstop);
       fs.closeSync(fd);
       resolve({ ...result, ms: Date.now() - started });
     };
@@ -1067,18 +1118,24 @@ export function runStep(procs, command, { cwd, env, logFile, timeoutMs, graceMs 
       shell: true,
       stdio: ["ignore", fd, fd],
     });
-    let timedOut = false;
-    const failed = (pids) => {
-      abandon(child);
-      finish({ exitCode: 124, killFailed: pids.join(", ") });
+    let ending = false;
+    /** Kills what is left, then finishes with `exitCode` and whatever survived. */
+    const end = (exitCode) => {
+      if (ending) return;
+      ending = true;
+      clearTimeout(timer);
+      backstop = setTimeout(() => {
+        abandon(child);
+        finish({ exitCode, killFailed: String(child.pid ?? "unknown") });
+      }, graceMs + 5_000);
+      procs.killAll(graceMs).then(
+        (left) => finish(left.length ? { exitCode, killFailed: left.join(", ") } : { exitCode }),
+        (e) => finish({ exitCode, killFailed: `kill failed: ${e.message}` }),
+      );
     };
-    timer = setTimeout(() => {
-      timedOut = true;
-      timer = setTimeout(() => failed([child.pid]), graceMs);
-      procs.killAll(graceMs).then((left) => left.length && failed(left));
-    }, timeoutMs);
-    child.on("error", () => finish({ exitCode: 127 }));
-    child.on("exit", (code) => finish({ exitCode: timedOut ? 124 : (code ?? 1) }));
+    timer = setTimeout(() => end(124), timeoutMs);
+    child.on("error", () => end(127));
+    child.on("exit", (code) => end(code ?? 1));
   });
 }
 
@@ -1122,7 +1179,7 @@ export const pgStartArgs = (data, port, logFile) => [
   `-p ${port} -c listen_addresses=${PG_HOST}`,
   "-w",
   "-t",
-  "60",
+  String(PG_WAIT_SECONDS),
   "start",
 ];
 
@@ -1153,14 +1210,106 @@ export function portOpen(port, ms = 2000) {
 }
 
 /**
+ * A Postgres tool (pg_ctl or initdb: `command` and any leading arguments) run with `env`, its own
+ * deadline and its output appended to `log.path`. Resolves with the exit status, null when it could
+ * not run, or "timeout" when it did not finish by `deadlineMs` (it is then killed and let go). Never
+ * blocks the event loop.
+ * @param {string[]} command
+ * @param {Record<string, string | undefined>} env
+ * @param {{ path: string }} log
+ * @returns {(args: string[], opts: { deadlineMs: number }) => Promise<number | null | "timeout">}
+ */
+export function pgTool(command, env, log) {
+  return async (args, { deadlineMs }) => {
+    let fd = null;
+    try {
+      fd = fs.openSync(log.path, "a");
+      const [exe, ...lead] = command;
+      const r = await runBounded(exe, [...lead, ...args], {
+        env,
+        deadlineMs,
+        stdio: ["ignore", fd, fd],
+      });
+      return r.timedOut ? "timeout" : r.status;
+    } catch {
+      return null;
+    } finally {
+      if (fd !== null) fs.closeSync(fd);
+    }
+  };
+}
+
+/**
+ * The executable path and creation time (ms since epoch) of the live process `pid`, from
+ * Win32_Process, or null when there is none or the listing failed. Reads only; signals nothing.
+ * An executable Windows will not show (another user's process) comes back as "".
+ * @returns {Promise<{ exe: string, created: number } | null>}
+ */
+export async function processInfo(pid, env, deadlineMs = 15_000) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  const [command, args] = powershell(`$ErrorActionPreference = 'SilentlyContinue'
+$p = Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}"
+if ($p -and $p.CreationDate) {
+  [Console]::Out.WriteLine(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds().ToString() + '|' + $p.ExecutablePath)
+}`);
+  const r = await runBounded(command, args, { env, deadlineMs });
+  const m = /^(\d+)\|(.*)$/m.exec(r.stdout.trim());
+  if (r.status !== 0 || !m) return null;
+  return { exe: m[2].trim(), created: Number(m[1]) };
+}
+
+/** How far a postmaster's creation time may be from postmaster.pid's start time (whole seconds). */
+const START_TOLERANCE_MS = 3_000;
+
+/** Each pg_ctl and initdb call's deadline; every pg_ctl that waits gets a shorter `-t`. */
+const PG_DEADLINES = { start: 90_000, stop: 90_000, status: 15_000, initdb: 120_000 };
+const PG_WAIT_SECONDS = 60;
+
+/**
+ * Why `pg_ctl` (or initdb) gave `status`: "exited 1", "could not run", or "did not finish within".
+ * @param {number | null | "timeout"} status
+ */
+function described(status, deadlineMs) {
+  if (status === "timeout") return `did not finish within ${Math.round(deadlineMs / 1000)}s`;
+  return status === null ? "could not run" : `exited ${status}`;
+}
+
+/**
  * A cluster in `dir`\data, run with the installed binaries only (never a PostgreSQL service or its
- * data). `pgCtl(args)` and `initdb(args)` return the exit status, null when they could not run.
- * `guard()` throws when `dir` is not the gate's own folder; it runs before any stop or remove. Once
- * a start is attempted, stop() must run, whether the start worked or not.
+ * data). `pgCtl(args, { deadlineMs })` and `initdb(args, { deadlineMs })` resolve with the exit
+ * status, null when they could not run, or "timeout" (see pgTool). `guard()` throws when `dir` is
+ * not the gate's own folder; it runs before any stop or remove. Once a start is attempted, stop()
+ * must run, whether the start worked or not.
+ *
+ * Nothing is signalled until postmaster.pid proves the cluster is the gate's own: its PID is a live
+ * process whose executable is `postgresExe`, created at the file's start time, and the file names
+ * this data folder. Otherwise the file is stale: it is removed and nothing is signalled.
+ * `processInfo(pid)` gives a live process's `{ exe, created }` or null.
  */
 export class ThrowawayPostgres {
-  constructor({ dir, logFile, pgCtl, initdb, freePort: probe = freePort, guard = () => {} }) {
-    Object.assign(this, { dir, logFile, pgCtl, initdb, probe, guard });
+  /**
+   * @param {{ dir: string, logFile: string,
+   *   pgCtl: (args: string[], opts: { deadlineMs: number }) => Promise<number | null | "timeout">,
+   *   initdb: (args: string[], opts: { deadlineMs: number }) => Promise<number | null | "timeout">,
+   *   freePort?: () => Promise<number>, guard?: () => void, postgresExe?: string | null,
+   *   processInfo?: (pid: number) => Promise<{ exe: string, created: number } | null>,
+   *   deadlines?: Partial<Record<"start" | "stop" | "status" | "initdb", number>>,
+   *   log?: (message: string) => void }} options
+   */
+  constructor({
+    dir,
+    logFile,
+    pgCtl,
+    initdb,
+    freePort: probe = freePort,
+    guard = () => {},
+    postgresExe = null,
+    processInfo: info = async () => null,
+    deadlines = {},
+    log = () => {},
+  }) {
+    Object.assign(this, { dir, logFile, pgCtl, initdb, probe, guard, postgresExe, info, log });
+    this.deadlines = { ...PG_DEADLINES, ...deadlines };
     this.data = path.join(dir, "data");
     this.port = null;
     this.live = false;
@@ -1171,33 +1320,123 @@ export class ThrowawayPostgres {
   }
 
   /**
-   * Proof the cluster is down: pg_ctl status says not running (3), or there is no postmaster.pid
-   * and nothing accepts connections on its port. Anything else, a status that could not run
-   * included, is not proof.
+   * pg_ctl reads a folder with a postgresql.conf but no PG_VERSION as config only and follows its
+   * data_directory, which could be another cluster's. The gate runs no pg_ctl on such a folder.
    */
-  async #down() {
-    const status = this.pgCtl(["status", "-D", this.data]);
-    if (status === 3) return true;
-    if (status === 0 || fs.existsSync(this.#pidFile) || this.port === null) return false;
+  #checkDataDir() {
+    const has = (name) => fs.existsSync(path.join(this.data, name));
+    if (has("postgresql.conf") && !has("PG_VERSION")) {
+      throw new Refusal(
+        `${this.data} has a postgresql.conf but no PG_VERSION (a config-only folder that can point pg_ctl at another cluster); the gate starts and stops nothing there`,
+      );
+    }
+  }
+
+  /** pg_ctl `sub` with its deadline, after checking the data folder. */
+  #pgCtl(sub, args) {
+    this.#checkDataDir();
+    return this.pgCtl(args, { deadlineMs: this.deadlines[sub] });
+  }
+
+  /**
+   * What postmaster.pid says: "none" (no file), "ours" (the proven, live cluster) or "stale" (with
+   * why). Sets the port from the file when none is known.
+   * @returns {Promise<{ state: "none" } | { state: "ours", pid: number } | { state: "stale", why: string }>}
+   */
+  async #identify() {
+    let text;
+    try {
+      text = fs.readFileSync(this.#pidFile, "utf8");
+    } catch (e) {
+      if (e.code === "ENOENT") return { state: "none" };
+      throw e;
+    }
+    const [pidLine, dataLine, stampLine, portLine] = text.split(/\r?\n/);
+    const port = Number(portLine);
+    if (this.port === null && Number.isInteger(port) && port > 0) this.port = port;
+    const stale = (why) => ({ state: "stale", why });
+    const pid = Number(pidLine);
+    if (!Number.isInteger(pid) || pid <= 0) return stale(`no postmaster PID in it`);
+    const real = fs.realpathSync.native(this.data);
+    if (!dataLine || !samePath(path.resolve(dataLine), real)) {
+      return stale(`it names the data folder ${dataLine || "(none)"}, not ${real}`);
+    }
+    const stamp = Number(stampLine);
+    if (!Number.isFinite(stamp)) return stale("it has no start time");
+    if (!this.postgresExe) return stale("the gate's postgres.exe is unknown");
+    const proc = await this.info(pid);
+    if (!proc) return stale(`pid ${pid} is not running`);
+    if (!proc.exe || !samePath(path.resolve(proc.exe), path.resolve(this.postgresExe))) {
+      return stale(
+        `pid ${pid} is ${proc.exe || "a program Windows does not show"}, not ${this.postgresExe}`,
+      );
+    }
+    if (Math.abs(proc.created - stamp * 1000) > START_TOLERANCE_MS) {
+      return stale(
+        `pid ${pid} started at ${new Date(proc.created).toISOString()}, not ${new Date(stamp * 1000).toISOString()}`,
+      );
+    }
+    return { state: "ours", pid };
+  }
+
+  /**
+   * Proof the cluster is down. After a stale postmaster.pid was removed: nothing accepts connections
+   * on its port (pg_ctl status would say "not running" from the missing file alone). Otherwise:
+   * pg_ctl status says not running (3), or there is no postmaster.pid and nothing accepts
+   * connections on the port. Anything else, a status that could not run included, is not proof.
+   */
+  async #down(staleRemoved) {
+    if (!staleRemoved) {
+      const status = await this.#pgCtl("status", ["status", "-D", this.data]);
+      if (status === 3) return true;
+      if (status === 0) return false;
+    }
+    if (fs.existsSync(this.#pidFile) || this.port === null) return false;
     return !(await portOpen(this.port));
   }
 
+  /** Stops the proven cluster, or removes a stale postmaster.pid; an error message unless down. */
   async #stop() {
-    const status = this.pgCtl(["stop", "-D", this.data, "-m", "fast", "-w", "-t", "60"]);
-    if (await this.#down()) return null;
-    return `pg_ctl stop -D ${this.data} exited ${status ?? "without running"}; the cluster may still be running`;
+    let stop = null;
+    let staleRemoved = false;
+    try {
+      this.#checkDataDir();
+      const found = await this.#identify();
+      if (found.state === "stale") {
+        this.guard();
+        this.log(`postmaster.pid is stale (${found.why}); removed it, signalled nothing`);
+        fs.rmSync(this.#pidFile, { force: true });
+        staleRemoved = true;
+      } else if (found.state === "ours") {
+        stop = await this.#pgCtl("stop", [
+          "stop",
+          "-D",
+          this.data,
+          "-m",
+          "fast",
+          "-w",
+          "-t",
+          String(PG_WAIT_SECONDS),
+        ]);
+      }
+      if (await this.#down(staleRemoved)) return null;
+    } catch (e) {
+      return e.message;
+    }
+    const what =
+      stop === null
+        ? "no proven postmaster to stop"
+        : `pg_ctl stop -D ${this.data} ${described(stop, this.deadlines.stop)}`;
+    return `${what}; the cluster may still be running (port ${this.port ?? "unknown"})`;
   }
 
   /** Stops a cluster an earlier gate left running in `dir`, then removes `dir`. */
   async reset() {
     this.guard();
     if (fs.existsSync(this.#pidFile)) {
-      const port = Number(fs.readFileSync(this.#pidFile, "utf8").split(/\r?\n/)[3]);
-      if (this.port === null && Number.isInteger(port) && port > 0) this.port = port;
-      if (!(await this.#down())) {
-        const error = await this.#stop();
-        if (error) throw new Error(error);
-      }
+      this.#checkDataDir();
+      const error = await this.#stop();
+      if (error) throw new Error(error);
     }
     fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
     this.port = null;
@@ -1207,22 +1446,15 @@ export class ThrowawayPostgres {
   async start() {
     await this.reset();
     fs.mkdirSync(this.dir, { recursive: true });
-    const init = this.initdb([
-      "-D",
-      this.data,
-      "-U",
-      "postgres",
-      "-A",
-      "trust",
-      "-E",
-      "UTF8",
-      "--no-instructions",
-    ]);
-    if (init !== 0) throw new Error(`initdb exited ${init}`);
+    const init = await this.initdb(
+      ["-D", this.data, "-U", "postgres", "-A", "trust", "-E", "UTF8", "--no-instructions"],
+      { deadlineMs: this.deadlines.initdb },
+    );
+    if (init !== 0) throw new Error(`initdb ${described(init, this.deadlines.initdb)}`);
     this.port = await this.probe();
     this.live = true;
-    const status = this.pgCtl(pgStartArgs(this.data, this.port, this.logFile));
-    if (status !== 0) throw new Error(`pg_ctl start exited ${status}`);
+    const status = await this.#pgCtl("start", pgStartArgs(this.data, this.port, this.logFile));
+    if (status !== 0) throw new Error(`pg_ctl start ${described(status, this.deadlines.start)}`);
     return pgUrl(this.port);
   }
 

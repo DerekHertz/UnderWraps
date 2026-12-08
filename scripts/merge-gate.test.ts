@@ -28,8 +28,10 @@ import {
   lockName,
   parseListeners,
   pgStartArgs,
+  pgTool,
   pgUrl,
   portHolders,
+  processInfo,
   prepareWorkRoot,
   removeCheckout,
   resolveCommit,
@@ -124,6 +126,16 @@ describe("merge gate: CI steps (1, 2)", () => {
     ["a step-level env", edited(step, `${step.trimEnd()}\n        env:\n          FOO: bar\n`)],
     ["a working-directory", edited(step, `${step.trimEnd()}\n        working-directory: app\n`)],
     ["a step-level if", edited(step, `${step.trimEnd()}\n        if: false\n`)],
+    [
+      "checkout inputs (a nested path)",
+      withJob("unit", (b) =>
+        edited(
+          "      - uses: actions/checkout@v7\n",
+          "      - uses: actions/checkout@v7\n        with:\n          path: nested\n",
+          b,
+        ),
+      ),
+    ],
     ["a changed job env value", edited("@localhost:5432/postgres", "@localhost:5432/other")],
     ["a workflow-level env", edited("jobs:\n", "env:\n  NODE_OPTIONS: --x\n\njobs:\n")],
     [
@@ -284,6 +296,54 @@ describe("merge gate: commit identity (3)", { timeout: 60_000 }, () => {
     g(paths.wt, "-c", `core.hooksPath=${paths.noHooks}`, "checkout", "--quiet", "--detach", a);
     expect(() => checkHead(paths.wt, b, git)).toThrow(`not ${b}`);
   });
+
+  /** A post-checkout hook that leaves a mark when git runs it. */
+  const hookIn = (folder: string, mark: string) => {
+    fs.mkdirSync(folder, { recursive: true });
+    const script = `#!/bin/sh\necho ran > "${mark.replace(/\\/g, "/")}"\n`;
+    fs.writeFileSync(join(folder, "post-checkout"), script, { mode: 0o755 });
+  };
+
+  it("refuses a no-hooks folder that has anything in it, and runs no git", () => {
+    const { dir, b } = repos();
+    const work = join(dir, "work");
+    g(work, "fetch", "--quiet", "origin");
+    const mark = join(dir, "hook-ran");
+    const paths = {
+      wt: join(dir, "gate", "checkout"),
+      marker: join(dir, "gate", "checkout.gate"),
+      noHooks: join(dir, "gate", "no-hooks"),
+    };
+    hookIn(paths.noHooks, mark);
+    const git = gitRunner(work, gateEnv(process.env, { tmpDir: dir, noHooks: paths.noHooks }));
+    expect(() => addCheckout(paths, b, git)).toThrow(Refusal);
+    expect(() => git(["rev-parse", "HEAD"])).toThrow(Refusal);
+    expect(fs.existsSync(paths.wt)).toBe(false);
+    expect(fs.existsSync(mark)).toBe(false);
+  });
+
+  it.runIf(onWindows)("refuses a no-hooks junction, even to an empty folder", () => {
+    const { dir, b } = repos();
+    const work = join(dir, "work");
+    g(work, "fetch", "--quiet", "origin");
+    const mark = join(dir, "hook-ran");
+    const elsewhere = join(dir, "elsewhere");
+    fs.mkdirSync(elsewhere);
+    fs.mkdirSync(join(dir, "gate"));
+    const paths = {
+      wt: join(dir, "gate", "checkout"),
+      marker: join(dir, "gate", "checkout.gate"),
+      noHooks: join(dir, "gate", "no-hooks"),
+    };
+    fs.symlinkSync(elsewhere, paths.noHooks, "junction");
+    const git = gitRunner(work, gateEnv(process.env, { tmpDir: dir, noHooks: paths.noHooks }));
+    expect(() => addCheckout(paths, b, git)).toThrow(Refusal);
+    // Filled after the gate started: still refused before git runs.
+    hookIn(elsewhere, mark);
+    expect(() => git(["rev-parse", "HEAD"])).toThrow(Refusal);
+    expect(fs.existsSync(paths.wt)).toBe(false);
+    expect(fs.existsSync(mark)).toBe(false);
+  });
 });
 
 describe("merge gate: environment (4, 11)", () => {
@@ -363,6 +423,25 @@ describe("merge gate: environment (4, 11)", () => {
     }).stdout.trim();
     expect(fs.existsSync(short)).toBe(true);
     expect(cleanPath(["C:\\bin", short, alias].join(";"), checkout)).toBe("C:\\bin");
+  });
+
+  it("keeps the parent's NODE_V8_COVERAGE out of every child", () => {
+    const dir = tempDir();
+    const saved = process.env.NODE_V8_COVERAGE;
+    process.env.NODE_V8_COVERAGE = join(dir, "coverage");
+    try {
+      const env = gateEnv(process.env, { tmpDir: dir });
+      const r = gateSpawnSync(
+        process.execPath,
+        ["-e", "process.stdout.write(JSON.stringify(Object.keys(process.env)))"],
+        { env, encoding: "utf8" },
+      );
+      const keys = JSON.parse(String(r.stdout)).map((k: string) => k.toUpperCase());
+      expect(keys).not.toContain("NODE_V8_COVERAGE");
+    } finally {
+      if (saved === undefined) delete process.env.NODE_V8_COVERAGE;
+      else process.env.NODE_V8_COVERAGE = saved;
+    }
   });
 
   it("turns git hooks off for every git the gate or a step runs", () => {
@@ -474,7 +553,7 @@ describe("merge gate: owned folders (5)", () => {
     expect(() => checkOwned(root, OWNED)).not.toThrow();
   });
 
-  it.each(["checkout", "pg", "tmp", "logs"])("refuses a junction at %s", (child) => {
+  it.each(["checkout", "pg", "tmp", "logs", "no-hooks"])("refuses a junction at %s", (child) => {
     const { root, target } = rootAndTarget();
     fs.symlinkSync(target, join(root, child), "junction");
     expect(() => checkOwned(root, OWNED)).toThrow(Refusal);
@@ -496,8 +575,8 @@ describe("merge gate: owned folders (5)", () => {
     const pg = new ThrowawayPostgres({
       dir: join(root, "pg"),
       logFile: join(root, "pg.log"),
-      initdb: () => 0,
-      pgCtl: (args: string[]) => {
+      initdb: async () => 0,
+      pgCtl: async (args: string[]) => {
         calls.push(args.join(" "));
         return 0;
       },
@@ -845,26 +924,49 @@ describe("merge gate: processes (8, 11, 12)", { timeout: 60_000 }, () => {
 });
 
 describe("merge gate: throwaway Postgres (9, 10)", () => {
-  /** A fake pg_ctl: answers from `codes` by subcommand (null: it could not start) and records calls. */
-  function fakePg(codes: Record<string, number | null>, port = 54329) {
+  /** When the fake cluster started, in seconds (postmaster.pid's third line). */
+  const STARTED = 1_765_000_000;
+  const POSTGRES_EXE = "C:\\Program Files\\PostgreSQL\\15\\bin\\postgres.exe";
+  type Info = { exe: string; created: number } | null;
+
+  /**
+   * A fake pg_ctl: answers from `codes` by subcommand (null: it could not start) and records calls.
+   * The process table has PID 123 as the gate's own postgres.exe, started at STARTED.
+   */
+  function fakePg(
+    codes: Record<string, number | null>,
+    { port = 54329, initdb = undefined as ((data: string) => void) | undefined } = {},
+  ) {
     const calls: string[] = [];
     const dir = join(tempDir(), "pg");
+    const data = join(dir, "data");
+    let info: Info = { exe: POSTGRES_EXE, created: STARTED * 1000 + 300 };
     const pg = new ThrowawayPostgres({
       dir,
       logFile: join(dir, "..", "pg.log"),
-      initdb: () => 0,
-      pgCtl: (args: string[]) => {
+      initdb: async () => {
+        initdb?.(data);
+        return 0;
+      },
+      pgCtl: async (args: string[]) => {
         const sub = args.find((a) => ["start", "stop", "status"].includes(a))!;
         calls.push(sub);
         return sub in codes ? codes[sub] : 0;
       },
       freePort: async () => port,
+      postgresExe: POSTGRES_EXE,
+      processInfo: async (pid: number) => (pid === 123 ? info : null),
     });
-    const running = () => {
-      fs.mkdirSync(join(dir, "data"), { recursive: true });
-      fs.writeFileSync(join(dir, "data", "postmaster.pid"), "123\n");
+    /** A postmaster.pid as Postgres writes it: PID, data folder, start time, port, and the rest. */
+    const running = ({ dataDir = data.replace(/\\/g, "/"), stamp = STARTED } = {}) => {
+      fs.mkdirSync(data, { recursive: true });
+      fs.writeFileSync(
+        join(data, "postmaster.pid"),
+        `123\n${dataDir}\n${stamp}\n${port}\n\n${PG_HOST}\n  1234  5678\nready   \n`,
+      );
     };
-    return { pg, calls, dir, running };
+    const setProcess = (next: Info) => (info = next);
+    return { pg, calls, dir, data, running, setProcess };
   }
   /** A port on PG_HOST that nothing listens on. */
   async function closedPort() {
@@ -882,15 +984,17 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
   });
 
   it("stops the cluster even when the start failed or timed out", async () => {
-    const { pg, calls } = fakePg({ start: 1, status: 3 });
+    const { pg, calls, running } = fakePg({ start: 1, status: 3 });
     await expect(pg.start()).rejects.toThrow(/pg_ctl start/);
+    running(); // the postmaster the failed start left behind
     expect(await pg.stop()).toBeNull();
     expect(calls).toContain("stop");
   });
 
   it("reports a stop that left the cluster running", async () => {
-    const { pg } = fakePg({ stop: 1, status: 0 });
+    const { pg, running } = fakePg({ stop: 1, status: 0 });
     expect(await pg.start()).toBe(pgUrl(54329));
+    running();
     expect(await pg.stop()).toMatch(/still be running/);
   });
 
@@ -913,14 +1017,15 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
   });
 
   it("takes no postmaster.pid and a closed port as proof, an open port as not", async () => {
-    const closed = fakePg({ stop: null, status: null }, await closedPort());
+    const closed = fakePg({ stop: null, status: null }, { port: await closedPort() });
     await closed.pg.start();
     expect(await closed.pg.stop()).toBeNull();
 
     const server = net.createServer();
     await new Promise<void>((r) => server.listen(0, PG_HOST, () => r()));
     try {
-      const open = fakePg({ stop: null, status: null }, (server.address() as net.AddressInfo).port);
+      const port = (server.address() as net.AddressInfo).port;
+      const open = fakePg({ stop: null, status: null }, { port });
       await open.pg.start();
       expect(await open.pg.stop()).toMatch(/still be running/);
     } finally {
@@ -933,7 +1038,203 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
     running();
     await expect(Promise.resolve().then(() => pg.reset())).rejects.toThrow(/still be running/);
     expect(fs.existsSync(join(dir, "data", "postmaster.pid"))).toBe(true);
-    expect(calls).toEqual(["status", "stop", "status"]);
+    expect(calls).toEqual(["stop", "status"]);
+  });
+
+  it("stops a cluster whose PID, postgres.exe, start time and data folder all match", async () => {
+    const { pg, calls, running } = fakePg({ status: 3 });
+    await pg.start();
+    running();
+    calls.length = 0;
+    expect(await pg.stop()).toBeNull();
+    expect(calls).toEqual(["stop", "status"]);
+  });
+
+  it.each([
+    ["the PID is not running", null, {}],
+    ["the PID is another program", { exe: "C:\\Windows\\System32\\notepad.exe" }, {}],
+    ["the PID started at another time", { created: (STARTED + 90) * 1000 }, {}],
+    ["the file names another data folder", {}, { dataDir: "C:/Program Files/PostgreSQL/15/data" }],
+  ])(
+    "a postmaster.pid that does not prove the cluster is stale: %s; nothing is signalled",
+    async (_name, proc, file) => {
+      const { pg, calls, data, running, setProcess } = fakePg(
+        { status: 0, stop: 0 },
+        { port: await closedPort() },
+      );
+      await pg.start();
+      running(file);
+      fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+      if (proc === null) setProcess(null);
+      else setProcess({ exe: POSTGRES_EXE, created: STARTED * 1000 + 300, ...proc });
+      calls.length = 0;
+      expect(await pg.stop()).toBeNull();
+      expect(calls).toEqual([]); // no pg_ctl stop, and no pg_ctl status that would signal that PID
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(false);
+      expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+    },
+  );
+
+  it("a stale postmaster.pid is not proof the cluster is down while its port is open", async () => {
+    const server = net.createServer();
+    await new Promise<void>((r) => server.listen(0, PG_HOST, () => r()));
+    try {
+      const port = (server.address() as net.AddressInfo).port;
+      const { pg, calls, running, setProcess } = fakePg({ status: 3 }, { port });
+      await pg.start();
+      running();
+      setProcess(null);
+      calls.length = 0;
+      expect(await pg.stop()).toMatch(/still be running/);
+      expect(calls).toEqual([]);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+
+  it("refuses a data folder with a postgresql.conf but no PG_VERSION, running no pg_ctl", async () => {
+    const configOnly = (data: string) => {
+      fs.mkdirSync(data, { recursive: true });
+      fs.writeFileSync(
+        join(data, "postgresql.conf"),
+        "data_directory = 'C:/Program Files/PostgreSQL/15/data'\n",
+      );
+    };
+    const left = fakePg({ status: 0 });
+    left.running();
+    configOnly(left.data);
+    await expect(Promise.resolve().then(() => left.pg.reset())).rejects.toThrow(Refusal);
+    expect(left.calls).toEqual([]);
+    expect(fs.existsSync(join(left.data, "postmaster.pid"))).toBe(true);
+
+    const fresh = fakePg({ status: 0 }, { initdb: configOnly });
+    await expect(fresh.pg.start()).rejects.toThrow(Refusal);
+    expect(await fresh.pg.stop()).toMatch(/PG_VERSION/);
+    expect(fresh.calls).toEqual([]);
+  });
+
+  it.runIf(onWindows)("reads a live process's executable and start time", async () => {
+    const t0 = Date.now();
+    const child = idler(30_000);
+    await new Promise((r) => setTimeout(r, 300));
+    const info = await processInfo(child.pid!, testEnv());
+    expect(info?.exe.toLowerCase()).toBe(process.execPath.toLowerCase());
+    expect(Math.abs(info!.created - t0)).toBeLessThan(5000);
+    expect(await processInfo(2 ** 31 - 2, testEnv())).toBeNull();
+  });
+
+  /** A script that records its PID in a file and never exits. */
+  function hanger(dir: string) {
+    const script = join(dir, "hang.js");
+    const pidFile = join(dir, "hang.pids");
+    fs.writeFileSync(
+      script,
+      `require("fs").appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");\nsetTimeout(() => {}, 60000);\n`,
+    );
+    const pids = () =>
+      fs.existsSync(pidFile)
+        ? fs.readFileSync(pidFile, "utf8").split("\n").filter(Boolean).map(Number)
+        : [];
+    return { script, pids };
+  }
+
+  it("a pg_ctl that never exits is given up at its deadline without blocking the gate", async () => {
+    const dir = tempDir();
+    const hang = hanger(dir);
+    const tool = pgTool([process.execPath, hang.script], testEnv(), { path: join(dir, "pg.log") });
+    let ticks = 0;
+    const tick = setInterval(() => ticks++, 20);
+    const t0 = Date.now();
+    let status;
+    try {
+      status = await tool(["status", "-D", dir], { deadlineMs: 1500 });
+    } finally {
+      clearInterval(tick);
+    }
+    for (const pid of hang.pids()) started.push(pid);
+    expect(status).toBe("timeout");
+    expect(Date.now() - t0).toBeLessThan(6000);
+    expect(ticks).toBeGreaterThan(10);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(hang.pids().length).toBe(1);
+    expect(hang.pids().filter(alive)).toEqual([]);
+  });
+
+  it("the gate exits non-zero, saying why, when pg_ctl start never exits", async () => {
+    const dir = tempDir();
+    const hang = hanger(dir);
+    const lib = pathToFileURL(join(root, "scripts/merge-gate-lib.mjs")).href;
+    const script = join(dir, "gate.mjs");
+    const log = JSON.stringify(join(dir, "pg.log"));
+    fs.writeFileSync(
+      script,
+      [
+        `import { ThrowawayPostgres, gateEnv, pgTool } from ${JSON.stringify(lib)};`,
+        `const env = gateEnv(process.env, { tmpDir: ${JSON.stringify(dir)} });`,
+        `const tool = pgTool([process.execPath, ${JSON.stringify(hang.script)}], env, { path: ${log} });`,
+        "const pg = new ThrowawayPostgres({",
+        `  dir: ${JSON.stringify(join(dir, "pg"))}, logFile: ${log},`,
+        `  pgCtl: tool, initdb: async () => 0, freePort: async () => ${await closedPort()},`,
+        "  deadlines: { start: 1000, stop: 1000, status: 1000, initdb: 1000 },",
+        "});",
+        "let code = 0;",
+        "try { await pg.start(); } catch (e) { console.log(`start: ${e.message}`); code = 1; }",
+        "const stopError = await pg.stop();",
+        "if (stopError) { console.log(`stop: ${stopError}`); code = 1; }",
+        "process.exitCode = code;",
+      ].join("\n"),
+    );
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, [script], { encoding: "utf8", timeout: 30_000 });
+    for (const pid of hang.pids()) started.push(pid);
+    expect(r.stdout).toMatch(/start: pg_ctl start did not finish within 1s/);
+    expect(r.status).toBe(1);
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(hang.pids().filter(alive)).toEqual([]);
+  });
+});
+
+describe("merge gate: step results (12)", () => {
+  it("a step's result waits for the kill and names a descendant that survived it", async () => {
+    const dir = tempDir();
+    const survivor = 4_242_424;
+    let root: { pid: number; at: number } | null = null;
+    // A watcher that sees one descendant of the step's root, which no kill removes.
+    const watch = () => {
+      const listeners = new Set<(snap: unknown) => void>();
+      return {
+        onSnapshot: (fn: (snap: unknown) => void) => listeners.add(fn),
+        onDeath: () => {},
+        async next() {
+          await new Promise((r) => setTimeout(r, 20));
+          const rows = root ? [{ pid: survivor, ppid: root.pid, created: root.at }] : [];
+          const snap = { at: Date.now(), rows };
+          for (const fn of listeners) fn(snap);
+          return snap;
+        },
+        stop() {},
+      };
+    };
+    const procs = new Processes({
+      env: testEnv(),
+      watch: watch as never,
+      killTracked: async () => false,
+    });
+    const spawnRoot = procs.spawn.bind(procs);
+    procs.spawn = (...args: Parameters<typeof procs.spawn>) => {
+      const child = spawnRoot(...args);
+      root = { pid: child.pid!, at: Date.now() };
+      return child;
+    };
+    const result = await runStep(procs, `"${process.execPath}" -e "0"`, {
+      cwd: dir,
+      env: testEnv(),
+      logFile: join(dir, "step.log"),
+      timeoutMs: 20_000,
+      graceMs: 500,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.killFailed).toBe(String(survivor));
   });
 });
 

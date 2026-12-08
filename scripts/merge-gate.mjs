@@ -27,6 +27,7 @@ import {
   acquireLock,
   addCheckout,
   checkHead,
+  checkNoHooks,
   checkOwned,
   checkWorkRoot,
   gateEnv,
@@ -34,8 +35,10 @@ import {
   gateSpawnSync,
   gitRunner,
   lockName,
+  pgTool,
   portHolders,
   prepareWorkRoot,
+  processInfo,
   removeCheckout,
   resolveCommit,
   runStep,
@@ -101,20 +104,19 @@ function pgBin() {
   return path.join(root, versions[0], "bin");
 }
 
-/** pg_ctl.exe or initdb.exe, run with `env` and its output appended to `log.path`; null if it could not run. */
-function pgTool(exe, env, log) {
-  return (args) => {
-    let fd = null;
-    try {
-      fd = fs.openSync(log.path, "a");
-      return gateSpawnSync(path.join(pgBin(), exe), args, { env, stdio: ["ignore", fd, fd] })
-        .status;
-    } catch {
-      return null;
-    } finally {
-      if (fd !== null) fs.closeSync(fd);
-    }
-  };
+/** pg_ctl.exe, initdb.exe or postgres.exe in the newest installed PostgreSQL, or null. */
+function pgExe(exe) {
+  try {
+    return path.join(pgBin(), exe);
+  } catch {
+    return null;
+  }
+}
+
+/** pgTool for `exe`, resolving to null (could not run) when no PostgreSQL is installed. */
+function pgRunner(exe, env, log) {
+  const file = pgExe(exe);
+  return file ? pgTool([file], env, log) : async () => null;
 }
 
 function gatePaths(root) {
@@ -290,6 +292,13 @@ async function main(argv) {
     await release();
     return 2;
   }
+  try {
+    checkNoHooks(paths.noHooks, { create: true });
+  } catch (e) {
+    console.error(`merge-gate: ${e.message}`);
+    await release();
+    return 2;
+  }
   fs.mkdirSync(paths.tmp, { recursive: true });
   const env = gateEnv(process.env, { tmpDir: paths.tmp, noHooks: paths.noHooks });
   const pgSetupLog = { path: path.join(paths.logs, "postgres-setup.log") };
@@ -305,9 +314,12 @@ async function main(argv) {
   gate.pg = new ThrowawayPostgres({
     dir: paths.pg,
     logFile: path.join(paths.logs, "postgres.log"),
-    pgCtl: pgTool("pg_ctl.exe", env, pgSetupLog),
-    initdb: pgTool("initdb.exe", env, pgSetupLog),
+    pgCtl: pgRunner("pg_ctl.exe", env, pgSetupLog),
+    initdb: pgRunner("initdb.exe", env, pgSetupLog),
+    postgresExe: pgExe("postgres.exe"),
+    processInfo: (pid) => processInfo(pid, env),
     guard: () => checkOwned(root, OWNED),
+    log: (message) => console.log(`  throwaway Postgres: ${message}`),
   });
   /**
    * Kills the gate's processes and their descendants, stops its cluster and checks the e2e ports;
