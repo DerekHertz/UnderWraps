@@ -4,7 +4,8 @@
 // not served. Sends GET requests only.
 //
 // A deployment URL behind Vercel Authentication needs VERCEL_AUTOMATION_BYPASS_SECRET (Protection
-// Bypass for Automation) in the environment: it goes on every request as a header, never printed.
+// Bypass for Automation) in the environment: it goes on every request as a header. Every line this
+// prints passes through redact(), so a site that reflects the header back can't get it printed.
 import { pathToFileURL } from "node:url";
 
 /** Null when `res` (for `path`) is a 404 or a redirect to this site's /sign-in, else what it is. */
@@ -95,11 +96,66 @@ function word(value) {
   return typeof value === "string" && /^[a-z]{1,16}$/.test(value) ? value : "(none)";
 }
 
-/** Vercel Authentication sends a visitor it doesn't let in to sign in at vercel.com/sso-api. */
-function isVercelSignIn(res) {
-  if (res.status < 300 || res.status >= 400) return false;
-  const location = URL.parse(res.headers.get("location") ?? "", res.url);
-  return location?.hostname === "vercel.com" && location.pathname.startsWith("/sso-api");
+/**
+ * True when Vercel's Deployment Protection, not the app, turned the request away. Vercel
+ * Authentication sends a visitor it doesn't let in to sign in at vercel.com/sso-api. Vercel documents
+ * a 401 for a non-browser request to a password-protected deployment, but no header or body that
+ * names the protection, so a 401 or 403 counts only with what Vercel's protection page sends (seen on
+ * this project's previews, 2026-12-08): its _vercel_sso_nonce cookie, its "Protected by Vercel"
+ * text, or a link to vercel.com/sso-api. The app sends none of these, so its own 401 or 403 is
+ * judged by the check as usual.
+ */
+async function isVercelProtection(res) {
+  if (res.status >= 300 && res.status < 400) {
+    const location = URL.parse(res.headers.get("location") ?? "", res.url);
+    return location?.hostname === "vercel.com" && location.pathname.startsWith("/sso-api");
+  }
+  if (res.status !== 401 && res.status !== 403) return false;
+  if (/(^|[\s,])_vercel_sso_nonce=/.test(res.headers.get("set-cookie") ?? "")) return true;
+  const body = await res
+    .clone()
+    .text()
+    .catch(() => "");
+  return /Protected by Vercel|vercel\.com\/sso-api/i.test(body.slice(0, 16_384));
+}
+
+/** Shortest run of the secret's characters that redact() removes on its own (or all of it). */
+const PARTIAL_MIN = 8;
+
+/**
+ * `text` with `secret` removed: as sent, URL-encoded (either hex case, `+` for spaces, twice
+ * over), and any run of at least PARTIAL_MIN characters of one of those forms, so a truncated
+ * echo is caught too. Everything the smoke checks print goes through here.
+ */
+export function redact(text, secret) {
+  const out = String(text);
+  if (!secret) return out;
+  const encoded = encodeURIComponent(secret);
+  const forms = new Set([
+    secret,
+    encoded,
+    encoded.replace(/%[0-9A-F]{2}/g, (hex) => hex.toLowerCase()),
+    new URLSearchParams({ s: secret }).toString().slice(2),
+    encodeURIComponent(encoded),
+  ]);
+  const min = Math.min(PARTIAL_MIN, secret.length);
+  let result = "";
+  for (let i = 0; i < out.length;) {
+    let longest = 0;
+    for (const form of forms) {
+      let end = i + min;
+      if (end > out.length || !form.includes(out.slice(i, end))) continue;
+      while (end < out.length && form.includes(out.slice(i, end + 1))) end++;
+      longest = Math.max(longest, end - i);
+    }
+    if (longest) {
+      result += "[secret]";
+      i += longest;
+    } else {
+      result += out[i++];
+    }
+  }
+  return result;
 }
 
 /**
@@ -107,27 +163,26 @@ function isVercelSignIn(res) {
  * `bypassSecret` is sent as x-vercel-protection-bypass on every request and never printed.
  */
 export async function smoke(baseUrl, bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
+  const say = (line) => console.log(redact(line, bypassSecret));
   const origin = new URL(baseUrl).origin;
   const headers = bypassSecret ? { "x-vercel-protection-bypass": bypassSecret } : {};
-  const signInProblem = `redirected to Vercel's sign-in: VERCEL_AUTOMATION_BYPASS_SECRET is ${bypassSecret ? "wrong" : "not set"}`;
-  console.log(`Smoke checks against ${origin}`);
+  const protectionProblem = `turned away by Vercel's deployment protection: VERCEL_AUTOMATION_BYPASS_SECRET is ${bypassSecret ? "wrong" : "not set"}`;
+  say(`Smoke checks against ${origin}`);
   let ok = true;
   for (const check of CHECKS) {
     let problem;
     try {
       const res = await fetch(new URL(check.path, origin), { redirect: "manual", headers });
-      problem = isVercelSignIn(res) ? signInProblem : await check.verdict(res, origin);
+      problem = (await isVercelProtection(res))
+        ? protectionProblem
+        : await check.verdict(res, origin);
     } catch (error) {
-      // fetch quotes a header value it refuses, so the secret never reaches the message.
-      const message = bypassSecret
-        ? error.message.replaceAll(bypassSecret, "[secret]")
-        : error.message;
-      problem = `request failed: ${message}`;
+      problem = `request failed: ${error?.message ?? error}`;
     }
-    console.log(`${problem ? "FAIL" : "PASS"}  ${check.name}${problem ? `: ${problem}` : ""}`);
+    say(`${problem ? "FAIL" : "PASS"}  ${check.name}${problem ? `: ${problem}` : ""}`);
     ok &&= !problem;
   }
-  console.log(ok ? "All smoke checks passed." : "Smoke checks FAILED.");
+  say(ok ? "All smoke checks passed." : "Smoke checks FAILED.");
   return ok;
 }
 

@@ -1,7 +1,12 @@
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db";
-import { EXPECTED_MIGRATION, HEALTH_REUSE_MS } from "@/db/health";
+import {
+  EXPECTED_MIGRATION,
+  HEALTH_ABANDON_MS,
+  HEALTH_DEADLINE_MS,
+  HEALTH_REUSE_MS,
+} from "@/db/health";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
 import journal from "../../../../drizzle/meta/_journal.json";
 
@@ -28,16 +33,11 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.useRealTimers();
-  // Back to the fully migrated state.
-  await db.execute(
-    sql`delete from drizzle.__drizzle_migrations where created_at > ${EXPECTED_MIGRATION}`,
-  );
-  const rows = await db.execute(
-    sql`select 1 from drizzle.__drizzle_migrations where created_at = ${EXPECTED_MIGRATION}`,
-  );
-  if (rows.rows.length === 0) {
+  // Back to the fully migrated state: one row per journal entry.
+  await db.execute(sql`delete from drizzle.__drizzle_migrations`);
+  for (const entry of journal.entries) {
     await db.execute(
-      sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('restored', ${EXPECTED_MIGRATION})`,
+      sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('restored', ${entry.when})`,
     );
   }
 });
@@ -147,6 +147,94 @@ describe("GET /api/health", () => {
     expect(getDb).toHaveBeenCalledTimes(1);
     vi.setSystemTime(Date.now() + HEALTH_REUSE_MS);
     await GET();
+    expect(getDb).toHaveBeenCalledTimes(2);
+  });
+
+  it("is 503 'behind' when a migration sharing the newest `when` was never applied", async () => {
+    // Review of #108: drizzle skips a journal entry whose `when` equals the newest applied one, and
+    // comparing max(created_at) alone still said "match". Here the newest row stands for the first
+    // of two entries with the same `when`; the second has no row.
+    const [previous] = journal.entries.slice(-2);
+    await db.execute(
+      sql`delete from drizzle.__drizzle_migrations where created_at = ${EXPECTED_MIGRATION}`,
+    );
+    await db.execute(
+      sql`update drizzle.__drizzle_migrations set created_at = ${EXPECTED_MIGRATION} where created_at = ${previous.when}`,
+    );
+    const { response, body } = await get();
+    expect(response.status).toBe(503);
+    expect(body).toEqual({ ok: false, db: "up", schema: "behind" });
+  });
+
+  it("is 503 'ahead' when more migrations are recorded than this build has", async () => {
+    await db.execute(
+      sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('same-when', ${EXPECTED_MIGRATION})`,
+    );
+    const { response, body } = await get();
+    expect(response.status).toBe(503);
+    expect(body).toEqual({ ok: false, db: "up", schema: "ahead" });
+  });
+});
+
+describe("GET /api/health with a database that doesn't answer", () => {
+  /** getDb that hangs until `release` is called, then opens the test database. */
+  function stalledDb() {
+    let release!: () => void;
+    const opened = new Promise<PgliteDb>((resolve) => (release = () => resolve(db)));
+    vi.mocked(getDb).mockImplementation(() => opened);
+    return { release };
+  }
+
+  /** The route's answer if it settles within `ms` of (fake) time, else "pending". */
+  async function answerWithin(request: Promise<Response>, ms: number) {
+    let settled: Response | undefined;
+    void request.then((r) => (settled = r));
+    await vi.advanceTimersByTimeAsync(ms);
+    if (!settled) return "pending";
+    return { status: settled.status, body: await settled.json() };
+  }
+
+  const DOWN = { status: 503, body: { ok: false, db: "down", schema: "unknown" } };
+
+  it("answers 503 down at the deadline, with one query shared by concurrent requests", async () => {
+    // Review of #108: a stalled query hung the request, and each new window started another.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    stalledDb();
+    const { GET } = await import("./route");
+    const requests = [GET(), GET(), GET()];
+    expect(await answerWithin(requests[0], HEALTH_DEADLINE_MS - 1)).toBe("pending");
+    for (const request of requests) expect(await answerWithin(request, 1)).toEqual(DOWN);
+    expect(getDb).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no second query while the first is stuck, and answers at once", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const stalled = stalledDb();
+    const { GET } = await import("./route");
+    expect(await answerWithin(GET(), HEALTH_DEADLINE_MS)).toEqual(DOWN);
+    vi.setSystemTime(Date.now() + HEALTH_REUSE_MS);
+    // Not left waiting on the old check: the answer comes without any time passing.
+    expect(await answerWithin(GET(), 0)).toEqual(DOWN);
+    expect(getDb).toHaveBeenCalledTimes(1);
+
+    // Once the stuck check settles, the next window checks again and finds the database up.
+    stalled.release();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(async () => {
+      vi.setSystemTime(Date.now() + HEALTH_REUSE_MS);
+      const answer = await answerWithin(GET(), HEALTH_DEADLINE_MS);
+      expect(answer).toEqual({ status: 200, body: { ok: true, db: "up", schema: "match" } });
+    });
+    expect(getDb).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up on a check that never settles after HEALTH_ABANDON_MS", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    stalledDb();
+    const { GET } = await import("./route");
+    expect(await answerWithin(GET(), HEALTH_DEADLINE_MS)).toEqual(DOWN);
+    vi.setSystemTime(Date.now() + HEALTH_ABANDON_MS);
+    expect(await answerWithin(GET(), HEALTH_DEADLINE_MS)).toEqual(DOWN);
     expect(getDb).toHaveBeenCalledTimes(2);
   });
 });
