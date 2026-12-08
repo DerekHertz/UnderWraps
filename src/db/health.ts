@@ -49,27 +49,71 @@ type HealthClient = {
   release(destroy?: boolean): void;
 };
 
+/** The parts of pg's Pool (pg-pool 3.14) the check reads to see whether a client is free. */
+type HealthPool = {
+  connect(): Promise<HealthClient>;
+  totalCount?: unknown;
+  idleCount?: unknown;
+  waitingCount?: unknown;
+  options?: { max?: unknown };
+};
+
 /**
- * Where the check gets its connection. On Neon, `db.$client` is the app's pg Pool, whose
- * `connect()` checks one out. PGlite (local dev, tests) is one in-process connection with nothing
- * to check out or destroy.
+ * True when `pool` can hand out a client now without queueing for one and without taking the
+ * last free slot from a query already waiting: an idle client, or room to open one, and nobody
+ * waiting. Counts it doesn't have read as no room.
  */
-function connectFor(db: Db): () => Promise<HealthClient> {
-  const client = (db as unknown as { $client: unknown }).$client as {
-    connect?: () => Promise<HealthClient>;
-    query: (text: string) => Promise<{ rows: unknown[] }>;
-  };
-  if (typeof client.connect === "function") return () => client.connect!();
-  return async () => ({ query: (text) => client.query(text), release: () => {} });
+function hasFreeClient(pool: HealthPool): boolean {
+  const { totalCount, idleCount, waitingCount } = pool;
+  const max = pool.options?.max;
+  if (![totalCount, idleCount, waitingCount, max].every((n) => typeof n === "number")) return false;
+  const [total, idle, waiting, limit] = [totalCount, idleCount, waitingCount, max] as number[];
+  return waiting === 0 && (idle > 0 || total < limit);
 }
 
 class DeadlinePassed extends Error {}
+class PoolFull extends Error {}
+class ReleaseFailed extends Error {}
+
+/**
+ * Where the check gets its connection. On Neon, `db.$client` is the app's pg Pool, whose
+ * `connect()` checks one out; when it has no free client the check doesn't ask, and throws
+ * PoolFull, so health never waits in the pool's queue or takes a slot an app query needs. PGlite
+ * (local dev, tests) is one in-process connection with nothing to check out or destroy.
+ */
+function connectFor(db: Db): () => Promise<HealthClient> {
+  const client = (db as unknown as { $client: unknown }).$client as Partial<HealthPool> & {
+    query: (text: string) => Promise<{ rows: unknown[] }>;
+  };
+  if (typeof client.connect === "function") {
+    const pool = client as HealthPool;
+    return () => (hasFreeClient(pool) ? pool.connect() : Promise.reject(new PoolFull()));
+  }
+  return async () => ({ query: (text) => client.query(text), release: () => {} });
+}
+
+/**
+ * Hands `client` back once: to the pool after a good query, else destroyed. pg-pool 3.14 marks a
+ * client released before anything else, so a second call could only throw. A throw is swallowed
+ * and reported as false. release(true) drops the client from the pool before it closes the socket,
+ * so even a destroy that throws leaves its slot free; that is why every other path destroys.
+ */
+function releaseOnce(client: HealthClient, destroy: boolean): boolean {
+  try {
+    if (destroy) client.release(true);
+    else client.release();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The migrations row, read on one connection the check checks out itself. Every step races the
  * deadline. On success the connection goes back to the pool; on an error or the deadline it is
- * destroyed, which frees its pool slot. A connection that arrives after the deadline is destroyed
- * as soon as it does; a connect that fails leaves nothing checked out.
+ * destroyed, which frees its pool slot. Either way it is released exactly once. A connection that
+ * arrives after the deadline is destroyed as soon as it does; a connect that fails leaves nothing
+ * checked out.
  */
 async function readMigrations(getDb: () => Promise<Db>): Promise<MigrationsRow | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -83,17 +127,18 @@ async function readMigrations(getDb: () => Promise<Db>): Promise<MigrationsRow |
     try {
       client = await race(connecting);
     } catch (error) {
-      connecting.then((late) => late.release(true)).catch(() => {});
+      connecting.then((late) => releaseOnce(late, true)).catch(() => {});
       throw error;
     }
+    let rows: unknown[];
     try {
-      const { rows } = await race(client.query(MIGRATIONS_QUERY));
-      client.release();
-      return rows[0] as MigrationsRow | undefined;
+      ({ rows } = await race(client.query(MIGRATIONS_QUERY)));
     } catch (error) {
-      client.release(true);
+      releaseOnce(client, true);
       throw error;
     }
+    if (!releaseOnce(client, false)) throw new ReleaseFailed();
+    return rows[0] as MigrationsRow | undefined;
   } finally {
     clearTimeout(timer);
   }
@@ -119,6 +164,14 @@ export async function checkHealth(
   } catch (error) {
     if (error instanceof DeadlinePassed) {
       console.error("[health] database check passed its deadline; answering down");
+      return DOWN;
+    }
+    if (error instanceof PoolFull) {
+      console.error("[health] the pool has no free connection; answering down without waiting");
+      return DOWN;
+    }
+    if (error instanceof ReleaseFailed) {
+      console.error("[health] returning the connection to the pool failed; answering down");
       return DOWN;
     }
     const code = errorCode(error);

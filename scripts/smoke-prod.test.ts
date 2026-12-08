@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
@@ -326,6 +327,37 @@ describe("smoke against a site that reflects the bypass header", () => {
     expect(secretForms(secret).all.filter((form) => out.includes(form)).length).toBe(0);
   });
 
+  it("prints only fixed words for an error's name and code, never text that encodes the secret", async () => {
+    // Review of #108 (round 3): a rejection carrying the secret in hex through `cause.code` (and a
+    // name made of letters) matched the old patterns and was printed.
+    const secret = randomBytes(12).toString("base64url");
+    const hex = Buffer.from(secret).toString("hex");
+    const letters = [...hex].map((c) => "abcdefghijklmnop"[parseInt(c, 16)]).join("");
+    const name = `X${letters}`;
+    const code = `E${hex.toUpperCase()}`;
+    vi.stubGlobal("fetch", async () => {
+      const error = new TypeError("fetch failed");
+      error.name = name;
+      throw Object.assign(error, { code, cause: Object.assign(new Error("x"), { code }) });
+    });
+    expect(await smoke(SITE, secret)).toBe(false);
+    const out = printed().toLowerCase();
+    // Booleans only: a failing assertion would print the captured output.
+    const forms = [secret, hex, letters, code].map((form) => form.toLowerCase());
+    expect(forms.some((form) => out.includes(form))).toBe(false);
+    expect(out.includes("request failed (other, other)")).toBe(true);
+  });
+
+  it("prints a known name and code as written in the script's own table", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("x"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      });
+    });
+    expect(await smoke(SITE)).toBe(false);
+    expect(printed().includes("request failed (TypeError, UND_ERR_CONNECT_TIMEOUT)")).toBe(true);
+  });
+
   it("refuses to run with a bypass secret shorter than 16 characters", async () => {
     // Review of #108 (round 2): a one-character secret redacted that character from every line.
     let requests = 0;
@@ -352,6 +384,58 @@ describe("smoke against a site that reflects the bypass header", () => {
     expect(redact("status 404 for /dev/ui", secret)).toBe("status 404 for /dev/ui");
     expect(redact("anything", undefined)).toBe("anything");
     expect(redact("short abc here", "abc")).toBe("short [secret] here");
+  });
+});
+
+describe("pnpm smoke:prod as a command", () => {
+  /**
+   * Runs the script as `pnpm smoke:prod` does, on `url`, with `preload` (module source) run first.
+   * Its stdout and stderr together, and its exit status.
+   */
+  function command(url: string, preload?: string) {
+    const args = preload ? [`--import=data:text/javascript,${encodeURIComponent(preload)}`] : [];
+    const run = spawnSync(
+      process.execPath,
+      [...args, path.join("scripts", "smoke-prod.mjs"), url],
+      {
+        encoding: "utf8",
+        timeout: 30_000,
+        env: { ...process.env, VERCEL_AUTOMATION_BYPASS_SECRET: "" },
+      },
+    );
+    return { status: run.status, out: `${run.stdout}\n${run.stderr}` };
+  }
+
+  /** True when `out` shows the fixed failure line and nothing of an error. */
+  function onlyFixedLine(out: string) {
+    return (
+      out.includes("smoke failed: internal error") && !/^\s+at /m.test(out) && !/Error\b/.test(out)
+    );
+  }
+
+  it("prints one fixed line and no stack when the run throws, as for a mailto: URL", () => {
+    // Review of #108 (round 3): a top-level rejection reached Node's default handler, which prints
+    // the error's message and stack. `mailto:` parses as a URL, so it gets past the usage check
+    // and throws inside the run, before any request.
+    const run = command("mailto:someone@example.test");
+    expect(run.status).toBe(1);
+    expect(onlyFixedLine(run.out)).toBe(true);
+  });
+
+  it("prints the same fixed line for an unhandled rejection or an uncaught exception", () => {
+    // No request leaves the process: the preload replaces fetch with one that never answers and
+    // fails elsewhere, with text that must not be printed.
+    const failures = [
+      "Promise.reject(new Error('leak-zz-rejection'))",
+      "setTimeout(() => { throw new Error('leak-zz-exception') })",
+    ];
+    for (const failure of failures) {
+      const preload = `globalThis.fetch = async () => { ${failure}; return new Promise(() => {}) }`;
+      const run = command("https://gifts.example.test", preload);
+      expect(run.status).toBe(1);
+      expect(onlyFixedLine(run.out)).toBe(true);
+      expect(run.out.includes("leak-zz")).toBe(false);
+    }
   });
 });
 
@@ -424,6 +508,41 @@ describe("smoke against a protection page that answers 401 or 403", () => {
         await site.close();
       }
     }
+  });
+
+  /** Whether every check of a run against a site answering `answer` was blamed on protection. */
+  async function blamedOnProtection(answer: () => Response) {
+    vi.stubGlobal("fetch", async () => answer());
+    vi.mocked(console.log).mockClear();
+    expect(await smoke(SITE, SECRET)).toBe(false);
+    const fails = printed()
+      .split("\n")
+      .filter((line) => line.startsWith("FAIL"));
+    if (fails.every((line) => message.test(line))) return true;
+    expect(fails.some((line) => message.test(line))).toBe(false);
+    return false;
+  }
+
+  it("matches the _vercel_sso_nonce cookie by its exact name, the text before the first '='", async () => {
+    // Review of #108 (round 3): `_vercel_sso_nonceX` with no `=` was read as `_vercel_sso_nonce`.
+    const with401 = (cookie: string) => () =>
+      new Response("Unauthorized", { status: 401, headers: { "set-cookie": cookie } });
+    expect(await blamedOnProtection(with401("_vercel_sso_nonceX"))).toBe(false);
+    expect(await blamedOnProtection(with401("_vercel_sso_nonce"))).toBe(false);
+    expect(await blamedOnProtection(with401("_vercel_sso_nonceX=abc; Path=/"))).toBe(false);
+    expect(await blamedOnProtection(with401("_vercel_sso_nonce=abc; Path=/"))).toBe(true);
+    expect(await blamedOnProtection(with401(" _vercel_sso_nonce =abc"))).toBe(true);
+  });
+
+  it("takes a redirect as Vercel's sign-in only on https://vercel.com at the default port", async () => {
+    // Review of #108 (round 3): vercel.com on another port, or over http, was accepted.
+    const to = (location: string) => () =>
+      new Response(null, { status: 302, headers: { location } });
+    expect(await blamedOnProtection(to("https://vercel.com:8443/sso-api?x=1"))).toBe(false);
+    expect(await blamedOnProtection(to("http://vercel.com/sso-api?x=1"))).toBe(false);
+    expect(await blamedOnProtection(to("https://vercel.com.evil.test/sso-api"))).toBe(false);
+    expect(await blamedOnProtection(to("https://vercel.com/sso-api?x=1"))).toBe(true);
+    expect(await blamedOnProtection(to("https://vercel.com:443/sso-api?x=1"))).toBe(true);
   });
 
   it("finishes within its timeout when a 401 sends headers and 'Unauthorized' and holds the stream open", async () => {

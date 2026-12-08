@@ -217,9 +217,15 @@ describe("GET /api/health with a database that doesn't answer", () => {
  * step, and "ok" once the list runs out. A hung query rejects only when its connection is ended,
  * as pg's does when the socket is destroyed.
  */
-const plan: { connect: ("ok" | "reject")[]; query: ("ok" | "reject" | "hang")[] } = {
+const plan: {
+  connect: ("ok" | "reject")[];
+  query: ("ok" | "reject" | "hang")[];
+  /** "throw": the next end() throws, as a socket that fails to close might. */
+  end: ("ok" | "throw")[];
+} = {
   connect: [],
   query: [],
+  end: [],
 };
 const clients: FakeClient[] = [];
 
@@ -237,8 +243,18 @@ class FakeClient extends EventEmitter {
     const step = plan.connect.shift() ?? "ok";
     process.nextTick(() => callback(step === "ok" ? undefined : new Error("connect refused")));
   }
-  query(config: string | { text: string }) {
-    const text = typeof config === "string" ? config : config.text;
+  query(config: string | { text: string }, ...rest: unknown[]) {
+    const callback = rest.find((arg) => typeof arg === "function") as
+      ((error?: unknown, value?: unknown) => void) | undefined;
+    const result = this.answer(typeof config === "string" ? config : config.text);
+    if (!callback) return result;
+    // pool.query() passes a callback, as pg's Client takes one.
+    result.then(
+      (value) => callback(undefined, value),
+      (error) => callback(error),
+    );
+  }
+  private answer(text: string) {
     const step = plan.query.shift() ?? "ok";
     if (step === "reject") return Promise.reject(new Error("query failed"));
     if (step === "hang") return new Promise((_resolve, reject) => this.hung.push(reject));
@@ -248,6 +264,7 @@ class FakeClient extends EventEmitter {
     return Promise.resolve({ rows, fields: [], command: "SELECT", rowCount: rows.length });
   }
   end(callback?: () => void) {
+    if (plan.end.shift() === "throw") throw new Error("end failed");
     this._ending = true;
     this.ended = true;
     for (const reject of this.hung.splice(0)) reject(new Error("Connection terminated"));
@@ -262,6 +279,7 @@ describe("GET /api/health on a pg pool", () => {
   beforeEach(() => {
     plan.connect = [];
     plan.query = [];
+    plan.end = [];
     clients.length = 0;
     pool = new Pool({ Client: FakeClient as never, max: 2 });
     const poolDb = drizzle({ client: pool });
@@ -273,6 +291,21 @@ describe("GET /api/health on a pg pool", () => {
 
   /** Connections the pool has handed out and not had back. */
   const checkedOut = () => pool.totalCount - pool.idleCount;
+
+  it("reads the pool's free capacity from counts the app's own pg Pool has", async () => {
+    // The check reads these before connecting; the app's pool is a pg Pool built from
+    // neonPoolConfig. Constructing one opens no connection.
+    const { neonPoolConfig } = await import("@/db");
+    const appPool = new Pool(neonPoolConfig("postgres://u:p@127.0.0.1:1/none"));
+    try {
+      for (const count of [appPool.totalCount, appPool.idleCount, appPool.waitingCount]) {
+        expect(count).toBe(0);
+      }
+      expect((appPool as unknown as { options: { max: number } }).options.max).toBe(10);
+    } finally {
+      await appPool.end();
+    }
+  });
 
   it("answers ok and returns its connection to the pool", async () => {
     const { GET } = await import("./route");
@@ -313,6 +346,87 @@ describe("GET /api/health on a pg pool", () => {
     expect(await next()).toEqual(DOWN);
     expect(checkedOut()).toBe(0);
     expect(await next()).toEqual(OK);
+    expect(checkedOut()).toBe(0);
+  });
+
+  /** Records the arguments of every release() call on a client the check checks out. */
+  function recordReleases() {
+    const releases: unknown[][] = [];
+    const connect = pool.connect.bind(pool) as () => Promise<{
+      release: (...a: unknown[]) => void;
+    }>;
+    const spy = vi.spyOn(pool, "connect").mockImplementation((async () => {
+      const client = await connect();
+      const release = client.release;
+      client.release = (...args: unknown[]) => {
+        releases.push(args);
+        return release(...args);
+      };
+      return client;
+    }) as never);
+    return { releases, spy };
+  }
+
+  it("calls a plain release() once after a good query, and answers down if it throws", async () => {
+    // Review of #108 (round 3): when release() threw, a second release(true) followed. pg-pool 3.14
+    // marks a client released before doing anything else, so that second call can only throw
+    // "already released". Here a 'release' listener throws inside pg's own release, before the
+    // client is back with the pool: pg keeps that slot checked out, and no later call can free it.
+    const { releases } = recordReleases();
+    pool.once("release", () => {
+      throw new Error("release listener failed");
+    });
+    const { GET } = await import("./route");
+    const response = await GET();
+    expect({ status: response.status, body: await response.json() }).toEqual(DOWN);
+    expect(releases).toEqual([[]]);
+    expect(checkedOut()).toBe(1); // pg's behavior, shown: the slot stays out.
+  });
+
+  it("destroys a failed check's client with one release(true), which frees the slot even if it throws", async () => {
+    // pg-pool 3.14's release(true) drops the client from the pool before it calls client.end(), so
+    // an end() that throws still leaves the slot free. That is why every non-success path destroys.
+    const { releases } = recordReleases();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    plan.query = ["reject"];
+    plan.end = ["throw"];
+    const { GET } = await import("./route");
+    const first = await GET();
+    expect({ status: first.status, body: await first.json() }).toEqual(DOWN);
+    expect(releases).toEqual([[true]]);
+    expect(checkedOut()).toBe(0);
+    expect(pool.totalCount).toBe(0);
+    vi.setSystemTime(Date.now() + HEALTH_REUSE_MS);
+    const second = await GET();
+    expect({ status: second.status, body: await second.json() }).toEqual(OK);
+    expect(releases).toEqual([[true], []]);
+    expect(checkedOut()).toBe(0);
+  });
+
+  it("answers down at once without connecting when the pool has no free client, and never delays a queued query", async () => {
+    // Review of #108 (round 3): with the pool full, the health check's connect() queued behind (or
+    // took the last slot ahead of) the app's own queries.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const busy = [await pool.connect(), await pool.connect()];
+    expect(pool.totalCount).toBe(2);
+    const connect = vi.spyOn(pool, "connect");
+    const { GET } = await import("./route");
+    expect(await answerWithin(GET(), 0)).toEqual(DOWN);
+    expect(connect).not.toHaveBeenCalled();
+
+    // An ordinary query queues for a client; health, asked again, still doesn't connect.
+    const queued = pool.query("select 1");
+    expect(pool.waitingCount).toBe(1);
+    connect.mockClear();
+    vi.setSystemTime(Date.now() + HEALTH_REUSE_MS);
+    expect(await answerWithin(GET(), 0)).toEqual(DOWN);
+    expect(connect).not.toHaveBeenCalled();
+    expect(pool.waitingCount).toBe(1);
+
+    // The first client freed goes to the queued query.
+    busy[0].release();
+    await expect(queued).resolves.toMatchObject({ command: "SELECT" });
+    busy[1].release();
     expect(checkedOut()).toBe(0);
   });
 

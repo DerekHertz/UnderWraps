@@ -30,9 +30,9 @@ export const DEV_IMAGE = "/dev/img/dutch-oven.jpg";
 const DB_STATES = ["up", "down"];
 const SCHEMA_STATES = ["match", "behind", "ahead", "missing", "unknown"];
 
-/** `value` if it is one of `known`, as written here, else "(other)": never the site's text. */
+/** The entry of `words` equal to `value`, as written here, else undefined: never `value` itself. */
 function known(words, value) {
-  return words.find((word) => word === value) ?? "(other)";
+  return words.find((word) => word === value);
 }
 
 /** Null when `res` is a 404 or a redirect to this site's /sign-in, else what it is. */
@@ -58,8 +58,8 @@ const CHECKS = [
     path: "/api/health",
     verdict: async (res, { body }) => {
       const json = parseJson(await body());
-      const db = known(DB_STATES, json?.db);
-      const schema = known(SCHEMA_STATES, json?.schema);
+      const db = known(DB_STATES, json?.db) ?? "(other)";
+      const schema = known(SCHEMA_STATES, json?.schema) ?? "(other)";
       if (res.status === 200 && json?.ok === true && db === "up" && schema === "match") return null;
       return `status ${res.status}, db ${db}, schema ${schema}; expected 200, db up, schema match`;
     },
@@ -116,20 +116,29 @@ function parseJson(text) {
 
 /**
  * True when Vercel's Deployment Protection, not the app, turned the request away, told from headers
- * only: a redirect to vercel.com/sso-api (Vercel Authentication sending a visitor to sign in), or a
- * 401 or 403 that sets the cookie named exactly _vercel_sso_nonce (Vercel's protection page, seen on
- * this project's previews, 2026-12-08). The app sets no such cookie, so its own 401 or 403 is judged
- * by the check as usual, whatever its body says.
+ * only: a redirect to https://vercel.com/sso-api on the default port (Vercel Authentication sending
+ * a visitor to sign in), or a 401 or 403 that sets the cookie named exactly _vercel_sso_nonce
+ * (Vercel's protection page, seen on this project's previews, 2026-12-08). The app sets no such
+ * cookie, so its own 401 or 403 is judged by the check as usual, whatever its body says.
  */
 function isVercelProtection(res, url) {
   if (res.status >= 300 && res.status < 400) {
     const location = URL.parse(res.headers.get("location") ?? "", url);
-    return location?.hostname === "vercel.com" && location.pathname.startsWith("/sso-api");
+    return (
+      location?.protocol === "https:" &&
+      location.hostname === "vercel.com" &&
+      location.port === "" &&
+      location.pathname.startsWith("/sso-api")
+    );
   }
   if (res.status !== 401 && res.status !== 403) return false;
-  return res.headers
-    .getSetCookie()
-    .some((cookie) => cookie.slice(0, cookie.indexOf("=")).trim() === "_vercel_sso_nonce");
+  return res.headers.getSetCookie().some((cookie) => cookieName(cookie) === "_vercel_sso_nonce");
+}
+
+/** A Set-Cookie line's cookie name: the text before its first `=`, trimmed. No `=`, no name. */
+function cookieName(cookie) {
+  const eq = cookie.indexOf("=");
+  return eq < 0 ? undefined : cookie.slice(0, eq).trim();
 }
 
 class BodyTooLarge extends Error {}
@@ -157,15 +166,47 @@ async function readBody(res) {
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
-/** A failed request in fixed words: the error's name and code only, never its message. */
+/** Error names fetch rejects with that a failure line names. */
+const ERROR_NAMES = ["TimeoutError", "AbortError", "TypeError"];
+
+/**
+ * Error codes Node's fetch (undici) and its socket and TLS layers put on a failed request, as
+ * `error.cause.code`, that a failure line names.
+ */
+const ERROR_CODES = [
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+  "CERT_HAS_EXPIRED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "ERR_INVALID_HTTP_TOKEN",
+  "ERR_INVALID_CHAR",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_HEADERS_OVERFLOW",
+];
+
+/**
+ * A failed request in fixed words. The error's name and code print only as the matching entry of
+ * ERROR_NAMES or ERROR_CODES, else as "other": nothing taken from the error object is printed.
+ */
 function requestFailure(error, timeoutMs) {
   if (error instanceof BodyTooLarge) return "response body over the size limit";
   if (error?.name === "TimeoutError") return `request timed out after ${timeoutMs} ms`;
-  const name = /^[A-Za-z]{1,40}$/.test(error?.name) ? error.name : "Error";
-  const code = [error?.code, error?.cause?.code].find(
-    (c) => typeof c === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(c),
-  );
-  return `request failed (${name}${code ? `, ${code}` : ""})`;
+  const name = known(ERROR_NAMES, error?.name);
+  const code =
+    [error?.cause?.code, error?.code].map((c) => known(ERROR_CODES, c)).find((c) => c) ?? "other";
+  return `request failed (${name ?? "other"}, ${code})`;
 }
 
 /** Shortest run of the secret's characters that redact() removes on its own (or all of it). */
@@ -256,11 +297,29 @@ export async function smoke(
   return ok;
 }
 
+/**
+ * Ends the command on anything thrown that no check caught, with one fixed line: Node's default
+ * handler would print the error's message and stack, which can hold anything.
+ */
+function internalError() {
+  try {
+    process.stderr.write("smoke failed: internal error\n");
+  } finally {
+    process.exit(1);
+  }
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.on("unhandledRejection", internalError);
+  process.on("uncaughtException", internalError);
   const url = process.argv[2];
   if (!url || !URL.canParse(url)) {
     console.error("Usage: pnpm smoke:prod <url>, e.g. pnpm smoke:prod https://gift-app.vercel.app");
     process.exit(2);
   }
-  process.exit((await smoke(url)) ? 0 : 1);
+  try {
+    process.exit((await smoke(url)) ? 0 : 1);
+  } catch {
+    internalError();
+  }
 }
