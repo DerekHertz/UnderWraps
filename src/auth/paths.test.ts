@@ -2,14 +2,32 @@ import { describe, expect, it } from "vitest";
 import { isPublicPath, safeCallbackPath, signInRedirectPath } from "./paths";
 
 describe("sign-in guard paths", () => {
-  it("lets signed-out visitors open sign-in, invite links, the dev gallery and Auth.js", () => {
-    for (const path of ["/sign-in", "/join/abc123", "/dev", "/dev/ui/list", "/api/auth/signin"]) {
+  it("lets signed-out visitors open sign-in, invite links, the dev gallery, Auth.js and health", () => {
+    for (const path of [
+      "/sign-in",
+      "/join/abc123",
+      "/dev",
+      "/dev/ui/list",
+      "/api/auth/signin",
+      "/api/health",
+    ]) {
       expect(isPublicPath(path), path).toBe(true);
     }
   });
 
   it("guards everything else, including look-alike paths", () => {
-    for (const path of ["/", "/families/1", "/sign-in-x", "/join", "/joined/x", "/developer"]) {
+    for (const path of [
+      "/",
+      "/families/1",
+      "/sign-in-x",
+      "/join",
+      "/joined/x",
+      "/developer",
+      "/api/health/x",
+      "/api/healthz",
+      "/api/health-check",
+      "/api",
+    ]) {
       expect(isPublicPath(path), path).toBe(false);
     }
   });
