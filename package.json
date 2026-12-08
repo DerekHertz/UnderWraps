@@ -15,6 +15,7 @@
     "e2e": "playwright test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "check:migrations": "node scripts/check-migrations.mjs",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
     "db:generate": "node scripts/drizzle-kit.mjs generate",
     "db:migrate": "node scripts/drizzle-kit.mjs migrate",
