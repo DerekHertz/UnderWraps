@@ -5,6 +5,7 @@ import { count, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
+import { clientOf } from "@/db/client-of";
 import { families, members, users, waitlistEntries } from "@/db/schema";
 import { createTestDatabase, waitFor, type TestDatabase } from "@/db/test-postgres";
 import {
@@ -98,9 +99,10 @@ describe.skipIf(!serverUrl)("the family cap on a real Postgres server", { timeou
     expect((await client.query("show transaction_isolation")).rows[0]).toEqual({
       transaction_isolation: "repeatable read",
     });
-    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+    const driver = clientOf(client);
+    const query = driver.query.bind(client);
     let seen: string | undefined;
-    (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+    driver.query = async (...args: unknown[]) => {
       const result = await query(...args);
       const text = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string }).text;
       if (seen === undefined && text && /pg_advisory_xact_lock/.test(text)) {
@@ -112,7 +114,7 @@ describe.skipIf(!serverUrl)("the family cap on a real Postgres server", { timeou
       return result;
     };
 
-    const result = await createFamilyWithOwner(drizzle({ client }) as unknown as Db, ann, "Ann", {
+    const result = await createFamilyWithOwner(drizzle({ client }), ann, "Ann", {
       cap: CAP,
     });
     expect(result).toMatchObject({ status: "admitted", created: true });
