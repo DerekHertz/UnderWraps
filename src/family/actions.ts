@@ -9,6 +9,7 @@ import { requireEditor } from "@/items/editor";
 import { memberIdInput } from "@/kids/input";
 import { memberPath } from "@/lists/paths";
 import { refreshTabs } from "@/perf/tabCache";
+import { familyCap } from "./capSetting";
 import { confirmNameInput, familyIdInput, familyNameInput, inviteTokenInput } from "./input";
 import {
   createFamilyWithOwner,
@@ -24,7 +25,10 @@ import {
 
 export type CreateFamilyState = { error?: string; name?: string };
 
-/** Create family form (useActionState). On success, home; on bad input, the error to show. */
+/**
+ * Create family form (useActionState). On success, home; past the cap, home too, which then shows
+ * the waitlist; on bad input, the error to show.
+ */
 export async function createFamily(
   _previous: CreateFamilyState,
   formData: FormData,
@@ -36,7 +40,7 @@ export async function createFamily(
     const raw = formData.get("name");
     return { error: name.error.issues[0].message, name: typeof raw === "string" ? raw : "" };
   }
-  await createFamilyWithOwner(await getDb(), user, name.data);
+  await createFamilyWithOwner(await getDb(), user, name.data, { cap: familyCap() });
   refreshTabs();
   redirect("/");
 }

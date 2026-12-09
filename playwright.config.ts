@@ -4,6 +4,8 @@ import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { HOST_RESOLVER_ARG } from "./e2e/fixture-shop";
 import {
+  CAP_PORT,
+  CAP_URL,
   PORT,
   PROD_SESSIONS_PORT,
   PROD_SESSIONS_URL,
@@ -97,12 +99,35 @@ export default defineConfig({
       timeout: 180_000,
     },
     {
+      // The same production build at the family cap (DER-89): e2e/cap-seed.ts fills its own
+      // database to FAMILY_CAP and seeds the cap spec's sessions. E2E_FAMILY_CAP is set so the spec
+      // shows this server, with test sign-in off, still applies FAMILY_CAP; the production-build
+      // rule itself is proven in src/family/cap.test.ts (familyCap).
+      command: `node --conditions=react-server --import tsx e2e/cap-seed.ts && pnpm start --port ${CAP_PORT}`,
+      url: `${CAP_URL}/sign-in`,
+      reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
+      env: {
+        ...disposableDb("start-cap"),
+        AUTH_TEST_MODE: "",
+        AUTH_SECRET: E2E_AUTH_SECRET,
+        AUTH_TRUST_HOST: "1",
+        E2E_FAMILY_CAP: "100000",
+      },
+      timeout: 180_000,
+    },
+    {
       // Test sign-in for e2e/auth.spec.ts (see e2e/servers.ts). next dev writes to .next/dev, so it
       // runs alongside the production build above.
       command: `pnpm exec next dev --port ${TEST_AUTH_PORT}`,
       url: `${TEST_AUTH_URL}/sign-in`,
       reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
-      env: { ...disposableDb("dev"), AUTH_TEST_MODE: "1", AUTH_SECRET: E2E_AUTH_SECRET },
+      env: {
+        ...disposableDb("dev"),
+        AUTH_TEST_MODE: "1",
+        AUTH_SECRET: E2E_AUTH_SECRET,
+        // A whole run creates more families than FAMILY_CAP; the cap spec has its own server.
+        E2E_FAMILY_CAP: "100000",
+      },
       timeout: 180_000,
     },
   ],

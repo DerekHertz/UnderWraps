@@ -22,8 +22,19 @@ export default function Home() {
 }
 
 async function HomeForViewer() {
-  const home = await familyTab();
+  const { home, waitlisted } = await familyTab();
   if (home) return <FamilyHome {...home} />;
+  if (waitlisted) {
+    return (
+      <WelcomeLayout underBar>
+        <h1>You&apos;re on the waitlist</h1>
+        <p className="mt-3 max-w-[34ch] text-lead opacity-90">
+          Check back here later: once there&apos;s a place for you, you can start your family on
+          this page. An invite link from your family still lets you join theirs now.
+        </p>
+      </WelcomeLayout>
+    );
+  }
   return (
     <WelcomeLayout underBar>
       <h1>Start your family</h1>

@@ -5,7 +5,7 @@ import { getAccount } from "@/account/queries";
 import { getCurrentUser } from "@/auth/current";
 import { SIGN_IN_PATH, signInRedirectPath } from "@/auth/paths";
 import { getMyShoppingList } from "@/claims/queries";
-import { getMyFamily } from "@/family/queries";
+import { getMyFamily, isWaitlisted } from "@/family/queries";
 import { getMyListPage } from "@/items/editor";
 import { MY_LIST_PATH } from "@/lists/paths";
 import { getHome } from "@/lists/queries";
@@ -19,16 +19,20 @@ import { inViewerCache, TAB_STALE_SECONDS, VIEWER_TABS_TAG } from "@/perf/tabCac
 // viewer's writes clears the browser's cache (refreshTabs() in the server actions), and so does
 // signing out (the session cookie is deleted in a server action).
 
-/** Family: your family's home, or null before you have a family. Signed out: sign-in. */
+/**
+ * Family: your family's home, or before you have a family, whether you are waiting for a place
+ * (the cap, src/family/cap.ts). Signed out: sign-in.
+ */
 export async function familyTab() {
   "use cache: private";
   cacheLife({ stale: TAB_STALE_SECONDS });
   cacheTag(VIEWER_TABS_TAG);
   return inViewerCache(async () => {
     const family = await getMyFamily();
-    if (family) return getHome(family.id);
-    if (!(await getCurrentUser())) redirect(SIGN_IN_PATH);
-    return null;
+    if (family) return { home: await getHome(family.id), waitlisted: false };
+    const user = await getCurrentUser();
+    if (!user) redirect(SIGN_IN_PATH);
+    return { home: null, waitlisted: await isWaitlisted(user.id) };
   });
 }
 

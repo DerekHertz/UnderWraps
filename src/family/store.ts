@@ -3,7 +3,8 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db";
 import { isTransactionConflict } from "@/db/errors";
 import type { FamilyId, InviteToken, MemberId } from "@/db/ids";
-import { families, invites, kidManagers, lists, members } from "@/db/schema";
+import { families, invites, kidManagers, lists, members, waitlistEntries } from "@/db/schema";
+import { FAMILY_CAP, FAMILY_CAP_LOCK } from "./cap";
 import { asFamilyAdult, isAdultOf, lockFamily, lockUser, withFamilyWrite } from "./lock";
 
 // Family membership and invite links, on any database handle (the app's, or a test's).
@@ -138,7 +139,7 @@ export async function previewInvite(
 
 // Every write here locks the family row first (./lock.ts): "membership" for joins, leaves, removals
 // and invite links, and "delete" for deleting the family. create and join lock the user row
-// before it.
+// before it, and create takes the cap lock between the two.
 
 async function addAdult(tx: Db, familyId: FamilyId, user: FamilyUser): Promise<MemberId> {
   const [member] = await tx
@@ -149,40 +150,100 @@ async function addAdult(tx: Db, familyId: FamilyId, user: FamilyUser): Promise<M
   return member.id;
 }
 
+export type CreateFamilyResult =
+  /** `created` is false when the user already had this family, which they get back. */
+  | { status: "admitted"; family: FamilySummary; created: boolean }
+  /** The cap is full and the user isn't approved: they are on the waitlist, and nothing else changed. */
+  | { status: "waitlisted" };
+
+export type CreateFamilyOptions = {
+  /** How many families may exist before new ones wait (./cap.ts). */
+  cap?: number;
+  /** For the demo seed only, which gives its family a reserved id; the app lets the database pick. */
+  id?: FamilyId;
+};
+
 /**
  * Creates the family with the user as its first member, their empty list and the family's invite
  * link, all or nothing. A user who already has a family gets that one back instead of a second
- * family, so a double-submitted form creates exactly one. `id` is for the demo seed only, which
- * gives its family a reserved id; the app always lets the database pick a random one.
+ * family, so a double-submitted form creates exactly one.
+ *
+ * Only while fewer than `cap` families exist, or for a user whose waitlist entry is approved;
+ * anyone else gets a waitlist entry (one per user) instead. A create that admits the user removes
+ * their entry in the same transaction, so an approval lets in one family only. The count and the
+ * insert happen under one advisory lock (FAMILY_CAP_LOCK), so concurrent creates are admitted one
+ * at a time and never past the cap: READ COMMITTED, set here rather than left to the database's
+ * default, gives each statement a snapshot taken after the lock was granted, which includes every
+ * family the previous holder committed. A single INSERT ... SELECT ... WHERE count < cap would not
+ * do: two of them can count the same snapshot and both insert.
  */
 export function createFamilyWithOwner(
   db: Db,
   user: FamilyUser,
   name: string,
-  id?: FamilyId,
-): Promise<{ family: FamilySummary; created: boolean }> {
-  return db.transaction(async (tx) => {
-    await lockUser(tx, user.id);
-    const existing = await familyOfUser(tx, user.id);
-    if (existing) return { family: existing, created: false };
-    const [family] = await tx
-      .insert(families)
-      .values({ id, name })
-      .returning({ id: families.id, name: families.name });
-    // Nobody else can see the family yet; the lock is for the rule (./lock.ts).
-    await lockFamily(tx, family.id, "membership");
-    const ownerId = await addAdult(tx, family.id, user);
-    await tx.update(families).set({ createdByMemberId: ownerId }).where(eq(families.id, family.id));
-    await tx.insert(invites).values({ familyId: family.id, createdByMemberId: ownerId });
-    return { family, created: true };
-  });
+  { cap = FAMILY_CAP, id }: CreateFamilyOptions = {},
+): Promise<CreateFamilyResult> {
+  return db.transaction(
+    async (tx): Promise<CreateFamilyResult> => {
+      await lockUser(tx, user.id);
+      const existing = await familyOfUser(tx, user.id);
+      if (existing) return { status: "admitted", family: existing, created: false };
+      await tx.execute(sql`select pg_advisory_xact_lock(${FAMILY_CAP_LOCK}::bigint)`);
+      if (!(await mayCreateFamily(tx, user.id, cap))) {
+        await tx.insert(waitlistEntries).values({ userId: user.id }).onConflictDoNothing();
+        return { status: "waitlisted" };
+      }
+      const [family] = await tx
+        .insert(families)
+        .values({ id, name })
+        .returning({ id: families.id, name: families.name });
+      // Nobody else can see the family yet; the lock is for the rule (./lock.ts).
+      await lockFamily(tx, family.id, "membership");
+      const ownerId = await addAdult(tx, family.id, user);
+      await tx
+        .update(families)
+        .set({ createdByMemberId: ownerId })
+        .where(eq(families.id, family.id));
+      await tx.insert(invites).values({ familyId: family.id, createdByMemberId: ownerId });
+      await leaveWaitlist(tx, user.id);
+      return { status: "admitted", family, created: true };
+    },
+    { isolationLevel: "read committed" },
+  );
+}
+
+/**
+ * Removes the user's waitlist entry, approved or not, once they are in a family or have just lost
+ * their membership. The second is for an entry the previous release left behind when it let them
+ * in (mid-deploy, or after a rollback): kept, its approval would admit them again past a full cap.
+ */
+async function leaveWaitlist(tx: Db, userId: string) {
+  await tx.delete(waitlistEntries).where(eq(waitlistEntries.userId, userId));
+}
+
+async function mayCreateFamily(tx: Db, userId: string, cap: number): Promise<boolean> {
+  if ((await waitlistStatus(tx, userId)) === "approved") return true;
+  const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(families);
+  return count < cap;
+}
+
+/** Where the user stands on the waitlist: never on it, waiting, or let in past the cap. */
+export type WaitlistStatus = "none" | "waiting" | "approved";
+
+export async function waitlistStatus(db: Db, userId: string): Promise<WaitlistStatus> {
+  const [entry] = await db
+    .select({ approvedAt: waitlistEntries.approvedAt })
+    .from(waitlistEntries)
+    .where(eq(waitlistEntries.userId, userId));
+  if (!entry) return "none";
+  return entry.approvedAt ? "approved" : "waiting";
 }
 
 /**
  * Joins the family the token opens. Running it again, or twice at once, ends in the same single
  * membership. The token is read again under the family lock, which every change to the family's
  * invites holds too, so a "Reset link" or a deletion that lands mid-join either waits for the join
- * or makes it see the token revoked.
+ * or makes it see the token revoked. A joiner who was on the waitlist comes off it.
  */
 export function joinByInvite(db: Db, user: FamilyUser, token: InviteToken): Promise<JoinDecision> {
   return db.transaction(async (tx) => {
@@ -193,6 +254,7 @@ export function joinByInvite(db: Db, user: FamilyUser, token: InviteToken): Prom
     const decision = decideJoin(invited, await familyOfUser(tx, user.id));
     if (decision.status !== "open") return decision;
     await addAdult(tx, decision.family.id, user);
+    await leaveWaitlist(tx, user.id);
     return { status: "member", family: decision.family };
   });
 }
@@ -225,7 +287,9 @@ export function rotateInvite(
 // Leaving and removing (#50). Both delete one adult's member row, and the database cascades the
 // rest: their list, its wishes and the claims on them, the claims they made (which frees those
 // wishes), their kid_managers links and the invite links they made. Deleting a family cascades to
-// everything in it. Left or removed people can come back through a current invite link.
+// everything in it. Left or removed people can come back through a current invite link. Whoever
+// loses their membership (the adult leaving or removed, or the last adult deleting the family)
+// also loses their waitlist entry, in the same transaction (leaveWaitlist).
 
 /** A kid whose only manager is the adult leaving or being removed. */
 export type BlockingKid = { id: MemberId; displayName: string };
@@ -360,7 +424,10 @@ export function leaveFamily(
       if (!confirmsFamilyName(confirmName, family.name)) {
         return { status: "confirm_family_delete", family: { id: family.id, name: family.name } };
       }
-      if (await deleteFamilyIfAlone(tx, family.id, me.id)) return { status: "family_deleted" };
+      if (await deleteFamilyIfAlone(tx, family.id, me.id)) {
+        await leaveWaitlist(tx, userId);
+        return { status: "family_deleted" };
+      }
       // A join on the previous release committed while we waited: leave the way we would have if
       // it had come first. The FOR UPDATE now held keeps anyone else from joining until we commit.
       adults = await adultsOf(tx, family.id);
@@ -376,6 +443,7 @@ export function leaveFamily(
         .where(eq(families.id, family.id));
     }
     await tx.delete(members).where(eq(members.id, me.id));
+    await leaveWaitlist(tx, userId);
     return { status: "left" };
   });
   return orRetry(leave);
@@ -445,7 +513,12 @@ export async function removeMember(
     if (!(await isAdultOf(tx, family.id, targetId))) return { status: "not_found" } as const;
     const kids = await kidsOnlyManagedBy(tx, targetId);
     if (kids.length > 0) return { status: "blocked", kids } as const;
-    await tx.delete(members).where(eq(members.id, targetId));
+    const [removed] = await tx
+      .delete(members)
+      .where(eq(members.id, targetId))
+      .returning({ userId: members.userId });
+    // An adult (isAdultOf above), so they have a user.
+    await leaveWaitlist(tx, removed.userId!);
     return { status: "removed" } as const;
   });
   return (await orRetry(remove)) ?? { status: "not_found" };
