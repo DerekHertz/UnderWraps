@@ -8,7 +8,15 @@
 // DATABASE_URL_UNPOOLED set to "", which Next's env loader never overrides, so an .env file that
 // appears while `next dev` or `pnpm waitlist` runs can't point them at Postgres.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import nextEnv from "@next/env";
@@ -23,7 +31,8 @@ const refuse = (why) => {
 
 if (process.env.NODE_ENV === "test") refuse("NODE_ENV=test is set.");
 // Development files only (.env.development.local, .env.local, .env.development, .env), as `next dev`.
-const { combinedEnv } = nextEnv.loadEnvConfig(root, true, { info() {}, error() {} });
+// Forced reload: an inherited __NEXT_PROCESSED_ENV would otherwise skip the files.
+const { combinedEnv } = nextEnv.loadEnvConfig(root, true, { info() {}, error() {} }, true);
 const remote = ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "VERCEL_ENV"].filter(
   (k) => combinedEnv[k] !== undefined,
 );
@@ -33,13 +42,15 @@ if (combinedEnv.NODE_ENV === "test") refuse("NODE_ENV=test is set (.env file).")
 // An absolute local folder, with symlinks and junctions resolved (native: a mapped network drive
 // resolves to its UNC path), that `seed` made: only then does it delete or open anything there.
 const isLocal = (p) => path.isAbsolute(p) && !/^[\\/]{2}/.test(p);
-if (!isLocal(tmpdir()) || !existsSync(tmpdir())) {
-  refuse(`the temp folder (${tmpdir()}) isn't an existing absolute local path.`);
+if (!isLocal(tmpdir()) || !statSync(tmpdir(), { throwIfNoEntry: false })?.isDirectory()) {
+  refuse(`the temp folder (${tmpdir()}) isn't an existing absolute local folder.`);
 }
 const dir = path.join(realpathSync.native(tmpdir()), "gift-app-waitlist-demo");
 const marker = path.join(dir, ".gift-app-waitlist-demo");
 if (!isLocal(dir)) refuse(`${dir} isn't a local path.`);
-if (existsSync(dir) && (realpathSync.native(dir) !== dir || !existsSync(marker))) {
+// lstat: a symlink or junction is neither a file nor a directory here.
+const isReal = (p, kind) => lstatSync(p, { throwIfNoEntry: false })?.[kind]() === true;
+if (existsSync(dir) && (realpathSync.native(dir) !== dir || !isReal(marker, "isFile"))) {
   refuse(`${dir} exists but wasn't made by \`pnpm demo:waitlist seed\`. Nothing was changed.`);
 }
 
@@ -53,6 +64,13 @@ const env = {
 if (command !== "seed" && !existsSync(env.PGLITE_DATA_DIR)) {
   console.error("demo:waitlist: no demo database yet. Run `pnpm demo:waitlist seed` first.");
   process.exit(2);
+}
+if (
+  command !== "seed" &&
+  (!isReal(env.PGLITE_DATA_DIR, "isDirectory") ||
+    realpathSync.native(env.PGLITE_DATA_DIR) !== env.PGLITE_DATA_DIR)
+) {
+  refuse(`${env.PGLITE_DATA_DIR} isn't a real folder (a link?). Nothing was opened.`);
 }
 const node = (...args) => {
   const run = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit", env });
