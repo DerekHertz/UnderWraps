@@ -3,8 +3,15 @@
 // on one exact commit, in a git worktree under F:\gate\UnderWraps with its own node_modules, .next,
 // temp folder and test output, and a throwaway Postgres cluster for the real-Postgres tests.
 //
-//   pnpm gate <ref|sha|pr-number> [--clean] [--work-root <dir>]   gate that commit
-//   pnpm gate --clean [--work-root <dir>]                          remove leftover build output
+//   pnpm gate <ref|sha|pr-number> [--clean] [--post-status] [--work-root <dir>]   gate that commit
+//   pnpm gate --clean [--work-root <dir>]                                         remove leftover build output
+//
+// --post-status (off by default) posts the result to GitHub as the commit status gate/underwraps
+// on DerekHertz/UnderWraps (GATE_REPO): pending when the run starts, then success or failure, or
+// error when the run is interrupted or crashes. It uses the gh CLI's own sign-in and refuses to
+// start when gh is missing or signed out, origin is another repository, or GitHub does not have the
+// commit. Success needs every step, cleanup included, to pass on the commit that was checked out.
+// A final status that could not be posted makes the gate exit 1.
 //
 // The work root (default F:\gate\UnderWraps) must be F:\gate\UnderWraps or a folder inside it.
 //
@@ -25,6 +32,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BASE_BRANCH,
+  CommitStatus,
   E2E_PORTS,
   OWNED,
   Processes,
@@ -39,8 +47,11 @@ import {
   gateEnv,
   gatePlan,
   gateSpawnSync,
+  ghRunner,
   gitRunner,
   lockName,
+  minutes,
+  parseArgs,
   pgTool,
   portHolders,
   prepareWorkRoot,
@@ -59,22 +70,6 @@ import {
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_WORK_ROOT = "F:\\gate\\UnderWraps";
 const STEP_TIMEOUT_MS = 40 * 60 * 1000;
-
-function parseArgs(argv) {
-  const args = { clean: false, workRoot: DEFAULT_WORK_ROOT, target: null };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--") continue;
-    else if (a === "--clean") args.clean = true;
-    else if (a === "--work-root") args.workRoot = argv[++i] ?? "";
-    else if (a.startsWith("-")) throw new Refusal(`unknown option ${a}`);
-    else if (args.target) throw new Refusal(`unexpected argument ${a}`);
-    else if (!/^[\w./@^~-]+$/.test(a)) throw new Refusal(`not a ref, SHA or PR number: ${a}`);
-    else args.target = a;
-  }
-  if (!args.target && !args.clean) throw new Refusal("give a ref, SHA or PR number, or --clean");
-  return args;
-}
 
 /** The user's and machine's saved PLAYWRIGHT_BROWSERS_PATH and npm_config_cache. */
 function machineEnv(env) {
@@ -139,9 +134,6 @@ function gatePaths(root) {
   };
 }
 
-const minutes = (ms) =>
-  `${Math.floor(ms / 60000)}m${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`;
-
 /** Removes the worktree (node_modules, .next, test output), temp folder and Postgres data. */
 async function removeBuildOutput(gate) {
   checkOwned(gate.paths.root, OWNED);
@@ -153,9 +145,10 @@ async function removeBuildOutput(gate) {
 
 async function runGate(args, gate) {
   const { paths, git } = gate;
-  const t0 = Date.now();
+  const t0 = gate.t0;
   const sha = resolveCommit(args.target, git);
   const base = resolveBase(git);
+  await gate.status.start(sha);
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "");
   const logsDir = path.join(paths.logs, `${sha.slice(0, 8)}-${stamp}`);
   fs.mkdirSync(logsDir, { recursive: true });
@@ -163,7 +156,7 @@ async function runGate(args, gate) {
     `gate ${args.target} -> ${sha}\n  base     origin ${BASE_BRANCH} -> ${base}\n  worktree ${paths.wt}\n  logs     ${logsDir}`,
   );
 
-  const results = [];
+  const results = gate.results;
   const record = (r) => {
     results.push(r);
     console.log(summarize([r]).lines[0]);
@@ -241,7 +234,7 @@ async function runGate(args, gate) {
   }
 
   try {
-    checkHead(paths.wt, sha, git);
+    gate.head = checkHead(paths.wt, sha, git);
     record({ id: "commit", exitCode: 0, ms: 0 });
   } catch (e) {
     console.log(`  ${e.message}`);
@@ -274,7 +267,7 @@ async function main(argv) {
   let args;
   let root;
   try {
-    args = parseArgs(argv);
+    args = parseArgs(argv, DEFAULT_WORK_ROOT);
     if (process.platform !== "win32") {
       checkWorkRoot(args.workRoot);
       throw new Refusal("the gate runs on Windows (work root under F:\\gate\\UnderWraps)");
@@ -319,7 +312,19 @@ async function main(argv) {
     pgSetupLog,
     procs: new Processes({ env }),
     git: gitRunner(SCRIPT_DIR, env),
+    status: new CommitStatus({ enabled: args.postStatus, gh: ghRunner(env) }),
+    results: [],
+    head: null,
+    t0: Date.now(),
   };
+  try {
+    await gate.status.check();
+    if (args.postStatus) gate.status.checkOrigin(gate.git(["remote", "get-url", "origin"]));
+  } catch (e) {
+    console.error(`merge-gate: ${e.message}`);
+    await release();
+    return 2;
+  }
   // The setup and server logs move into the run's logs folder once there is one.
   gate.pg = new ThrowawayPostgres({
     dir: paths.pg,
@@ -359,7 +364,10 @@ async function main(argv) {
   };
 
   const interrupted = async () => {
+    // Claimed before cleanup, so a run that fails because cleanup killed it posts error, not failure.
+    const abandoned = gate.status.abandon();
     for (const p of await gate.cleanup()) console.error(`merge-gate: ${p}`);
+    await abandoned;
     await release();
     process.exit(130);
   };
@@ -367,6 +375,7 @@ async function main(argv) {
   process.once("SIGTERM", interrupted);
 
   let code;
+  let crashed = false;
   try {
     gate.git(["rev-parse", "--show-toplevel"]);
     if (args.target) code = await runGate(args, gate);
@@ -378,10 +387,19 @@ async function main(argv) {
   } catch (e) {
     console.error(`merge-gate: ${e.message}`);
     code = e instanceof Refusal ? 2 : 1;
+    crashed = true;
   } finally {
     const problems = await gate.cleanup();
     for (const p of problems) console.error(`merge-gate: ${p}`);
     if (problems.length && !code) code = 1;
+    if (problems.length) gate.results.push({ id: "cleanup", exitCode: 1, ms: 0 });
+    code = await gate.status.finish({
+      code,
+      crashed,
+      results: gate.results,
+      head: gate.head,
+      ms: Date.now() - gate.t0,
+    });
     await release();
   }
   return code;
