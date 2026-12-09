@@ -379,6 +379,77 @@ describe("merge gate: commit identity (3)", { timeout: 60_000 }, () => {
     expect(() => resolveBase(gitRunner(shallow, testEnv()))).toThrow(/shallow/);
   });
 
+  /** A script that records its PID in `dir`\pids and idles for 20 s, ignoring its arguments. */
+  function stall(dir: string) {
+    const script = join(dir, "stall.js");
+    const pidFile = join(dir, "pids");
+    fs.writeFileSync(
+      script,
+      `require("fs").appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");\nsetTimeout(() => {}, 20000);\n`,
+    );
+    const pids = () =>
+      fs.existsSync(pidFile)
+        ? fs.readFileSync(pidFile, "utf8").split("\n").filter(Boolean).map(Number)
+        : [];
+    return { script, pids };
+  }
+
+  it("a git call that does not finish fails at its deadline, allowFail or not (DER-96)", () => {
+    const dir = tempDir();
+    const hang = stall(dir);
+    const git = gitRunner(dir, testEnv(), {
+      deadlineMs: 1000,
+      command: [process.execPath, hang.script],
+    });
+    const t0 = Date.now();
+    try {
+      expect(() => git(["ls-remote", "origin", "refs/heads/main"])).toThrow(
+        "git ls-remote origin refs/heads/main did not finish within 1s",
+      );
+      expect(() => git(["cat-file", "-e", "x"], { allowFail: true })).toThrow(
+        /did not finish within 1s/,
+      );
+    } finally {
+      started.push(...hang.pids());
+    }
+    expect(Date.now() - t0).toBeLessThan(15_000);
+  });
+
+  it("resolveBase fails when ls-remote hangs, and the stalled transport is killed (DER-96)", async () => {
+    const dir = tempDir();
+    const hang = stall(dir);
+    const work = join(dir, "work");
+    g(dir, "init", "--quiet", "-b", "main", work);
+    g(work, "remote", "add", "origin", "ssh://gate.invalid/x.git");
+    const node = process.execPath.replace(/\\/g, "/");
+    const env = withVars(testEnv(), {
+      GIT_SSH_COMMAND: `"${node}" "${hang.script.replace(/\\/g, "/")}"`,
+      GIT_SSH_VARIANT: "simple",
+    });
+    const t0 = Date.now();
+    try {
+      expect(() => resolveBase(gitRunner(work, env, { deadlineMs: 3000 }))).toThrow(
+        "git ls-remote origin refs/heads/main refs/heads/main^{} did not finish within 3s",
+      );
+    } finally {
+      started.push(...hang.pids());
+    }
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(hang.pids().length).toBe(1);
+    if (onWindows) {
+      await new Promise((r) => setTimeout(r, 500));
+      expect(hang.pids().filter(alive)).toEqual([]);
+    }
+  });
+
+  it("git under the gate's env ignores replace refs (DER-96)", () => {
+    const { work, a, b } = repos();
+    g(work, "fetch", "--quiet", "origin");
+    g(work, "replace", b, a);
+    expect(g(work, "log", "-1", "--format=%s", b)).toBe("A");
+    expect(gitRunner(work, testEnv())(["log", "-1", "--format=%s", b])).toBe("B");
+  });
+
   /**
    * A clone whose origin's main has this repo's drizzle/ and whose stale origin/main predates it,
    * and a PR commit on top of main made by `change` (run in the clone). The clone's package.json
@@ -558,10 +629,22 @@ describe("merge gate: environment (4, 11)", () => {
       NEXT_TELEMETRY_DISABLED: "1",
       FORCE_COLOR: "0",
       GIT_TERMINAL_PROMPT: "0",
+      GIT_NO_REPLACE_OBJECTS: "1",
       TEMP: tmpDir,
       TMP: tmpDir,
       TMPDIR: tmpDir,
     });
+  });
+
+  it("turns git replace refs off in every child's env (DER-96)", () => {
+    const dir = tempDir();
+    const env = withVars(gateEnv(process.env, { tmpDir: dir }), { EXTRA: "1" });
+    const r = gateSpawnSync(
+      process.execPath,
+      ["-e", "process.stdout.write(process.env.GIT_NO_REPLACE_OBJECTS ?? 'unset')"],
+      { env, encoding: "utf8" },
+    );
+    expect(r.stdout).toBe("1");
   });
 
   it("reads PATH entries as cmd.exe does before dropping other node_modules\\.bin", () => {
@@ -1100,14 +1183,16 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
   /** When the fake cluster started, in seconds (postmaster.pid's third line). */
   const STARTED = 1_765_000_000;
   const POSTGRES_EXE = "C:\\Program Files\\PostgreSQL\\15\\bin\\postgres.exe";
-  type Info = { exe: string; created: number } | null;
+  /** A process, none ("not running"), or "fail": the lookup itself failed. */
+  type Info = { exe: string; created: number } | null | "fail";
 
   /**
-   * A fake pg_ctl: answers from `codes` by subcommand (null: it could not start) and records calls.
-   * The process table has PID 123 as the gate's own postgres.exe, started at STARTED.
+   * A fake pg_ctl: answers from `codes` by subcommand (null: it could not start; "timeout": it did
+   * not finish by its deadline) and records calls. The process table has PID 123 as the gate's own
+   * postgres.exe, started at STARTED.
    */
   function fakePg(
-    codes: Record<string, number | null>,
+    codes: Record<string, number | null | "timeout">,
     { port = 54329, initdb = undefined as ((data: string) => void) | undefined } = {},
   ) {
     const calls: string[] = [];
@@ -1128,7 +1213,10 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
       },
       freePort: async () => port,
       postgresExe: POSTGRES_EXE,
-      processInfo: async (pid: number) => (pid === 123 ? info : null),
+      processInfo: async (pid: number) => {
+        if (info === "fail") throw new Error("could not look up pid 123: PowerShell exited 1");
+        return pid === 123 ? info : null;
+      },
     });
     /** A postmaster.pid as Postgres writes it: PID, data folder, start time, port, and the rest. */
     const running = ({ dataDir = data.replace(/\\/g, "/"), stamp = STARTED } = {}) => {
@@ -1149,6 +1237,17 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
     await new Promise((r) => server.close(r));
     return port;
   }
+  /** Runs `fn` with a port on PG_HOST that accepts connections. */
+  async function withOpenPort(fn: (port: number) => Promise<void>) {
+    const server = net.createServer();
+    await new Promise<void>((r) => server.listen(0, PG_HOST, () => r()));
+    try {
+      await fn((server.address() as net.AddressInfo).port);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  }
+  const rejects = (p: () => Promise<unknown>) => Promise.resolve().then(p);
 
   it("binds and connects on 127.0.0.1 only", () => {
     expect(PG_HOST).toBe("127.0.0.1");
@@ -1264,6 +1363,90 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
       await new Promise((r) => server.close(r));
     }
   });
+
+  it("a pg_ctl stop that timed out fails cleanup though status then says 3 and the port is open (DER-96)", async () => {
+    await withOpenPort(async (port) => {
+      const { pg, dir, running } = fakePg({ stop: "timeout", status: 3 }, { port });
+      await pg.start();
+      running();
+      const error = await pg.stop();
+      expect(error).toMatch(/pg_ctl stop .* did not finish within 90s/);
+      expect(error).toMatch(new RegExp(`port ${port} is still open`));
+      expect(error).toMatch(/still be running/);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/did not finish within 90s/);
+      expect(fs.existsSync(join(dir, "data", "postmaster.pid"))).toBe(true);
+    });
+  });
+
+  it("a pg_ctl stop that timed out fails cleanup even when the port is then closed (DER-96)", async () => {
+    const { pg, running } = fakePg({ stop: "timeout", status: 3 }, { port: await closedPort() });
+    await pg.start();
+    running();
+    expect(await pg.stop()).toMatch(/pg_ctl stop .* did not finish within 90s/);
+  });
+
+  it("a pg_ctl status that timed out fails cleanup (DER-96)", async () => {
+    const { pg, running } = fakePg({ status: "timeout" }, { port: await closedPort() });
+    await pg.start();
+    running();
+    expect(await pg.stop()).toMatch(/pg_ctl status did not finish within 15s/);
+  });
+
+  it("status 3 is no proof while the gate's port is open; the data folder stays (DER-96)", async () => {
+    await withOpenPort(async (port) => {
+      const { pg, dir, running } = fakePg({ stop: 0, status: 3 }, { port });
+      await pg.start();
+      running();
+      expect(await pg.stop()).toMatch(new RegExp(`port ${port} is still open`));
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/still open/);
+      expect(fs.existsSync(join(dir, "data"))).toBe(true);
+    });
+  });
+
+  it("checks the port before removing a stale postmaster.pid; a second reset still keeps the data (DER-96)", async () => {
+    await withOpenPort(async (port) => {
+      const { pg, calls, data, running, setProcess } = fakePg({ status: 3 }, { port });
+      running();
+      fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+      setProcess(null);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/still be running/);
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/still be running/);
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+      expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+      expect(calls).toEqual([]);
+    });
+  });
+
+  it.each([
+    ["the process lookup failed", "fail" as const],
+    ["the PID's program is one Windows does not show", { exe: "", created: STARTED * 1000 + 300 }],
+  ])(
+    "keeps postmaster.pid and the data folder when it cannot tell: %s (DER-96)",
+    async (_name, proc) => {
+      const { pg, calls, data, running, setProcess } = fakePg(
+        { status: 3 },
+        { port: await closedPort() },
+      );
+      running();
+      fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+      setProcess(proc);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/cannot tell/);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/cannot tell/);
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+      expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.runIf(onWindows)(
+    "a process lookup that fails or times out throws, never says 'not running' (DER-96)",
+    async () => {
+      await expect(processInfo(process.pid, testEnv(), 1)).rejects.toThrow(/did not finish/);
+      const noPath = withVars(testEnv(), { PATH: "", Path: "" });
+      await expect(processInfo(process.pid, noPath)).rejects.toThrow(/could not look up/);
+    },
+  );
 
   it("refuses a data folder with a postgresql.conf but no PG_VERSION, running no pg_ctl", async () => {
     const configOnly = (data: string) => {

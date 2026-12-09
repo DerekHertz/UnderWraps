@@ -499,6 +499,8 @@ export function gateEnv(base, { tmpDir, checkout = null, noHooks = null, machine
     NEXT_TELEMETRY_DISABLED: "1",
     FORCE_COLOR: "0",
     GIT_TERMINAL_PROMPT: "0",
+    // A replace ref (refs/replace/*) could change the commit, tree or merge base git reports.
+    GIT_NO_REPLACE_OBJECTS: "1",
     TEMP: tmpDir,
     TMP: tmpDir,
     TMPDIR: tmpDir,
@@ -618,15 +620,35 @@ function hooksPath(env) {
 
 // ---------------------------------------------------------------- git
 
+/** Each git call's deadline; a fetch or a checkout gets the longer one. */
+export const GIT_DEADLINE_MS = 2 * 60_000;
+const GIT_LONG_DEADLINE_MS = 10 * 60_000;
+
 /**
  * Runs git in `cwd` with `env`; throws a Refusal on failure unless `allowFail`. Before each call the
- * env's hooks folder must pass checkNoHooks.
+ * env's hooks folder must pass checkNoHooks. A call that does not finish within its deadline is
+ * killed with what it started, and throws "did not finish within Ns" even with `allowFail`.
+ * `command` replaces "git" (tests).
  */
-export function gitRunner(cwd, env) {
-  return (args, { allowFail = false } = {}) => {
+export function gitRunner(cwd, env, { deadlineMs = GIT_DEADLINE_MS, command = ["git"] } = {}) {
+  return (args, { allowFail = false, long = false } = {}) => {
     const hooks = hooksPath(env);
     if (hooks) checkNoHooks(hooks);
-    const r = gateSpawnSync("git", args, { cwd, env, encoding: "utf8" });
+    const ms = long ? Math.max(deadlineMs, GIT_LONG_DEADLINE_MS) : deadlineMs;
+    const [exe, ...lead] = command;
+    const started = Date.now();
+    const r = gateSpawnSync(exe, [...lead, ...args], {
+      cwd,
+      env,
+      encoding: "utf8",
+      timeout: ms,
+      // Its own process group off Windows, so the whole group can be killed.
+      detached: !isWindows,
+    });
+    if (/** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code === "ETIMEDOUT") {
+      killStarted(r.pid, started, env);
+      throw new Error(`git ${args.join(" ")} did not finish within ${Math.round(ms / 1000)}s`);
+    }
     if (r.status !== 0) {
       if (allowFail) return null;
       throw new Refusal(`git ${args.join(" ")}: ${(r.stderr || r.error?.message || "").trim()}`);
@@ -650,7 +672,7 @@ function remoteSha(git, ref) {
 function ensureCommit(sha, git) {
   const present = () => git(["cat-file", "-e", `${sha}^{commit}`], { allowFail: true }) !== null;
   if (!present()) {
-    git(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", sha]);
+    git(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", sha], { long: true });
     if (!present()) throw new Refusal(`fetched ${sha} from origin but it is not a commit`);
   }
   return sha;
@@ -713,16 +735,19 @@ export function checkHead(wt, sha, git) {
 export function addCheckout(paths, sha, git) {
   checkNoHooks(paths.noHooks, { create: true });
   fs.writeFileSync(paths.marker, JSON.stringify({ path: paths.wt, sha }) + "\n");
-  git([
-    "-c",
-    `core.hooksPath=${paths.noHooks}`,
-    "worktree",
-    "add",
-    "--quiet",
-    "--detach",
-    paths.wt,
-    sha,
-  ]);
+  git(
+    [
+      "-c",
+      `core.hooksPath=${paths.noHooks}`,
+      "worktree",
+      "add",
+      "--quiet",
+      "--detach",
+      paths.wt,
+      sha,
+    ],
+    { long: true },
+  );
   checkHead(paths.wt, sha, git);
 }
 
@@ -940,6 +965,14 @@ export class ProcessTree {
   }
 }
 
+/** PowerShell that writes one listing line of every process (see parseSnapshot). */
+const LIST_PROCESSES = `$rows = foreach ($p in Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate) {
+    if ($p.CreationDate) {
+      '{0},{1},{2}' -f $p.ProcessId, $p.ParentProcessId, ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()
+    }
+  }
+  [Console]::Out.WriteLine('S ' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ' ' + ($rows -join ';'))`;
+
 /** Parses one watcher line: `S <ms> <pid>,<ppid>,<created ms>;...`. @returns {Snapshot | null} */
 export function parseSnapshot(line) {
   const m = /^S (\d+) ?(.*)$/.exec(line.trim());
@@ -960,12 +993,7 @@ export function parseSnapshot(line) {
 export function startWatcher(env, { intervalMs = 1000 } = {}) {
   const [command, args] = powershell(`$ProgressPreference = 'SilentlyContinue'
 while ($true) {
-  $rows = foreach ($p in Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate) {
-    if ($p.CreationDate) {
-      '{0},{1},{2}' -f $p.ProcessId, $p.ParentProcessId, ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()
-    }
-  }
-  [Console]::Out.WriteLine('S ' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ' ' + ($rows -join ';'))
+  ${LIST_PROCESSES}
   [Console]::Out.Flush()
   if (-not (Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue)) { exit }
   Start-Sleep -Milliseconds ${intervalMs}
@@ -1020,8 +1048,14 @@ while ($true) {
  */
 async function killTracked(entries, env, deadlineMs) {
   if (!entries.length) return true;
+  const [command, args] = killTrackedCommand(entries);
+  return (await runBounded(command, args, { env, deadlineMs })).status === 0;
+}
+
+/** @param {Tracked[]} entries */
+function killTrackedCommand(entries) {
   const list = entries.flatMap((e) => [e.pid, e.created]).join(",");
-  const [command, args] = powershell(`$ErrorActionPreference = 'SilentlyContinue'
+  return powershell(`$ErrorActionPreference = 'SilentlyContinue'
 $l = @(${list})
 for ($i = 0; $i -lt $l.Count; $i += 2) {
   $p = Get-Process -Id $l[$i]
@@ -1031,7 +1065,32 @@ for ($i = 0; $i -lt $l.Count; $i += 2) {
     if ([Math]::Abs($created - $l[$i + 1]) -le 1) { $p.Kill() }
   }
 }`);
-  return (await runBounded(command, args, { env, deadlineMs })).status === 0;
+}
+
+/**
+ * After a synchronous call timed out and its process `pid` (started at `started`) was killed: kills
+ * what it started before it died, found by parent PID and creation time as ProcessTree does. Off
+ * Windows it kills the call's process group. Best effort, each helper with its own deadline.
+ */
+function killStarted(pid, started, env) {
+  if (!pid) return;
+  if (!isWindows) {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {}
+    return;
+  }
+  const tree = new ProcessTree();
+  tree.gone(tree.addRoot(pid, started - 100), Date.now());
+  const [list, listArgs] = powershell(LIST_PROCESSES);
+  const r = gateSpawnSync(list, listArgs, { env, encoding: "utf8", timeout: 15_000 });
+  const snap = parseSnapshot(r.stdout ?? "");
+  if (!snap) return;
+  tree.update(snap);
+  const live = tree.live();
+  if (!live.length) return;
+  const [kill, killArgs] = killTrackedCommand(live);
+  gateSpawnSync(kill, killArgs, { env, stdio: "ignore", timeout: 15_000 });
 }
 
 /**
@@ -1329,21 +1388,33 @@ export function pgTool(command, env, log) {
 
 /**
  * The executable path and creation time (ms since epoch) of the live process `pid`, from
- * Win32_Process, or null when there is none or the listing failed. Reads only; signals nothing.
+ * Win32_Process, or null when the listing says there is none. Throws when the listing failed, did
+ * not finish or gave no creation time: that is not "not running". Reads only; signals nothing.
  * An executable Windows will not show (another user's process) comes back as "".
  * @returns {Promise<{ exe: string, created: number } | null>}
  */
 export async function processInfo(pid, env, deadlineMs = 15_000) {
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  const [command, args] = powershell(`$ErrorActionPreference = 'SilentlyContinue'
+  const [command, args] = powershell(`$ErrorActionPreference = 'Stop'
 $p = Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}"
-if ($p -and $p.CreationDate) {
-  [Console]::Out.WriteLine(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds().ToString() + '|' + $p.ExecutablePath)
+if (-not $p) { [Console]::Out.WriteLine('NONE') }
+elseif (-not $p.CreationDate) { [Console]::Out.WriteLine('NO-START-TIME') }
+else {
+  [Console]::Out.WriteLine('P|' + ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds().ToString() + '|' + $p.ExecutablePath)
 }`);
   const r = await runBounded(command, args, { env, deadlineMs });
-  const m = /^(\d+)\|(.*)$/m.exec(r.stdout.trim());
-  if (r.status !== 0 || !m) return null;
-  return { exe: m[2].trim(), created: Number(m[1]) };
+  const out = r.stdout.trim();
+  const m = /^P\|(\d+)\|(.*)$/m.exec(out);
+  if (r.status === 0 && out === "NONE") return null;
+  if (r.status === 0 && m) return { exe: m[2].trim(), created: Number(m[1]) };
+  const why = r.timedOut
+    ? `did not finish within ${Math.round(deadlineMs / 1000)}s`
+    : r.status === null
+      ? "PowerShell could not run"
+      : r.status === 0
+        ? `it gave ${out.slice(0, 40) || "nothing"}`
+        : `PowerShell exited ${r.status}`;
+  throw new Error(`could not look up pid ${pid}: ${why}`);
 }
 
 /** How far a postmaster's creation time may be from postmaster.pid's start time (whole seconds). */
@@ -1371,8 +1442,12 @@ function described(status, deadlineMs) {
  *
  * Nothing is signalled until postmaster.pid proves the cluster is the gate's own: its PID is a live
  * process whose executable is `postgresExe`, created at the file's start time, and the file names
- * this data folder. Otherwise the file is stale: it is removed and nothing is signalled.
- * `processInfo(pid)` gives a live process's `{ exe, created }` or null.
+ * this data folder. A file that is provably not that is stale: it is removed, signalling nothing,
+ * but only once nothing accepts connections on its port. When the gate cannot tell (the process
+ * lookup failed, the program is hidden), the file and the data folder are kept and the stop fails.
+ * The cluster is down only when the port is closed too, and a pg_ctl that timed out is a failure.
+ * `processInfo(pid)` gives a live process's `{ exe, created }`, null when there is none, and
+ * throws when it cannot tell.
  */
 export class ThrowawayPostgres {
   /**
@@ -1427,9 +1502,11 @@ export class ThrowawayPostgres {
   }
 
   /**
-   * What postmaster.pid says: "none" (no file), "ours" (the proven, live cluster) or "stale" (with
-   * why). Sets the port from the file when none is known.
-   * @returns {Promise<{ state: "none" } | { state: "ours", pid: number } | { state: "stale", why: string }>}
+   * What postmaster.pid says: "none" (no file), "ours" (the proven, live cluster), "stale" (provably
+   * not a live postmaster of this folder, with why) or "unknown" (the gate cannot tell, with why).
+   * Sets the port from the file when none is known.
+   * @returns {Promise<{ state: "none" } | { state: "ours", pid: number }
+   *   | { state: "stale" | "unknown", why: string }>}
    */
   async #identify() {
     let text;
@@ -1449,48 +1526,73 @@ export class ThrowawayPostgres {
     if (!dataLine || !samePath(path.resolve(dataLine), real)) {
       return stale(`it names the data folder ${dataLine || "(none)"}, not ${real}`);
     }
-    const stamp = Number(stampLine);
-    if (!Number.isFinite(stamp)) return stale("it has no start time");
-    if (!this.postgresExe) return stale("the gate's postgres.exe is unknown");
-    const proc = await this.info(pid);
-    if (!proc) return stale(`pid ${pid} is not running`);
-    if (!proc.exe || !samePath(path.resolve(proc.exe), path.resolve(this.postgresExe))) {
-      return stale(
-        `pid ${pid} is ${proc.exe || "a program Windows does not show"}, not ${this.postgresExe}`,
-      );
+    let proc;
+    try {
+      proc = await this.info(pid);
+    } catch (e) {
+      return { state: "unknown", why: e.message };
     }
+    if (!proc) return stale(`pid ${pid} is not running`);
+    const stamp = Number(stampLine);
+    if (!Number.isFinite(stamp)) return { state: "unknown", why: "it has no start time" };
     if (Math.abs(proc.created - stamp * 1000) > START_TOLERANCE_MS) {
       return stale(
         `pid ${pid} started at ${new Date(proc.created).toISOString()}, not ${new Date(stamp * 1000).toISOString()}`,
       );
     }
+    if (!this.postgresExe) return { state: "unknown", why: "the gate's postgres.exe is unknown" };
+    if (!proc.exe)
+      return { state: "unknown", why: `pid ${pid} is a program Windows does not show` };
+    if (!samePath(path.resolve(proc.exe), path.resolve(this.postgresExe))) {
+      return stale(`pid ${pid} is ${proc.exe}, not ${this.postgresExe}`);
+    }
     return { state: "ours", pid };
   }
 
   /**
-   * Proof the cluster is down. After a stale postmaster.pid was removed: nothing accepts connections
-   * on its port (pg_ctl status would say "not running" from the missing file alone). Otherwise:
-   * pg_ctl status says not running (3), or there is no postmaster.pid and nothing accepts
-   * connections on the port. Anything else, a status that could not run included, is not proof.
+   * Why the cluster is not proven down, or null when it is. Proof needs nothing accepting
+   * connections on its port and, unless a stale postmaster.pid was just removed (pg_ctl status
+   * would say "not running" from the missing file alone), pg_ctl status saying not running (3) or no
+   * postmaster.pid. A status that timed out, says running or could not run (with the file there) is
+   * not proof.
    */
-  async #down(staleRemoved) {
+  async #notDown(staleRemoved) {
     if (!staleRemoved) {
       const status = await this.#pgCtl("status", ["status", "-D", this.data]);
-      if (status === 3) return true;
-      if (status === 0) return false;
+      if (status === "timeout") return `pg_ctl status ${described(status, this.deadlines.status)}`;
+      if (status === 0) return "pg_ctl status says it is running";
+      if (status !== 3 && fs.existsSync(this.#pidFile)) {
+        return `pg_ctl status ${described(status, this.deadlines.status)} with postmaster.pid there`;
+      }
     }
-    if (fs.existsSync(this.#pidFile) || this.port === null) return false;
-    return !(await portOpen(this.port));
+    if (this.port === null) return "its port is unknown";
+    if (await portOpen(this.port)) return `port ${this.port} is still open`;
+    return null;
   }
 
-  /** Stops the proven cluster, or removes a stale postmaster.pid; an error message unless down. */
+  /** Why the cluster may still be running, for a stop that left postmaster.pid and the data alone. */
+  #kept(why) {
+    return `${why}; kept postmaster.pid and ${this.dir}, signalled nothing; the cluster may still be running (port ${this.port ?? "unknown"})`;
+  }
+
+  /**
+   * Stops the proven cluster, or removes a stale postmaster.pid once its port is closed; an error
+   * message unless the cluster is proven down and no pg_ctl timed out.
+   */
   async #stop() {
     let stop = null;
     let staleRemoved = false;
+    let notDown;
     try {
       this.#checkDataDir();
       const found = await this.#identify();
-      if (found.state === "stale") {
+      if (found.state === "unknown") {
+        return this.#kept(`cannot tell whose postmaster.pid this is (${found.why})`);
+      } else if (found.state === "stale") {
+        if (this.port === null || (await portOpen(this.port))) {
+          const port = this.port === null ? "its port is unknown" : `port ${this.port} is open`;
+          return this.#kept(`postmaster.pid is stale (${found.why}) but ${port}`);
+        }
         this.guard();
         this.log(`postmaster.pid is stale (${found.why}); removed it, signalled nothing`);
         fs.rmSync(this.#pidFile, { force: true });
@@ -1507,24 +1609,30 @@ export class ThrowawayPostgres {
           String(PG_WAIT_SECONDS),
         ]);
       }
-      if (await this.#down(staleRemoved)) return null;
+      notDown = await this.#notDown(staleRemoved);
     } catch (e) {
       return e.message;
     }
+    if (!notDown && stop !== "timeout") return null;
     const what =
       stop === null
         ? "no proven postmaster to stop"
         : `pg_ctl stop -D ${this.data} ${described(stop, this.deadlines.stop)}`;
-    return `${what}; the cluster may still be running (port ${this.port ?? "unknown"})`;
+    return `${what}${notDown ? `; ${notDown}` : ""}; the cluster may still be running (port ${this.port ?? "unknown"})`;
   }
 
-  /** Stops a cluster an earlier gate left running in `dir`, then removes `dir`. */
+  /**
+   * Stops a cluster an earlier gate left running in `dir`, then removes `dir`; removes nothing while
+   * the cluster is not proven down or the gate's port is open.
+   */
   async reset() {
     this.guard();
     if (fs.existsSync(this.#pidFile)) {
       this.#checkDataDir();
       const error = await this.#stop();
       if (error) throw new Error(error);
+    } else if (this.port !== null && (await portOpen(this.port))) {
+      throw new Error(`port ${this.port} is still open; kept ${this.dir}`);
     }
     fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
     this.port = null;
