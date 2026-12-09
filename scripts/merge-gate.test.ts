@@ -34,8 +34,10 @@ import {
   processInfo,
   prepareWorkRoot,
   removeCheckout,
+  resolveBase,
   resolveCommit,
   runStep,
+  stepVars,
   summarize,
   toolDrift,
   withVars,
@@ -110,11 +112,99 @@ describe("merge gate: CI steps (1, 2)", () => {
       "lint",
       "format:check",
       "typecheck",
+      "check:migrations",
       "test",
       "browsers",
       "test:e2e",
     ]);
     expect(gatePlan()[0].command).toBe(INSTALL);
+  });
+
+  it("pins the Migration guard job: full-history checkout, its command and base ref", () => {
+    const job = CI_PIN.find((j) => j.job === "migrations");
+    expect(job).toMatchObject({
+      if: "github.event_name == 'pull_request' && github.event.pull_request.draft != true",
+      runsOn: "ubuntu-latest",
+    });
+    expect(job?.steps?.map((s) => s.step)).toEqual([
+      { uses: "actions/checkout", with: { "fetch-depth": 0 } },
+      { uses: "./.github/actions/setup" },
+      {
+        run: "pnpm check:migrations",
+        env: { MIGRATIONS_BASE_REF: "origin/${{ github.base_ref }}" },
+      },
+    ]);
+    expect(CI_PIN.map((j) => j.job)).toEqual([
+      "lint",
+      "typecheck",
+      "unit",
+      "migrations",
+      "e2e",
+      "verify",
+    ]);
+  });
+
+  it("runs check:migrations after the static checks and before the unit tests, base ref set", () => {
+    const plan = gatePlan();
+    const ids = plan.map((s: { id: string }) => s.id);
+    const at = ids.indexOf("check:migrations");
+    expect(at).toBeGreaterThan(ids.indexOf("typecheck"));
+    expect(at).toBeGreaterThan(ids.indexOf("format:check"));
+    expect(at).toBeLessThan(ids.indexOf("test"));
+    expect(plan[at]).toEqual({
+      id: "check:migrations",
+      job: "migrations",
+      command: "pnpm check:migrations",
+      dbEnv: [],
+      baseEnv: ["MIGRATIONS_BASE_REF"],
+      timeoutMs: 5 * 60_000,
+    });
+    const base = "b".repeat(40);
+    expect(stepVars(plan[at], { baseRef: base })).toEqual({ MIGRATIONS_BASE_REF: base });
+    expect(() => stepVars(plan[at], {})).toThrow(/base ref/);
+    const test = plan[ids.indexOf("test")];
+    expect(stepVars(test, { baseRef: base, dbUrl: "postgres://x" })).toEqual({
+      TEST_POSTGRES_URL: "postgres://x",
+    });
+    for (const s of plan.filter(
+      (p: { id: string }) => !["test", "check:migrations"].includes(p.id),
+    )) {
+      expect(stepVars(s, { baseRef: base })).toEqual({});
+    }
+  });
+
+  it.each([
+    [
+      "a changed command",
+      edited("- run: pnpm check:migrations\n", "- run: pnpm check:migrations x\n"),
+    ],
+    ["a shallow checkout", edited("fetch-depth: 0", "fetch-depth: 1")],
+    [
+      "a checkout without inputs",
+      withJob("migrations", (b) => edited("        with:\n          fetch-depth: 0\n", "", b)),
+    ],
+    [
+      "another base ref",
+      edited("MIGRATIONS_BASE_REF: origin/${{ github.base_ref }}", "MIGRATIONS_BASE_REF: origin/x"),
+    ],
+    [
+      "on pushes too",
+      edited(
+        "if: github.event_name == 'pull_request' && github.event.pull_request.draft != true",
+        "if: github.event.pull_request.draft != true",
+      ),
+    ],
+    [
+      "a dropped step",
+      withJob("migrations", (b) =>
+        edited("      - run: pnpm check:migrations\n", "      - run: echo skipped\n", b),
+      ),
+    ],
+  ])("reports drift in the Migration guard job: %s", (_name, text) => {
+    expect(workflowDrift(ci, setup)).toEqual([]);
+    const drift = workflowDrift(text, setup);
+    expect(drift.length).toBeGreaterThan(0);
+    expect(drift.every((p: string) => p.startsWith("migrations"))).toBe(true);
   });
 
   const step = "      - run: pnpm test\n";
@@ -272,6 +362,89 @@ describe("merge gate: commit identity (3)", { timeout: 60_000 }, () => {
     expect(fs.existsSync(join(work, ".git", "FETCH_HEAD"))).toBe(false);
     expect(g(work, "cat-file", "-t", b)).toBe("commit");
     expect(() => resolveCommit("no-such-branch", git)).toThrow(Refusal);
+  });
+
+  it("resolves the base branch on origin, fetching its history, never a stale origin/main", () => {
+    const { dir, work, a, b } = repos();
+    expect(g(work, "rev-parse", "origin/main")).toBe(a);
+    const git = gitRunner(work, testEnv());
+    expect(resolveBase(git)).toBe(b);
+    expect(g(work, "merge-base", a, b)).toBe(a);
+    expect(g(work, "rev-parse", "origin/main")).toBe(a); // no ref written
+    expect(fs.existsSync(join(work, ".git", "FETCH_HEAD"))).toBe(false);
+    expect(() => resolveBase(git, "no-such-branch")).toThrow(Refusal);
+    const shallow = join(dir, "shallow");
+    const url = `file://${join(dir, "origin.git").replace(/\\/g, "/")}`;
+    g(dir, "clone", "--quiet", "--depth", "1", url, shallow);
+    expect(() => resolveBase(gitRunner(shallow, testEnv()))).toThrow(/shallow/);
+  });
+
+  /**
+   * A clone whose origin's main has this repo's drizzle/ and whose stale origin/main predates it,
+   * and a PR commit on top of main made by `change` (run in the clone). The clone's package.json
+   * runs this repo's check-migrations.mjs, so the step runs the gate's command, `pnpm check:migrations`.
+   */
+  function migrationRepo(change: (work: string) => void) {
+    const dir = tempDir();
+    const origin = join(dir, "origin.git");
+    g(dir, "init", "--quiet", "--bare", "-b", "main", origin);
+    const work = join(dir, "work");
+    g(dir, "clone", "--quiet", origin, work);
+    g(work, "commit", "--quiet", "--allow-empty", "-m", "A");
+    g(work, "push", "--quiet", "origin", "HEAD:main");
+    const a = g(work, "rev-parse", "HEAD");
+    fs.cpSync(join(root, "drizzle"), join(work, "drizzle"), { recursive: true });
+    const script = join(root, "scripts", "check-migrations.mjs").replace(/\\/g, "/");
+    fs.writeFileSync(
+      join(work, "package.json"),
+      JSON.stringify({ private: true, scripts: { "check:migrations": `node "${script}"` } }),
+    );
+    g(work, "add", ".");
+    g(work, "commit", "--quiet", "-m", "B");
+    g(work, "push", "--quiet", "origin", "HEAD:main");
+    g(work, "update-ref", "refs/remotes/origin/main", a); // stale: no drizzle/ there
+    change(work);
+    g(work, "add", "-A");
+    g(work, "commit", "--quiet", "--allow-empty", "-m", "PR");
+    return { dir, work };
+  }
+
+  async function gateMigrationStep(work: string, dir: string) {
+    const env = testEnv();
+    const git = gitRunner(work, env);
+    const step = gatePlan().find((s: { id: string }) => s.id === "check:migrations")!;
+    const vars = stepVars(step, { baseRef: resolveBase(git) });
+    const logFile = join(dir, "check-migrations.log");
+    const result = await runStep(new Processes({ env, watch: null }), step.command, {
+      cwd: work,
+      env: withVars(env, vars),
+      logFile,
+      timeoutMs: step.timeoutMs,
+    });
+    return { result, log: fs.readFileSync(logFile, "utf8"), base: vars.MIGRATIONS_BASE_REF };
+  }
+
+  it("runs check:migrations on the commit against origin's main, not a stale origin/main", async () => {
+    const { dir, work } = migrationRepo((w) => fs.writeFileSync(join(w, "README.md"), "x\n"));
+    const { result, log, base } = await gateMigrationStep(work, dir);
+    expect(result.exitCode).toBe(0);
+    expect(log).toContain(`HEAD against ${base}`);
+    expect(log).toContain("New migrations: none");
+    expect(log).toContain("PASS");
+    expect(summarize([{ id: "check:migrations", ...result }]).exitCode).toBe(0);
+  });
+
+  it("fails the gate when check:migrations fails", async () => {
+    const { dir, work } = migrationRepo((w) => {
+      const first = fs.readdirSync(join(w, "drizzle")).find((f) => f.endsWith(".sql"))!;
+      fs.appendFileSync(join(w, "drizzle", first), "\nDROP TABLE items;\n");
+    });
+    const { result, log } = await gateMigrationStep(work, dir);
+    expect(result.exitCode).toBe(1);
+    expect(log).toContain("FAIL");
+    const summary = summarize([{ id: "check:migrations", ...result }]);
+    expect(summary.exitCode).toBe(1);
+    expect(summary.lines[0]).toMatch(/^FAIL {2}check:migrations .*exit 1/);
   });
 
   it("checks out with hooks off and verifies HEAD", () => {

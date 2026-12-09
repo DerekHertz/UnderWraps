@@ -6,6 +6,9 @@
 //   pnpm gate <ref|sha|pr-number> [--clean] [--work-root F:\gate\...]   gate that commit
 //   pnpm gate --clean [--work-root F:\gate\...]                          remove leftover build output
 //
+// check:migrations compares the commit with origin's main as it is now (CI's origin/<base_ref>),
+// fetched with its history into this clone by SHA; no ref is written.
+//
 // The commit's ci.yml, setup action, .nvmrc and packageManager must match the pins in
 // merge-gate-lib.mjs, and the local node and pnpm the pinned versions, or the gate fails before
 // installing anything. After a pass it removes the worktree's build output; after a failure it keeps
@@ -19,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  BASE_BRANCH,
   E2E_PORTS,
   OWNED,
   Processes,
@@ -40,8 +44,10 @@ import {
   prepareWorkRoot,
   processInfo,
   removeCheckout,
+  resolveBase,
   resolveCommit,
   runStep,
+  stepVars,
   summarize,
   toolDrift,
   withVars,
@@ -147,10 +153,13 @@ async function runGate(args, gate) {
   const { paths, git } = gate;
   const t0 = Date.now();
   const sha = resolveCommit(args.target, git);
+  const base = resolveBase(git);
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "");
   const logsDir = path.join(paths.logs, `${sha.slice(0, 8)}-${stamp}`);
   fs.mkdirSync(logsDir, { recursive: true });
-  console.log(`gate ${args.target} -> ${sha}\n  worktree ${paths.wt}\n  logs     ${logsDir}`);
+  console.log(
+    `gate ${args.target} -> ${sha}\n  base     origin ${BASE_BRANCH} -> ${base}\n  worktree ${paths.wt}\n  logs     ${logsDir}`,
+  );
 
   const results = [];
   const record = (r) => {
@@ -202,11 +211,10 @@ async function runGate(args, gate) {
       continue;
     }
     const log = path.join(logsDir, `${step.id.replace(/:/g, "-")}.log`);
-    let stepEnv = env;
+    let dbUrl = null;
     if (step.dbEnv.length) {
       try {
-        const url = await gate.pg.start();
-        stepEnv = withVars(env, Object.fromEntries(step.dbEnv.map((name) => [name, url])));
+        dbUrl = await gate.pg.start();
       } catch (e) {
         console.log(`  throwaway Postgres: ${e.message}`);
         record({ id: step.id, exitCode: null, ms: 0, log: gate.pgSetupLog.path });
@@ -217,9 +225,9 @@ async function runGate(args, gate) {
     }
     const result = await runStep(gate.procs, step.command, {
       cwd: paths.wt,
-      env: stepEnv,
+      env: withVars(env, stepVars(step, { baseRef: base, dbUrl })),
       logFile: log,
-      timeoutMs: STEP_TIMEOUT_MS,
+      timeoutMs: step.timeoutMs ?? STEP_TIMEOUT_MS,
     });
     record({ id: step.id, log, ...result });
     if (result.killFailed) return abort(`could not kill ${step.id} (pid ${result.killFailed})`);

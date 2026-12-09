@@ -34,20 +34,24 @@ const uses = (action, extra = {}, pinWith = false) => ({
   pinWith,
 });
 const CHECKOUT = uses("actions/checkout", {}, true);
+/** CI's base ref for a pull request; the gate supplies origin's default branch (resolveBase). */
+const BASE_REF = "origin/${{ github.base_ref }}";
 const SETUP = uses("./.github/actions/setup");
 const RUNNER = "ubuntu-latest";
 
 /**
  * @typedef {{ step: Record<string, unknown>, gate: string, pinWith?: boolean }} PinnedStep
- * @typedef {{ job: string, if: string, pushOnly?: boolean, runsOn?: string,
- *   services?: Record<string, unknown>, env?: Record<string, string>, steps?: PinnedStep[] }} PinnedJob
+ * @typedef {{ job: string, if: string, pushOnly?: boolean, runsOn?: string, early?: boolean,
+ *   timeoutMs?: number, services?: Record<string, unknown>, env?: Record<string, string>,
+ *   steps?: PinnedStep[] }} PinnedJob
  */
 
 /**
  * Every job in .github/workflows/ci.yml, in file order. A required job pins its `if`, runner,
- * services (image, env, ports and options), env and every step (checkout with its inputs: none);
+ * services (image, env, ports and options), env and every step (checkout with its inputs);
  * a push-only job pins only its `if`.
- * Anything else in the file is drift.
+ * Anything else in the file is drift. `early` jobs are the cheap static checks the gate runs
+ * before the others; `timeoutMs` is the gate's deadline for each of a job's steps (default 40 min).
  */
 /** @type {PinnedJob[]} */
 export const CI_PIN = [
@@ -55,9 +59,16 @@ export const CI_PIN = [
     job: "lint",
     if: DRAFTS,
     runsOn: RUNNER,
+    early: true,
     steps: [CHECKOUT, SETUP, run("pnpm lint"), run("pnpm format:check")],
   },
-  { job: "typecheck", if: DRAFTS, runsOn: RUNNER, steps: [CHECKOUT, SETUP, run("pnpm typecheck")] },
+  {
+    job: "typecheck",
+    if: DRAFTS,
+    runsOn: RUNNER,
+    early: true,
+    steps: [CHECKOUT, SETUP, run("pnpm typecheck")],
+  },
   {
     job: "unit",
     if: DRAFTS,
@@ -73,6 +84,19 @@ export const CI_PIN = [
     },
     env: { TEST_POSTGRES_URL: "postgres://postgres:postgres@localhost:5432/postgres" },
     steps: [CHECKOUT, SETUP, run("pnpm test")],
+  },
+  {
+    job: "migrations",
+    if: `github.event_name == 'pull_request' && ${DRAFTS}`,
+    runsOn: RUNNER,
+    early: true,
+    // CI gives the job 5 minutes; it reads only git.
+    timeoutMs: 5 * 60_000,
+    steps: [
+      uses("actions/checkout", { with: { "fetch-depth": 0 } }, true),
+      SETUP,
+      run("pnpm check:migrations", "run", { env: { MIGRATIONS_BASE_REF: BASE_REF } }),
+    ],
   },
   {
     job: "e2e",
@@ -237,28 +261,41 @@ export function toolDrift({ nvmrc, packageJson }, local, pin = TOOL_PIN) {
 }
 
 /**
+ * @typedef {{ id: string, job: string, command: string, dbEnv: string[], baseEnv: string[],
+ *   timeoutMs: number | null }} PlanStep
+ *   dbEnv: variables set to the throwaway cluster's URL; baseEnv: variables set to the base commit
+ */
+
+/**
  * The gate's steps, from the pins: the install, then each required job's `run` and `browsers`
- * steps in file order. Throws when the install or any required job has no step, so the gate can
- * never pass on less than CI runs.
+ * steps, the `early` jobs first, each group in file order. A step-level env is allowed only for
+ * CI's base ref, which the gate supplies (baseEnv). Throws when the install or any required job has
+ * no step, or a step needs an env the gate cannot give, so the gate never passes on less than CI runs.
  * @param {PinnedJob[]} [pin]
  * @param {PinnedStep[]} [setupPin]
+ * @returns {PlanStep[]}
  */
 export function gatePlan(pin = CI_PIN, setupPin = SETUP_PIN) {
   const steps = setupPin
     .filter((s) => s.gate === "install")
-    .map((s) => ({ id: "install", job: "setup", command: s.step.run, dbEnv: [] }));
-  for (const job of pin.filter((j) => !j.pushOnly)) {
+    .map((s) => planStep("install", "setup", s.step.run));
+  const required = pin.filter((j) => !j.pushOnly);
+  for (const job of [...required.filter((j) => j.early), ...required.filter((j) => !j.early)]) {
     const dbEnv = Object.hasOwn(job.services ?? {}, "postgres") ? Object.keys(job.env ?? {}) : [];
+    const timeoutMs = job.timeoutMs ?? null;
     for (const s of job.steps ?? []) {
       if (s.gate === "run") {
+        const env = /** @type {Record<string, string>} */ (s.step.env ?? {});
+        const other = Object.keys(env).filter((name) => env[name] !== BASE_REF);
+        if (other.length)
+          throw new Error(`the gate cannot supply ${other.join(", ")} for ${job.job}`);
         steps.push({
-          id: s.step.run.replace(/^pnpm /, ""),
-          job: job.job,
-          command: s.step.run,
+          ...planStep(s.step.run.replace(/^pnpm /, ""), job.job, s.step.run, timeoutMs),
           dbEnv,
+          baseEnv: Object.keys(env),
         });
       } else if (s.gate === "browsers") {
-        steps.push({ id: "browsers", job: job.job, command: BROWSERS, dbEnv: [] });
+        steps.push(planStep("browsers", job.job, BROWSERS, timeoutMs));
       }
     }
   }
@@ -267,6 +304,32 @@ export function gatePlan(pin = CI_PIN, setupPin = SETUP_PIN) {
   );
   if (missing.length) throw new Error(`the gate plan has no step for ${missing.join(", ")}`);
   return steps;
+}
+
+/** @returns {PlanStep} */
+const planStep = (id, job, command, timeoutMs = null) => ({
+  id,
+  job,
+  command,
+  dbEnv: [],
+  baseEnv: [],
+  timeoutMs,
+});
+
+/**
+ * The variables the gate adds for `step`: the throwaway cluster's URL for its dbEnv, the base
+ * commit for its baseEnv. Throws when the step needs one that is not given.
+ * @param {PlanStep} step
+ * @param {{ baseRef?: string | null, dbUrl?: string | null }} given
+ * @returns {Record<string, string>}
+ */
+export function stepVars(step, { baseRef = null, dbUrl = null }) {
+  if (step.baseEnv.length && !baseRef) throw new Error(`${step.id} needs the base ref`);
+  if (step.dbEnv.length && !dbUrl) throw new Error(`${step.id} needs the throwaway cluster`);
+  return Object.fromEntries([
+    ...step.dbEnv.map((name) => [name, /** @type {string} */ (dbUrl)]),
+    ...step.baseEnv.map((name) => [name, /** @type {string} */ (baseRef)]),
+  ]);
 }
 
 // ---------------------------------------------------------------- environment
@@ -583,6 +646,36 @@ function remoteSha(git, ref) {
   return refs.get(`${ref}^{}`) ?? refs.get(ref) ?? null;
 }
 
+/** Fetches `sha` (and its history) from origin unless it is already a local commit. */
+function ensureCommit(sha, git) {
+  const present = () => git(["cat-file", "-e", `${sha}^{commit}`], { allowFail: true }) !== null;
+  if (!present()) {
+    git(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", sha]);
+    if (!present()) throw new Refusal(`fetched ${sha} from origin but it is not a commit`);
+  }
+  return sha;
+}
+
+/** The branch pull requests merge into: CI's github.base_ref. */
+export const BASE_BRANCH = "main";
+
+/**
+ * What CI's origin/<base_ref> is for check:migrations: origin's `branch` as it is now, as a full
+ * SHA present locally with its history (so the merge base is there). Asks origin with ls-remote
+ * and fetches only that SHA, like resolveCommit: no local branch, stale origin/main or FETCH_HEAD
+ * decides it, and no ref is written. Refuses a shallow clone, which may lack the merge base.
+ */
+export function resolveBase(git, branch = BASE_BRANCH) {
+  if (git(["rev-parse", "--is-shallow-repository"]) === "true") {
+    throw new Refusal(
+      "the gate's clone is shallow; check:migrations needs the merge base's history",
+    );
+  }
+  const sha = remoteSha(git, `refs/heads/${branch}`);
+  if (!sha) throw new Refusal(`origin has no branch ${branch}`);
+  return ensureCommit(sha, git);
+}
+
 /**
  * The commit to gate, as a full SHA that is present locally: a PR number is origin's
  * refs/pull/<n>/head, a branch or tag name (with or without origin/) is origin's current one, a full
@@ -603,12 +696,7 @@ export function resolveCommit(target, git) {
     }
   }
   if (!sha) throw new Refusal(`no commit for ${target} on origin or locally`);
-  const present = () => git(["cat-file", "-e", `${sha}^{commit}`], { allowFail: true }) !== null;
-  if (!present()) {
-    git(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", sha]);
-    if (!present()) throw new Refusal(`fetched ${sha} from origin but it is not a commit`);
-  }
-  return sha;
+  return ensureCommit(sha, git);
 }
 
 /** Throws unless the worktree at `wt` has `sha` checked out. */
