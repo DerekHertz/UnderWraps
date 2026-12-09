@@ -95,6 +95,47 @@ const alive = (pid: number) => {
     return false;
   }
 };
+/** The exit code of a process the no-writes preload stopped. */
+const BLOCKED = 99;
+/**
+ * Node flags that preload a module making every filesystem write and child process exit BLOCKED
+ * before it happens, so a test can run the real script on a path outside its temp folder and prove
+ * the script refused without writing anything.
+ */
+function noWrites() {
+  const file = join(tempDir(), "no-writes.mjs");
+  fs.writeFileSync(
+    file,
+    `import fs from "node:fs";
+import cp from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const block = (what, arg) => {
+  fs.writeSync(2, "NO-WRITES: " + what + " " + String(arg) + "\\n");
+  process.exit(${BLOCKED});
+};
+const writers = ["mkdir", "mkdtemp", "writeFile", "appendFile", "rm", "rmdir", "unlink", "rename",
+  "copyFile", "cp", "symlink", "link", "truncate", "chmod", "utimes"];
+for (const name of writers) {
+  for (const n of [name, name + "Sync"]) if (typeof fs[n] === "function") fs[n] = (a) => block("fs." + n, a);
+  if (typeof fs.promises[name] === "function") fs.promises[name] = async (a) => block("fs.promises." + name, a);
+}
+fs.createWriteStream = (a) => block("fs.createWriteStream", a);
+const readOnly = (flags) => flags === undefined || flags === "r" || flags === "rs" || flags === 0;
+for (const n of ["open", "openSync"]) {
+  const real = fs[n];
+  fs[n] = (p, flags, ...rest) => (readOnly(flags) ? real(p, flags, ...rest) : block("fs." + n, p));
+}
+const realOpen = fs.promises.open;
+fs.promises.open = (p, flags, ...rest) =>
+  readOnly(flags) ? realOpen(p, flags, ...rest) : block("fs.promises.open", p);
+for (const n of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]) {
+  cp[n] = (a) => block("child_process." + n, a);
+}
+syncBuiltinESMExports();
+`,
+  );
+  return ["--import", pathToFileURL(file).href];
+}
 /** A node process that idles for `ms`, started outside the gate's tracking. */
 function idler(ms: number, ...extra: string[]) {
   const child = spawn(process.execPath, ["-e", `setTimeout(() => {}, ${ms})`, ...extra], {
@@ -379,6 +420,83 @@ describe("merge gate: commit identity (3)", { timeout: 60_000 }, () => {
     expect(() => resolveBase(gitRunner(shallow, testEnv()))).toThrow(/shallow/);
   });
 
+  /** A script that records its PID in `dir`\pids and idles for 20 s, ignoring its arguments. */
+  function stall(dir: string) {
+    const script = join(dir, "stall.js");
+    const pidFile = join(dir, "pids");
+    fs.writeFileSync(
+      script,
+      `require("fs").appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");\nsetTimeout(() => {}, 20000);\n`,
+    );
+    const pids = () =>
+      fs.existsSync(pidFile)
+        ? fs.readFileSync(pidFile, "utf8").split("\n").filter(Boolean).map(Number)
+        : [];
+    return { script, pids };
+  }
+
+  it("a git call that does not finish fails at its deadline, allowFail or not (DER-96)", () => {
+    const dir = tempDir();
+    const hang = stall(dir);
+    const git = gitRunner(dir, testEnv(), {
+      deadlineMs: 1000,
+      command: [process.execPath, hang.script],
+    });
+    const t0 = Date.now();
+    try {
+      expect(() => git(["ls-remote", "origin", "refs/heads/main"])).toThrow(
+        "git ls-remote origin refs/heads/main did not finish within 1s",
+      );
+      expect(() => git(["cat-file", "-e", "x"], { allowFail: true })).toThrow(
+        /did not finish within 1s/,
+      );
+    } finally {
+      started.push(...hang.pids());
+    }
+    expect(Date.now() - t0).toBeLessThan(15_000);
+  });
+
+  it("resolveBase fails when ls-remote hangs, and the stalled transport is killed (DER-96)", async () => {
+    const dir = tempDir();
+    const hang = stall(dir);
+    const work = join(dir, "work");
+    g(dir, "init", "--quiet", "-b", "main", work);
+    g(work, "remote", "add", "origin", "ssh://gate.invalid/x.git");
+    const node = process.execPath.replace(/\\/g, "/");
+    const env = withVars(testEnv(), {
+      GIT_SSH_COMMAND: `"${node}" "${hang.script.replace(/\\/g, "/")}"`,
+      GIT_SSH_VARIANT: "simple",
+    });
+    const t0 = Date.now();
+    try {
+      expect(() => resolveBase(gitRunner(work, env, { deadlineMs: 3000 }))).toThrow(
+        "git ls-remote origin refs/heads/main refs/heads/main^{} did not finish within 3s",
+      );
+    } finally {
+      started.push(...hang.pids());
+    }
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(hang.pids().length).toBe(1);
+    if (onWindows) {
+      await new Promise((r) => setTimeout(r, 500));
+      expect(hang.pids().filter(alive)).toEqual([]);
+    }
+  });
+
+  it("git under the gate's env ignores replace refs (DER-96)", () => {
+    const { work, a, b } = repos();
+    g(work, "fetch", "--quiet", "origin");
+    g(work, "replace", b, a);
+    // Without the gate's env (also when this test runs inside the gate), git follows the replace ref.
+    const plain = spawnSync("git", ["log", "-1", "--format=%s", b], {
+      cwd: work,
+      encoding: "utf8",
+      env: { ...process.env, GIT_NO_REPLACE_OBJECTS: undefined },
+    });
+    expect(plain.stdout.trim()).toBe("A");
+    expect(gitRunner(work, testEnv())(["log", "-1", "--format=%s", b])).toBe("B");
+  });
+
   /**
    * A clone whose origin's main has this repo's drizzle/ and whose stale origin/main predates it,
    * and a PR commit on top of main made by `change` (run in the clone). The clone's package.json
@@ -558,10 +676,22 @@ describe("merge gate: environment (4, 11)", () => {
       NEXT_TELEMETRY_DISABLED: "1",
       FORCE_COLOR: "0",
       GIT_TERMINAL_PROMPT: "0",
+      GIT_NO_REPLACE_OBJECTS: "1",
       TEMP: tmpDir,
       TMP: tmpDir,
       TMPDIR: tmpDir,
     });
+  });
+
+  it("turns git replace refs off in every child's env (DER-96)", () => {
+    const dir = tempDir();
+    const env = withVars(gateEnv(process.env, { tmpDir: dir }), { EXTRA: "1" });
+    const r = gateSpawnSync(
+      process.execPath,
+      ["-e", "process.stdout.write(process.env.GIT_NO_REPLACE_OBJECTS ?? 'unset')"],
+      { env, encoding: "utf8" },
+    );
+    expect(r.stdout).toBe("1");
   });
 
   it("reads PATH entries as cmd.exe does before dropping other node_modules\\.bin", () => {
@@ -695,14 +825,91 @@ describe("merge gate: work root (5)", () => {
     expect(fs.readdirSync(target)).toEqual([]);
   });
 
-  it("the script exits 2 before touching anything when the work root is off F:\\gate", () => {
-    const script = join(root, "scripts/merge-gate.mjs");
-    for (const dir of ["D:\\gate\\UnderWraps", "C:\\gate\\UnderWraps", "F:\\gate\\..\\x"]) {
-      const r = spawnSync(process.execPath, [script, "HEAD", "--work-root", dir], {
+  it("the no-writes preload stops a write or a child process before it happens (DER-96)", () => {
+    const dir = tempDir();
+    const target = join(dir, "made");
+    const preload = noWrites();
+    for (const code of [
+      `import { mkdirSync } from "node:fs"; mkdirSync(${JSON.stringify(target)});`,
+      `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(target)}, "x");`,
+      `import { writeFile } from "node:fs/promises"; await writeFile(${JSON.stringify(target)}, "x");`,
+      `import fs from "node:fs"; fs.closeSync(fs.openSync(${JSON.stringify(target)}, "w"));`,
+      `import { spawnSync } from "node:child_process"; spawnSync("cmd", ["/c", "mkdir", ${JSON.stringify(target)}]);`,
+    ]) {
+      const r = spawnSync(process.execPath, [...preload, "--input-type=module", "-e", code], {
         encoding: "utf8",
       });
+      expect(r.status, `${code}\n${r.stderr}`).toBe(BLOCKED);
+      expect(fs.existsSync(target)).toBe(false);
+    }
+    const reads = spawnSync(
+      process.execPath,
+      [...preload, "--input-type=module", "-e", `import fs from "node:fs"; fs.readdirSync(".");`],
+      { encoding: "utf8" },
+    );
+    expect(reads.status, reads.stderr).toBe(0);
+  });
+
+  it("the script exits 2 before touching anything when the work root is off F:\\gate", () => {
+    const script = join(root, "scripts/merge-gate.mjs");
+    const preload = noWrites();
+    for (const dir of ["D:\\gate\\UnderWraps", "C:\\gate\\UnderWraps", "F:\\gate\\..\\x"]) {
+      const r = spawnSync(process.execPath, [...preload, script, "HEAD", "--work-root", dir], {
+        encoding: "utf8",
+      });
+      expect(r.stderr).not.toContain("NO-WRITES");
       expect(r.status).toBe(2);
       expect(r.stderr).toContain("work root must be a folder under F:\\gate");
+    }
+  });
+
+  it("takes F:\\gate\\UnderWraps itself or a folder inside it, by path segment (DER-96)", () => {
+    expect(checkWorkRoot("F:\\gate\\UnderWraps\\inner")).toBe("F:\\gate\\UnderWraps\\inner");
+    expect(checkWorkRoot("f:\\GATE\\underwraps\\a\\b")).toBe("f:\\GATE\\underwraps\\a\\b");
+    expect(checkWorkRoot("F:\\gate\\UnderWraps\\x\\..")).toBe("F:\\gate\\UnderWraps");
+  });
+
+  it.each([
+    "F:\\gate\\UnderWraps-old",
+    "F:\\gate\\UnderWraps-old\\pg",
+    "f:\\GATE\\UNDERWRAPS-OLD",
+    "F:\\gate\\UnderWrapsX",
+    "F:\\gate\\Other",
+    "F:\\gate\\UnderWraps\\..\\UnderWraps-old",
+    "F:\\gate\\UnderWraps\\..",
+    "F:\\gate\\UnderWraps\\a\\..\\..\\..\\x",
+  ])("refuses %j, outside F:\\gate\\UnderWraps (DER-96)", (dir) => {
+    expect(() => checkWorkRoot(dir)).toThrow(Refusal);
+  });
+
+  it.runIf(onWindows)(
+    "prepareWorkRoot refuses a sibling sharing the root's prefix and creates nothing (DER-96)",
+    () => {
+      const base = join(tempDir(), "UnderWraps");
+      fs.mkdirSync(base);
+      for (const outside of [`${base}-old`, `${base}X`, join(base, "..", "elsewhere")]) {
+        expect(() => prepareWorkRoot(outside, base)).toThrow(Refusal);
+        expect(fs.existsSync(outside)).toBe(false);
+      }
+      fs.mkdirSync(`${base}-old`);
+      expect(() => prepareWorkRoot(`${base}-old`, base)).toThrow(Refusal);
+      expect(prepareWorkRoot(base, base)).toBe(fs.realpathSync.native(base));
+      expect(prepareWorkRoot(join(base, "child"), base)).toBe(
+        fs.realpathSync.native(join(base, "child")),
+      );
+    },
+  );
+
+  it("the script exits 2 for a sibling of F:\\gate\\UnderWraps, writing nothing (DER-96)", () => {
+    const script = join(root, "scripts/merge-gate.mjs");
+    const preload = noWrites();
+    for (const dir of ["F:\\gate\\UnderWraps-old", "F:\\gate\\Other"]) {
+      const r = spawnSync(process.execPath, [...preload, script, "--clean", "--work-root", dir], {
+        encoding: "utf8",
+      });
+      expect(r.stderr).not.toContain("NO-WRITES");
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("F:\\gate\\UnderWraps");
     }
   });
 });
@@ -817,6 +1024,76 @@ describe("merge gate: worktree removal (6)", { timeout: 60_000 }, () => {
     expect(() => removeCheckout(paths, git)).toThrow(/not created by the gate/);
     expect(fs.existsSync(join(paths.wt, "a.txt"))).toBe(true);
   });
+
+  it.runIf(onWindows).each([
+    ["at the top of the checkout", ["lnk"]],
+    ["inside a real folder of the checkout", ["real", "lnk"]],
+  ])("deletes nothing through a junction %s; the outside files survive (DER-96)", (_name, link) => {
+    const { dir, sha, paths, git } = setupRepo();
+    const outside = join(dir, "outside");
+    fs.mkdirSync(join(outside, "node_modules"), { recursive: true });
+    fs.writeFileSync(join(outside, "node_modules", "keep.txt"), "keep\n");
+    addCheckout(paths, sha, git);
+    fs.mkdirSync(join(paths.wt, "node_modules", "x"), { recursive: true });
+    if (link.length > 1) fs.mkdirSync(join(paths.wt, ...link.slice(0, -1)));
+    const junction = join(paths.wt, ...link);
+    fs.symlinkSync(outside, junction, "junction");
+    expect(() => removeCheckout(paths, git)).toThrow(Refusal);
+    expect(() => removeCheckout(paths, git)).toThrow(/junction or link/);
+    expect(fs.readFileSync(join(outside, "node_modules", "keep.txt"), "utf8")).toBe("keep\n");
+    expect(fs.existsSync(join(paths.wt, "a.txt"))).toBe(true);
+    expect(fs.existsSync(join(paths.wt, "node_modules", "x"))).toBe(true);
+    fs.rmdirSync(junction);
+  });
+
+  it.runIf(onWindows)(
+    "removes a junction inside ignored output as the link itself; the outside files survive (DER-96)",
+    () => {
+      const { dir, sha, paths, git } = setupRepo();
+      const outside = join(dir, "outside");
+      fs.mkdirSync(outside);
+      fs.writeFileSync(join(outside, "keep.txt"), "keep\n");
+      addCheckout(paths, sha, git);
+      const modules = join(paths.wt, "node_modules");
+      fs.mkdirSync(join(modules, "x"), { recursive: true });
+      fs.writeFileSync(join(modules, "x", "f.txt"), "f\n");
+      fs.symlinkSync(outside, join(modules, "linked"), "junction");
+      const entry = fs
+        .readdirSync(modules, { withFileTypes: true })
+        .find((e) => e.name === "linked");
+      expect(entry?.isSymbolicLink()).toBe(true);
+      removeCheckout(paths, git);
+      expect(fs.existsSync(paths.wt)).toBe(false);
+      expect(fs.readFileSync(join(outside, "keep.txt"), "utf8")).toBe("keep\n");
+    },
+  );
+
+  it.runIf(onWindows)(
+    "refuses when a junction inside ignored output cannot be removed; nothing through it is deleted (DER-96)",
+    () => {
+      const { dir, sha, paths, git } = setupRepo();
+      const outside = join(dir, "outside");
+      fs.mkdirSync(outside);
+      fs.writeFileSync(join(outside, "keep.txt"), "keep\n");
+      addCheckout(paths, sha, git);
+      const junction = join(paths.wt, "node_modules", "linked");
+      fs.mkdirSync(join(paths.wt, "node_modules"));
+      fs.symlinkSync(outside, junction, "junction");
+      const failing = {
+        ...fs,
+        rmdirSync: (p: fs.PathLike) => {
+          if (String(p) === junction) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+          return fs.rmdirSync(p);
+        },
+      };
+      expect(() => removeCheckout(paths, git, failing)).toThrow(Refusal);
+      expect(() => removeCheckout(paths, git, failing)).toThrow(junction);
+      expect(fs.readFileSync(join(outside, "keep.txt"), "utf8")).toBe("keep\n");
+      expect(fs.lstatSync(junction).isSymbolicLink()).toBe(true);
+      expect(fs.existsSync(join(paths.wt, "a.txt"))).toBe(true);
+      fs.rmdirSync(junction);
+    },
+  );
 });
 
 describe.runIf(onWindows)("merge gate: lock (7)", () => {
@@ -1100,14 +1377,16 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
   /** When the fake cluster started, in seconds (postmaster.pid's third line). */
   const STARTED = 1_765_000_000;
   const POSTGRES_EXE = "C:\\Program Files\\PostgreSQL\\15\\bin\\postgres.exe";
-  type Info = { exe: string; created: number } | null;
+  /** A process, none ("not running"), or "fail": the lookup itself failed. */
+  type Info = { exe: string; created: number } | null | "fail";
 
   /**
-   * A fake pg_ctl: answers from `codes` by subcommand (null: it could not start) and records calls.
-   * The process table has PID 123 as the gate's own postgres.exe, started at STARTED.
+   * A fake pg_ctl: answers from `codes` by subcommand (null: it could not start; "timeout": it did
+   * not finish by its deadline) and records calls. The process table has PID 123 as the gate's own
+   * postgres.exe, started at STARTED.
    */
   function fakePg(
-    codes: Record<string, number | null>,
+    codes: Record<string, number | null | "timeout">,
     { port = 54329, initdb = undefined as ((data: string) => void) | undefined } = {},
   ) {
     const calls: string[] = [];
@@ -1128,7 +1407,10 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
       },
       freePort: async () => port,
       postgresExe: POSTGRES_EXE,
-      processInfo: async (pid: number) => (pid === 123 ? info : null),
+      processInfo: async (pid: number) => {
+        if (info === "fail") throw new Error("could not look up pid 123: PowerShell exited 1");
+        return pid === 123 ? info : null;
+      },
     });
     /** A postmaster.pid as Postgres writes it: PID, data folder, start time, port, and the rest. */
     const running = ({ dataDir = data.replace(/\\/g, "/"), stamp = STARTED } = {}) => {
@@ -1149,6 +1431,17 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
     await new Promise((r) => server.close(r));
     return port;
   }
+  /** Runs `fn` with a port on PG_HOST that accepts connections. */
+  async function withOpenPort(fn: (port: number) => Promise<void>) {
+    const server = net.createServer();
+    await new Promise<void>((r) => server.listen(0, PG_HOST, () => r()));
+    try {
+      await fn((server.address() as net.AddressInfo).port);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  }
+  const rejects = (p: () => Promise<unknown>) => Promise.resolve().then(p);
 
   it("binds and connects on 127.0.0.1 only", () => {
     expect(PG_HOST).toBe("127.0.0.1");
@@ -1264,6 +1557,200 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
       await new Promise((r) => server.close(r));
     }
   });
+
+  it("a pg_ctl stop that timed out fails cleanup though status then says 3 and the port is open (DER-96)", async () => {
+    await withOpenPort(async (port) => {
+      const { pg, dir, running } = fakePg({ stop: "timeout", status: 3 }, { port });
+      await pg.start();
+      running();
+      const error = await pg.stop();
+      expect(error).toMatch(/pg_ctl stop .* did not finish within 90s/);
+      expect(error).toMatch(new RegExp(`port ${port} is still open`));
+      expect(error).toMatch(/still be running/);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/did not finish within 90s/);
+      expect(fs.existsSync(join(dir, "data", "postmaster.pid"))).toBe(true);
+    });
+  });
+
+  it("a pg_ctl stop that timed out fails cleanup even when the port is then closed (DER-96)", async () => {
+    const { pg, running } = fakePg({ stop: "timeout", status: 3 }, { port: await closedPort() });
+    await pg.start();
+    running();
+    expect(await pg.stop()).toMatch(/pg_ctl stop .* did not finish within 90s/);
+  });
+
+  it("a pg_ctl status that timed out fails cleanup (DER-96)", async () => {
+    const { pg, running } = fakePg({ status: "timeout" }, { port: await closedPort() });
+    await pg.start();
+    running();
+    expect(await pg.stop()).toMatch(/pg_ctl status did not finish within 15s/);
+  });
+
+  it("status 3 is no proof while the gate's port is open; the data folder stays (DER-96)", async () => {
+    await withOpenPort(async (port) => {
+      const { pg, dir, running } = fakePg({ stop: 0, status: 3 }, { port });
+      await pg.start();
+      running();
+      expect(await pg.stop()).toMatch(new RegExp(`port ${port} is still open`));
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/still open/);
+      expect(fs.existsSync(join(dir, "data"))).toBe(true);
+    });
+  });
+
+  it("checks the port before removing a stale postmaster.pid; a second reset still keeps the data (DER-96)", async () => {
+    await withOpenPort(async (port) => {
+      const { pg, calls, data, running, setProcess } = fakePg({ status: 3 }, { port });
+      running();
+      fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+      setProcess(null);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/still be running/);
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/still be running/);
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+      expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+      expect(calls).toEqual([]);
+    });
+  });
+
+  it.each([
+    ["the process lookup failed", "fail" as const],
+    ["the PID's program is one Windows does not show", { exe: "", created: STARTED * 1000 + 300 }],
+  ])(
+    "keeps postmaster.pid and the data folder when it cannot tell: %s (DER-96)",
+    async (_name, proc) => {
+      const { pg, calls, data, running, setProcess } = fakePg(
+        { status: 3 },
+        { port: await closedPort() },
+      );
+      running();
+      fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+      setProcess(proc);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/cannot tell/);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/cannot tell/);
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+      expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.each<[string, { pid?: string; stamp?: string | null }]>([
+    ["a negative PID (single-user postgres)", { pid: "-123" }],
+    ["a non-numeric PID", { pid: "12x" }],
+    ["a hexadecimal PID", { pid: "0x7B" }],
+    ["a PID in exponent form", { pid: "1.23e2" }],
+    ["a live PID with a blank start time", { stamp: "" }],
+    ["a live PID with a whitespace start time", { stamp: " " }],
+    ["a live PID with an invalid start time", { stamp: "soon" }],
+    ["a live PID with a fractional start time", { stamp: `${STARTED}.5` }],
+    ["a live PID with a start time in exponent form", { stamp: "1.765e9" }],
+    ["a live PID with a negative start time", { stamp: `-${STARTED}` }],
+    ["a live PID with no start-time line", { stamp: null }],
+  ])(
+    "an unparseable postmaster.pid is 'cannot tell', not stale: %s (DER-96)",
+    async (_name, { pid = "123", stamp = String(STARTED) }) => {
+      const port = await closedPort();
+      const { pg, calls, data } = fakePg({ status: 3, stop: 0 }, { port });
+      fs.mkdirSync(data, { recursive: true });
+      const dataDir = data.replace(/\\/g, "/");
+      const lines =
+        stamp === null ? [pid, dataDir] : [pid, dataDir, stamp, String(port), "", PG_HOST, "ready"];
+      fs.writeFileSync(join(data, "postmaster.pid"), `${lines.join("\n")}\n`);
+      fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/cannot tell/);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/cannot tell/);
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+      expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it("an empty postmaster.pid (a crashed startup) refuses with how to recover (DER-96)", async () => {
+    const { pg, calls, dir, data } = fakePg({ status: 3 }, { port: await closedPort() });
+    fs.mkdirSync(data, { recursive: true });
+    fs.writeFileSync(join(data, "postmaster.pid"), "");
+    fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+    const error = await rejects(() => pg.reset()).catch((e: Error) => e.message);
+    expect(error).toMatch(/cannot tell/);
+    expect(error).toContain(`confirm no process is using ${data}`);
+    expect(error).toContain(`move the whole ${dir} folder aside`);
+    expect(error).toContain(`to another name inside ${join(dir, "..")}`);
+    expect(error).toMatch(/then re-run the gate/);
+    expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+    expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
+  it.each<[string, (dataDir: string, port: number) => string, Info]>([
+    ["no data folder or start time", (_d, port) => `123\n\n\n${port}\n`, null],
+    ["no data folder", (_d, port) => `123\n\n${STARTED}\n${port}\n`, null],
+    ["a whitespace-only data folder", (_d, port) => `123\n \n${STARTED}\n${port}\n`, null],
+    ["a tab-only data folder", (_d, port) => `123\n\t\n${STARTED}\n${port}\n`, null],
+    ["a whitespace-only PID", (d, port) => ` \n${d}\n${STARTED}\n${port}\n`, null],
+    ["a whitespace-only start time", (d, port) => `123\n${d}\n \n${port}\n`, null],
+    ["a whitespace-only port", (d) => `123\n${d}\n${STARTED}\n \n`, null],
+    ["no port line", (d) => `123\n${d}\n${STARTED}\n`, null],
+    ["a blank port line", (d) => `123\n${d}\n${STARTED}\n\n`, null],
+    ["port 0", (d) => `123\n${d}\n${STARTED}\n0\n`, null],
+    ["port 70000", (d) => `123\n${d}\n${STARTED}\n70000\n`, null],
+    ["a non-numeric port", (d) => `123\n${d}\n${STARTED}\nfive\n`, null],
+    ["a dead PID with a blank start time", (d, port) => `123\n${d}\n\n${port}\n`, null],
+    ["a dead PID with a non-numeric start time", (d, port) => `123\n${d}\nsoon\n${port}\n`, null],
+    ["a PID of 400 nines", (d, port) => `${"9".repeat(400)}\n${d}\n${STARTED}\n${port}\n`, null],
+    ["a PID past 2^32", (d, port) => `4294967296\n${d}\n${STARTED}\n${port}\n`, null],
+    ["a PID of 0", (d, port) => `0\n${d}\n${STARTED}\n${port}\n`, null],
+    [
+      "a start time past any date (live PID)",
+      (d, port) => `123\n${d}\n9999999999999\n${port}\n`,
+      { exe: POSTGRES_EXE, created: STARTED * 1000 + 300 },
+    ],
+    [
+      "a start time of 400 nines (live PID)",
+      (d, port) => `123\n${d}\n${"9".repeat(400)}\n${port}\n`,
+      { exe: POSTGRES_EXE, created: STARTED * 1000 + 300 },
+    ],
+    [
+      "a start time past any date (dead PID)",
+      (d, port) => `123\n${d}\n9999999999999\n${port}\n`,
+      null,
+    ],
+    [
+      "a live PID whose creation time is no date",
+      (d, port) => `123\n${d}\n${STARTED}\n${port}\n`,
+      { exe: POSTGRES_EXE, created: 1e300 },
+    ],
+  ])(
+    "a postmaster.pid that does not parse fully is 'cannot tell', with how to recover: %s (DER-96)",
+    async (_name, file, proc) => {
+      const port = await closedPort();
+      const { pg, calls, dir, data, setProcess } = fakePg({ status: 3, stop: 0 }, { port });
+      fs.mkdirSync(data, { recursive: true });
+      fs.writeFileSync(join(data, "postmaster.pid"), file(data.replace(/\\/g, "/"), port));
+      fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+      setProcess(proc);
+      for (let i = 0; i < 2; i++) {
+        const error = await rejects(() => pg.reset()).then(
+          () => "reset did not throw",
+          (e: Error) => e.message,
+        );
+        expect(error).toMatch(/cannot tell/);
+        expect(error).not.toMatch(/Invalid time value/);
+        expect(error).toContain(`confirm no process is using ${data}`);
+        expect(error).toContain(`move the whole ${dir} folder aside`);
+      }
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+      expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.runIf(onWindows)(
+    "a process lookup that fails or times out throws, never says 'not running' (DER-96)",
+    async () => {
+      await expect(processInfo(process.pid, testEnv(), 1)).rejects.toThrow(/did not finish/);
+      const noPath = withVars(testEnv(), { PATH: "", Path: "" });
+      await expect(processInfo(process.pid, noPath)).rejects.toThrow(/could not look up/);
+    },
+  );
 
   it("refuses a data folder with a postgresql.conf but no PG_VERSION, running no pg_ctl", async () => {
     const configOnly = (data: string) => {
