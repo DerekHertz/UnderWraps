@@ -1,7 +1,4 @@
-/**
- * jsdom gaps for component tests: it has no <dialog> modal API and no matchMedia.
- * Only the behaviour the components rely on is filled in.
- */
+/** jsdom has no <dialog> modal API and no matchMedia; only what components rely on is filled in. */
 
 export function installDialogPolyfill(): void {
   const proto = window.HTMLDialogElement.prototype;
@@ -24,7 +21,6 @@ export function installDialogPolyfill(): void {
   });
 }
 
-/** Make `(prefers-reduced-motion: reduce)` match or not. */
 export function setReducedMotion(reduce: boolean): void {
   window.matchMedia = (query: string) =>
     ({

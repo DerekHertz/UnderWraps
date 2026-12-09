@@ -28,8 +28,6 @@ import { addKidAction, removeKidAction, renameKidAction } from "./actions";
 import { memberIdInput } from "./input";
 import { getKidsIManage } from "./queries";
 
-// Drives the kids and wish server actions the way a request does: only the session cookie is faked
-// (as in src/items/items.test.ts), and every query goes to a fresh PGlite database.
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();
@@ -106,7 +104,6 @@ async function memberOf(userId: string): Promise<AdultMember> {
   return { ...member, kind: "adult" };
 }
 
-/** A signed-in adult with a new family (left signed in), and the family's invite token. */
 async function founder(name: string): Promise<Adult & { token: string }> {
   const userId = await newUser(name);
   await createFamily({}, form({ name: `${name}'s family` })).catch(() => {});
@@ -120,7 +117,6 @@ async function joiner(name: string, token: string): Promise<Adult> {
   return { userId, member: await memberOf(userId) };
 }
 
-/** Adds a kid as whoever is signed in and returns the new kid's member id. */
 async function addKidNamed(name: string): Promise<MemberId> {
   expect(await addKidAction({ status: "idle" }, form({ name }))).toEqual({ status: "saved" });
   const kids = await getKidsIManage();
@@ -154,13 +150,11 @@ describe("kid profiles", () => {
       kind: "kid",
       displayName: "Robin",
     });
-    // With an empty list of their own, in the same family.
     expect(await listOfMember(db, robin.id)).toMatchObject({
       memberId: robin.id,
       familyId: ann.member.familyId,
     });
 
-    // A blank or too-long name adds nobody and says why.
     for (const name of ["   ", "x".repeat(81)]) {
       expect(await addKidAction({ status: "idle" }, form({ name }))).toMatchObject({
         status: "invalid",
@@ -169,7 +163,6 @@ describe("kid profiles", () => {
     }
     expect((await getKidsIManage()).map((k) => k.displayName)).toEqual(["Robin"]);
 
-    // Signed out adds nobody.
     requestCookie = "";
     expect(await outcome(addKidAction({ status: "idle" }, form({ name: "Sam" })))).toEqual({
       redirect: "/sign-in?callbackUrl=%2Fkids",
@@ -180,7 +173,6 @@ describe("kid profiles", () => {
 
   it("kid profile has managerId and no userId", async () => {
     const ann = await founder("Ann");
-    // Whatever user or manager the form claims, the kid has no login and the session's adult manages them.
     const ben = await joiner("Ben", ann.token);
     await signInAs(ann.userId);
     expect(
@@ -198,7 +190,6 @@ describe("kid profiles", () => {
       .where(eq(kidManagers.kidMemberId, robin.id));
     expect(links).toEqual([{ manager: ann.member.id, family: ann.member.familyId }]);
 
-    // Ben manages nobody.
     await signInAs(ben.userId);
     expect(await getKidsIManage()).toEqual([]);
   });
@@ -209,7 +200,6 @@ describe("kid profiles", () => {
     const robinsList = (await listOfMember(db, robinId))!;
     expect(await canEditList(db, ann.member, robinsList)).toBe(true);
 
-    // Through the same editor actions as My list, naming the kid.
     expect(await saveItem({ status: "idle" }, form({ ...WISH, kidId: robinId }))).toEqual({
       status: "saved",
     });
@@ -226,20 +216,17 @@ describe("kid profiles", () => {
         priority: false,
       },
     ]);
-    // It went on Robin's list, not Ann's.
     expect((await getMyListEditor()).items).toEqual([]);
     expect((await getKidsIManage())[0].itemCount).toBe(1);
 
     const edit = form({ ...WISH, itemId: wishes[0].id, title: "LEGO Orchid", priority: "on" });
     expect(await saveItem({ status: "idle" }, edit)).toEqual({ status: "saved" });
-    // The manager can flag the kid's top wish too.
     expect((await getKidListEditor(robinId)).items.map((i) => [i.title, i.priority])).toEqual([
       ["LEGO Orchid", true],
     ]);
     expect(await outcome(removeItem(form({ itemId: wishes[0].id })))).toEqual({ value: undefined });
     expect((await getKidListEditor(robinId)).items).toEqual([]);
 
-    // The manager's own id goes to their own editor.
     expect(await outcome(getKidListEditor(ann.member.id))).toEqual({ redirect: "/my-list" });
   });
 
@@ -247,7 +234,6 @@ describe("kid profiles", () => {
     const ann = await founder("Ann");
     const robinId = await addKidNamed("Robin");
 
-    // Parsed once at the boundary into the stored (lowercase) spelling.
     const annUpper = memberIdInput.parse(ann.member.id.toUpperCase());
     expect.soft(annUpper).toBe(ann.member.id);
     expect.soft(await outcome(getKidListEditor(annUpper))).toEqual({ redirect: "/my-list" });
@@ -263,15 +249,12 @@ describe("kid profiles", () => {
     const robinsList = (await listOfMember(db, robinId))!;
     const [robinsWish] = (await getKidListEditor(robinId)).items;
 
-    // Robin's own member row as the actor: the type rules it out, and so does the helper.
     const robin = (await memberRow(robinId))!;
     // @ts-expect-error a kid is not an adult member
     expect.soft(await canEditList(db, robin, robinsList)).toBe(false);
-    // A kid's id dressed up as an adult is still not the list's adult owner.
     const disguised: AdultMember = { id: robinId, familyId: ann.member.familyId, kind: "adult" };
     expect.soft(await canEditList(db, disguised, robinsList)).toBe(false);
 
-    // Each wish lookup: add names Robin's list, edit and delete name Robin's wish.
     const lookups = {
       add: (actor: AdultMember) => requireListOfMember(actor, robinId),
       edit: (actor: AdultMember) => requireListOfItem(actor, robinsWish.id),
@@ -281,7 +264,6 @@ describe("kid profiles", () => {
       for (const actor of [robin as unknown as AdultMember, disguised]) {
         expect.soft(await outcome(lookup(actor)), action).toEqual({ status: 404 });
       }
-      // Her manager still gets through.
       expect(await outcome(lookup(ann.member)), action).toMatchObject({
         value: { id: robinsList.id },
       });
@@ -295,7 +277,6 @@ describe("kid profiles", () => {
     const robinsList = (await listOfMember(db, robinId))!;
     const [robinsWish] = (await getKidListEditor(robinId)).items;
 
-    // Another adult in the same family, and an adult in another family.
     const ben = await joiner("Ben", ann.token);
     const zoe = await founder("Zoe");
     for (const intruder of [ben, zoe]) {
@@ -314,7 +295,6 @@ describe("kid profiles", () => {
       expect(await outcome(removeKidAction(form({ kidId: robinId })))).toEqual({ status: 404 });
     }
 
-    // A manager can't reach an adult's list by naming them as a kid either.
     await signInAs(ann.userId);
     const sneaky = form({ ...WISH, title: "For Ben", kidId: ben.member.id });
     expect(await outcome(saveItem({ status: "idle" }, sneaky))).toEqual({ status: 404 });
@@ -325,14 +305,12 @@ describe("kid profiles", () => {
       });
     }
 
-    // Nothing changed.
     const familyItems = eq(items.familyId, ann.member.familyId);
     expect(await db.select({ title: items.title }).from(items).where(familyItems)).toEqual([
       { title: "LEGO Botanicals tiny plants" },
     ]);
     expect((await memberRow(robinId))?.displayName).toBe("Robin");
 
-    // The manager can rename.
     const rename = form({ kidId: robinId, name: " Robin J. " });
     expect(await renameKidAction({ status: "idle" }, rename)).toEqual({ status: "saved" });
     expect((await memberRow(robinId))?.displayName).toBe("Robin J.");
@@ -349,14 +327,12 @@ describe("kid profiles", () => {
     await saveItem({ status: "idle" }, form({ ...WISH, title: "Kite", kidId: samId }));
     const robinsList = (await listOfMember(db, robinId))!;
 
-    // Ben has claimed one of Robin's wishes.
     const ben = await joiner("Ben", ann.token);
     const [scooter] = await db.select().from(items).where(eq(items.listId, robinsList.id));
     const robin = { id: robinId, familyId: robinsList.familyId, listId: robinsList.id };
     await claim(db, scooter.id, robin, ben.member.id);
     await signInAs(ann.userId);
 
-    // Not a kid Ann manages (an adult, herself, a stranger, junk): nothing is removed.
     const everyone = await db.select({ id: members.id }).from(members);
     for (const kidId of [ben.member.id, ann.member.id, randomUUID(), "nope"]) {
       expect(await outcome(removeKidAction(form({ kidId })))).toEqual({ status: 404 });
@@ -377,7 +353,6 @@ describe("kid profiles", () => {
     );
     expect(claims.rows).toEqual([{ n: 0 }]);
 
-    // Everyone and everything else stays.
     expect((await getKidsIManage()).map((k) => [k.displayName, k.itemCount])).toEqual([["Sam", 1]]);
     expect((await getMyListEditor()).items.map((i) => i.title)).toEqual(["Ann's own wish"]);
     expect(
@@ -387,7 +362,6 @@ describe("kid profiles", () => {
         .where(and(eq(members.kind, "adult"), eq(members.familyId, ann.member.familyId))),
     ).toHaveLength(2);
 
-    // Gone is gone: a second remove is a 404.
     expect(await outcome(removeKidAction(form({ kidId: robinId })))).toEqual({ status: 404 });
   });
 });

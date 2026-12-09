@@ -39,7 +39,6 @@ describe("assertValidEnv", () => {
   });
 
   it("AUTH_TEST_MODE is rejected in a production build, whatever NODE_ENV says", () => {
-    // Any production build or server: a Vercel deploy, CI's e2e build, a local `next start`.
     for (const env of [PRODUCTION, { NODE_ENV: "production" }, { NODE_ENV: "test" }, {}]) {
       expect(errorFor({ ...env, AUTH_TEST_MODE: "1" }, { productionBuild: true })).toContain(
         "- AUTH_TEST_MODE must not be set in a production build (next build, next start)",
@@ -56,7 +55,6 @@ describe("assertValidEnv", () => {
   });
 
   it("rejects a production database URL with no host or no database name", () => {
-    // Review of #40: `postgresql://` alone passed, so the app could deploy with no database.
     for (const name of ["DATABASE_URL", "DATABASE_URL_UNPOOLED"]) {
       for (const url of [
         "postgresql://",
@@ -110,7 +108,6 @@ describe("assertValidEnv", () => {
       {},
       { NODE_ENV: "development", AUTH_TEST_MODE: "1" },
       { NODE_ENV: "test" },
-      // e2e: `next start` on PGlite with the dev gallery built in.
       { NODE_ENV: "production", DATABASE_URL: "", GIFT_DEV_UI: "1" },
       { NODE_ENV: "production", VERCEL_ENV: "preview" },
     ]) {

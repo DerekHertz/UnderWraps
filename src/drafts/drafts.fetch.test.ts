@@ -10,11 +10,6 @@ import { FIXTURE_HOST } from "@/links/fixture-host";
 import { importLinks, lookUpDrafts } from "./actions";
 import { getImportScreen } from "./queries";
 
-// Bulk import's lookups go through the same guarded fetcher as single-link autofill: nothing here
-// is mocked below the session. Test mode is on, which (as in e2e) lets FIXTURE_HOST, and only that
-// name, reach a local server on 127.0.0.1; every private address stays refused, so a batch that
-// mixes the fixture shop with private-address links fills only the shop's draft, and the private
-// ones stay link-only drafts that were never fetched.
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();
@@ -99,8 +94,6 @@ describe("bulk import lookups", () => {
       [shop, "filled", "Trail mug", 2499],
       ...privateLinks.map((url) => [url, "nothing", null, null]),
     ]);
-    // The local server saw the fixture shop's request and nothing else, though the loopback links
-    // point straight at it.
     expect(requests).toEqual(["/shop-mug"]);
   });
 });

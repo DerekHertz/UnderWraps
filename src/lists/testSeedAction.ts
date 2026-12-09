@@ -7,10 +7,7 @@ import { getMyFamily } from "@/family/queries";
 import { refreshTabs } from "@/perf/tabCache";
 import { isSeedEnabled, seedInput, seedList } from "./testSeed";
 
-/**
- * Test mode only (e2e): seeds the signed-in member's list, and kids they manage, from the form's
- * JSON, then goes home. Refuses outright in any production build or server.
- */
+/** Test mode only (e2e): refuses outright in any production build or server. */
 export async function seedListAction(formData: FormData) {
   if (!isSeedEnabled()) throw new Error("Not found");
   const input = seedInput.parse(JSON.parse(String(formData.get("seed"))));

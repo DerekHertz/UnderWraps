@@ -5,11 +5,7 @@ import type { MemberId } from "@/db/ids";
 import { members } from "@/db/schema";
 import { asFamilyAdult } from "@/family/lock";
 
-/**
- * Renames `me`, the signed-in adult, in their family. `memberId` is the row the form was shown
- * for: when it isn't `me` (anyone else's id, or a form left open while another Google account
- * signed in) nothing changes and the answer is false.
- */
+/** Renames `me` only when `memberId` is `me.id`; otherwise changes nothing and returns false. */
 export async function renameSelf(
   db: Db,
   me: AdultMember,

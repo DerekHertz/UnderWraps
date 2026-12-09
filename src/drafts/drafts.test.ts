@@ -31,9 +31,6 @@ import { approveAllDrafts, approveDraft, discardDraft, importLinks, lookUpDrafts
 import { DRAFTS_MAX } from "./limits";
 import { getImportScreen } from "./queries";
 
-// Bulk import (#59) as requests reach it: only the session cookie is faked (as in src/items), every
-// query goes to a fresh PGlite database, and the page fetch is replaced (the fetcher's guards, on
-// this path too, are in ./drafts.fetch.test.ts).
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();
@@ -121,7 +118,6 @@ async function person(name: string): Promise<Person> {
   return who;
 }
 
-/** A signed-in member of a new family (left signed in), and the invite token. */
 async function founder(name: string) {
   const who = await person(name);
   await createFamily({}, form({ name: `${name}'s family` })).catch(() => {});
@@ -145,7 +141,6 @@ async function drafts(kidId: MemberId | null = null) {
   return (await getImportScreen(kidId)).drafts;
 }
 
-/** Looks every waiting draft up, as the import screen does: a few per call. */
 async function lookUpAll(kidId: MemberId | null = null) {
   for (;;) {
     const waiting = (await drafts(kidId)).filter((d) => d.lookup === "pending");
@@ -195,15 +190,11 @@ describe("importing links", () => {
       ["Trail mug", 2499, `${SHOP}/mug.jpg`, "filled"],
       ["Delta kite", 4000, `${SHOP}/kite.jpg`, "filled"],
       ["Desk lamp", 3500, `${SHOP}/lamp.jpg`, "filled"],
-      // A failed lookup stays a draft, with just its link.
       [null, null, null, "nothing"],
     ]);
-    // Asking again (another tab, a retry) fetches nothing.
     await lookUpDrafts({ ids: ids.slice(0, 3) });
     expect(previewUrl).toHaveBeenCalledTimes(4);
-    // Production fetch options: no test-mode exceptions.
     expect(previewUrl).toHaveBeenCalledWith(`${SHOP}/mug`, {});
-    // More than a few per call, or something that isn't a draft id, is refused.
     expect(await outcome(lookUpDrafts({ ids }))).toEqual({ status: 404 });
     expect(await outcome(lookUpDrafts({ ids: ["x"] }))).toEqual({ status: 404 });
   });
@@ -240,7 +231,6 @@ describe("importing links", () => {
   });
 });
 
-/** Empties the signed-in member's own drafts straight in the database, to make room quickly. */
 async function clearDrafts() {
   const [mine] = await db
     .select({ id: lists.id })
@@ -259,14 +249,12 @@ describe("the import rate limit", { timeout: 30_000 }, () => {
     const { who } = await founder("Ann");
     for (let n = 0; n < LINK_IMPORT_LIMIT.limit / 25; n++) {
       expect(await importLinks({ text: batch(n) })).toMatchObject({ added: 25 });
-      // Lookups charge nothing more: all 25 are looked up, whatever the limit has left.
       await lookUpAll();
       expect((await drafts()).filter((d) => d.lookup === "pending")).toEqual([]);
       await clearDrafts();
     }
     expect(previewUrl).toHaveBeenCalledTimes(LINK_IMPORT_LIMIT.limit);
 
-    // The next batch is refused whole: nothing added, nothing looked up, nothing charged.
     expect(await importLinks({ text: batch(99) })).toEqual({
       status: "limited",
       left: 0,
@@ -283,7 +271,6 @@ describe("the import rate limit", { timeout: 30_000 }, () => {
 
   it("says how many would fit, and a smaller batch goes through", async () => {
     await founder("Ann");
-    // 75 used of 100 (discarding as we go: a list holds 50 drafts at most).
     for (let n = 0; n < 3; n++) {
       expect(await importLinks({ text: batch(n) })).toMatchObject({ added: 25 });
       await clearDrafts();
@@ -308,7 +295,6 @@ describe("the import rate limit", { timeout: 30_000 }, () => {
   });
 });
 
-/** ItemFormValues as the form posts them: the checkbox only when ticked. */
 function strings({ priority, ...text }: ItemFormValues): Record<string, string> {
   return priority ? { ...text, priority: "on" } : text;
 }
@@ -341,7 +327,6 @@ describe("approving and discarding drafts", () => {
         priority: true,
       },
     ]);
-    // The draft is gone; approving it again is a 404 and adds nothing.
     expect((await drafts()).map((d) => d.id)).toEqual([kite.id, expect.any(String)]);
     expect(
       await outcome(
@@ -373,7 +358,6 @@ describe("approving and discarding drafts", () => {
       },
       values: bad,
     });
-    // A wish may have no link (#90), but a draft is its link: clearing it keeps the draft back.
     const unlinked = values({ title: "Trail mug", url: "  " });
     expect(
       await approveDraft({ status: "idle" }, form({ draftId: draft.id, ...strings(unlinked) })),
@@ -407,14 +391,12 @@ describe("approving and discarding drafts", () => {
         [kite.id]: { errors: { title: "Say what it is." }, values: values({ url: kite.url }) },
       },
     });
-    // Top wishes first, then paste order.
     expect((await myWishes()).map((w) => [w.title, w.note, w.priority])).toEqual([
       ["Desk lamp", "Warm white", true],
       ["Trail mug", null, false],
     ]);
     expect((await drafts()).map((d) => d.id)).toEqual([kite.id]);
 
-    // A draft already approved (another tab) is skipped, never added twice.
     expect(
       await approveAllDrafts({
         drafts: [
@@ -435,7 +417,6 @@ describe("approving and discarding drafts", () => {
     await importLinks({ text: NOISE });
     await lookUpAll();
     const [mug, kite, lamp] = await drafts();
-    // A pasted tracking link, and a note, both well past anything a wish can hold.
     const tracking = `${kite.url}?utm=${"x".repeat(6_000)}`;
     const longNote = "n".repeat(6_000);
     const result = await outcome(
@@ -475,7 +456,6 @@ describe("whose drafts", () => {
     await founder("Ann");
     const robin = await addKid("Robin");
     expect(await importLinks({ kidId: robin, text: NOISE })).toMatchObject({ added: 3 });
-    // Ann's own list has no drafts; Robin's has three.
     expect(await drafts()).toEqual([]);
     await lookUpAll(robin);
     const [mug] = await drafts(robin);
@@ -505,7 +485,7 @@ describe("whose drafts", () => {
     const { who: zoe } = await founder("Zoe");
     for (const intruder of [ben, zoe]) {
       await signInAs(intruder);
-      // Each attempt starts only when it's awaited, so none rejects with nothing listening.
+      // Thunks: an eager promise would reject unhandled before it is awaited.
       for (const attempt of [
         () => importLinks({ kidId: robin, text: `${SHOP}/sneaky` }),
         () => lookUpDrafts({ kidId: robin, ids: [draft.id] }),
@@ -520,7 +500,6 @@ describe("whose drafts", () => {
       ]) {
         expect(await outcome(attempt)).toEqual({ status: 404 });
       }
-      // Naming the draft from their own list doesn't reach it either.
       expect(await outcome(discardDraft({ draftId: draft.id }))).toEqual({ status: 404 });
       expect(
         await outcome(
@@ -583,8 +562,6 @@ describe("drafts and the list", () => {
   });
 
   it("the import counter goes with its user", async () => {
-    // Ben, not the family's creator: deleting the creator's user is refused until creatorship
-    // moves (families_creator_fk, #50).
     const { token } = await founder("Ann");
     const who = await joiner("Ben", token);
     await importLinks({ text: NOISE });

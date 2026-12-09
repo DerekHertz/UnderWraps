@@ -18,8 +18,6 @@ import { getKidsIManage } from "@/kids/queries";
 import { renameSelfAction } from "./actions";
 import { getAccount } from "./queries";
 
-// Drives the account action and query the way a request does: only the session cookie is faked
-// (as in src/kids/kids.test.ts), and every query goes to a fresh PGlite database.
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();
@@ -77,7 +75,6 @@ async function outcome(run: Promise<unknown>): Promise<Outcome> {
   }
 }
 
-/** A new signed-in user (left signed in) with a Google-style name and a unique email. */
 async function newUser(name: string) {
   const email = `${randomUUID()}@example.test`;
   const [user] = await db.insert(users).values({ name, email }).returning();
@@ -101,7 +98,6 @@ async function nameOf(id: MemberId) {
   return row.displayName;
 }
 
-/** Ann founds a family, Ben joins it, and Ann adds a kid; Ben is left signed in. */
 async function family() {
   const ann = await newUser("Ann");
   await createFamily({}, form({ name: "Whitfield" })).catch(() => {});
@@ -125,7 +121,6 @@ describe("renaming yourself", () => {
   it("changes only the caller's own member row", async () => {
     const { ann, ben, mayaId } = await family();
 
-    // Anyone else's id, or no member at all: a 404, and nobody is renamed.
     const others = [ann.memberId, mayaId, randomUUID(), "not-a-uuid", ""];
     for (const memberId of others) {
       expect(
@@ -137,7 +132,6 @@ describe("renaming yourself", () => {
     expect(await nameOf(mayaId)).toBe("Maya");
     expect(await nameOf(ben.memberId)).toBe("Ben");
 
-    // Your own id, in any case: your row and no other.
     const own = form({ memberId: ben.memberId.toUpperCase(), name: "  Benjamin O.  " });
     expect(await renameSelfAction(IDLE, own)).toEqual({ status: "saved" });
     expect(await nameOf(ben.memberId)).toBe("Benjamin O.");
@@ -147,7 +141,6 @@ describe("renaming yourself", () => {
 
   it("keeps a form shown for one account from renaming the next one signed in", async () => {
     const { ann, ben } = await family();
-    // Ben's account page was open; Ann signs in on the same browser and the old form is sent.
     await signInAs(ann.userId);
     const stale = form({ memberId: ben.memberId, name: "Ben's name for himself" });
     expect(await outcome(renameSelfAction(IDLE, stale))).toEqual({ status: 404 });
@@ -163,7 +156,6 @@ describe("renaming yourself", () => {
         name,
       });
     }
-    // 80 is allowed, so the message says so.
     expect(
       await renameSelfAction(IDLE, form({ memberId: ben.memberId, name: "x".repeat(81) })),
     ).toMatchObject({ error: "Use 80 characters or fewer." });
@@ -172,7 +164,6 @@ describe("renaming yourself", () => {
     ).toEqual({ status: "saved" });
     expect(await nameOf(ben.memberId)).toBe("x".repeat(80));
 
-    // No name field at all says why too.
     expect(await renameSelfAction(IDLE, form({ memberId: ben.memberId }))).toEqual({
       status: "invalid",
       error: "Add your name.",

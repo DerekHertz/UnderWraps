@@ -17,12 +17,8 @@ import {
 } from "./input";
 import { addItem, deleteItem, updateItem } from "./store";
 
-// Wish server actions. Each is a public POST endpoint: the actor comes from the session, the list
-// comes from the database (the item's own list; for an add, the actor's own or that of the kid the
-// form names), and canEditList decides. A client-sent item or kid id only names the target; it
-// never grants access. The write runs inside withEditableList, which checks again under the family
-// lock it holds to commit, so a leave or removal that lands between the check and the write wins
-// with a 404 instead of the write going through anyway (#50).
+// A client-sent item or kid id only names the target; it never grants access. The write checks
+// again inside withEditableList, so a leave or removal that lands first wins with a 404 (#50).
 
 export type ItemFormState =
   | { status: "idle" }
@@ -30,8 +26,8 @@ export type ItemFormState =
   | { status: "saved" };
 
 /**
- * Add (no `itemId`) or edit (`itemId`) a wish. An add goes on the actor's own list, or on the list
- * of `kidId` (a kid they manage). Bad input comes back with a message per field.
+ * Adds (no `itemId`) or edits a wish; an add goes on `kidId`'s list when given. Someone who may not
+ * edit the list gets a 404 before any word about their input; bad input gets a message per field.
  */
 export async function saveItem(
   _previous: ItemFormState,
@@ -42,7 +38,6 @@ export async function saveItem(
   const target: ListTarget = itemId
     ? { itemId }
     : { memberId: (await addTarget(formData)) ?? editor.id };
-  // Someone who may not edit the list gets a 404 before any word about their input.
   if ("itemId" in target) await requireListOfItem(editor, target.itemId);
   else await requireListOfMember(editor, target.memberId);
 
@@ -60,7 +55,6 @@ export async function saveItem(
   return { status: "saved" };
 }
 
-/** The item an edit names, null for an add, a 404 for anything that isn't an item id. */
 async function editTarget(formData: FormData): Promise<ItemId | null> {
   const raw = formData.get("itemId");
   if (raw === null || raw === "") return null;
@@ -69,7 +63,6 @@ async function editTarget(formData: FormData): Promise<ItemId | null> {
   return itemId.data;
 }
 
-/** The kid whose list an add names (null: the actor's own), a 404 for anything that isn't an id. */
 async function addTarget(formData: FormData): Promise<MemberId | null> {
   const raw = formData.get("kidId");
   if (raw === null || raw === "") return null;
@@ -78,7 +71,6 @@ async function addTarget(formData: FormData): Promise<MemberId | null> {
   return memberId.data;
 }
 
-/** Remove a wish, after the confirm step on the page. */
 export async function removeItem(formData: FormData): Promise<void> {
   const editor = await requireEditor();
   const itemId = itemIdInput.safeParse(formData.get("itemId"));

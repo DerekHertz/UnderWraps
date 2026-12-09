@@ -1,5 +1,4 @@
-// Bulk import's queue under real concurrency: PGlite has one connection, so only a real Postgres
-// server can race imports to one list. Set TEST_POSTGRES_URL (see README); CI always does.
+// PGlite has one connection, so racing imports needs a real Postgres (TEST_POSTGRES_URL).
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AdultMember } from "@/auth/current";
@@ -81,14 +80,12 @@ describe.skipIf(!serverUrl)("queueImport on a real Postgres server", () => {
       0, 0, 0, 0, 10,
     ]);
     expect(await drafts(list)).toHaveLength(10);
-    // Only the batch that queued anything was charged.
     expect(await charged(userId)).toBe(10);
   });
 
   it("charges a user's imports across their lists together, all or nothing", async () => {
     const one = await newList();
     const lists = [one, ...(await Promise.all([1, 2, 3, 4].map(() => newList())))];
-    // Five lists the same user imports to (a kid's list counts against its manager), 25 each.
     const results = await Promise.all(
       lists.map(({ editor, list }, i) =>
         queueImport(testDb.db, editor, list, one.userId, batch(`u${i}`)),

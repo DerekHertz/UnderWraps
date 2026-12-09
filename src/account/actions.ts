@@ -9,14 +9,12 @@ import { displayNameInput } from "./input";
 import { ACCOUNT_PATH } from "./paths";
 import { renameSelf } from "./store";
 
-// Account server actions. Each is a public POST endpoint: the adult comes from the session and the
-// form's fields are parsed with zod. A member id from the client only says which row the form was
-// shown for; one that isn't the session's own member is a 404.
+// A member id from the client only names the row the form was shown for. A well-formed one that
+// isn't the session's own member renames nothing; it is a 404 once the name is valid.
 
 export type DisplayNameState =
   { status: "idle" } | { status: "invalid"; error: string; name: string } | { status: "saved" };
 
-/** Change your display name in your family. */
 export async function renameSelfAction(
   _previous: DisplayNameState,
   formData: FormData,

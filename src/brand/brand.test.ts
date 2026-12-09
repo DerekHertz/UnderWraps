@@ -10,7 +10,6 @@ describe("the app icons (#65)", () => {
   it("come from one square SVG source", () => {
     const svg = read(ICON_SOURCE).toString("utf8");
     expect(svg).toMatch(/^<svg [^>]*viewBox="0 0 512 512"/);
-    // Self-contained: no fonts or files to fetch, so every browser draws the same icon.
     expect(svg).not.toMatch(/<text|<image|href=|@import|url\(http/);
   });
 
