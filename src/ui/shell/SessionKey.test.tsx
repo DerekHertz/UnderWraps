@@ -2,11 +2,12 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SESSION_KEY, SessionKey, VIEWER_PATH } from "./SessionKey";
+import { resetTabForTests, SESSION_KEY, SessionKey, VIEWER_PATH } from "./SessionKey";
 
 const reload = vi.fn();
 beforeEach(() => {
   reload.mockClear();
+  resetTabForTests();
   window.localStorage.clear();
   document.documentElement.style.removeProperty("visibility");
   vi.stubGlobal("location", { ...window.location, reload });
@@ -224,7 +225,29 @@ describe("SessionKey with storage blocked (DER-90)", () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
 
-  it("stops listening, and shows the page, once its page is hidden in <Activity>", async () => {
+  it("stops listening, and leaves the page shown, once its page is hidden in <Activity>", async () => {
+    const fetchMock = serverSays("key-ben");
+    const { rerender } = render(
+      <Activity mode="visible">
+        <SessionKey viewer="key-ann" />
+      </Activity>,
+    );
+    rerender(
+      <Activity mode="hidden">
+        <SessionKey viewer="key-ann" />
+      </Activity>,
+    );
+    expect(covered()).toBe(false);
+    tabGoes("hidden");
+    tabGoes("visible");
+    await Promise.resolve();
+    expect(covered()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("keeps covered, and reloads, a page hidden in <Activity> while the tab is away", async () => {
+    // Review 3: the cover belongs to the tab, so a guard going away never shows it unchecked.
     const fetchMock = serverSays("key-ben");
     const { rerender } = render(
       <Activity mode="visible">
@@ -237,11 +260,12 @@ describe("SessionKey with storage blocked (DER-90)", () => {
         <SessionKey viewer="key-ann" />
       </Activity>,
     );
-    expect(covered()).toBe(false);
+    expect(covered()).toBe(true);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     tabGoes("visible");
     await Promise.resolve();
+    expect(covered()).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(reload).not.toHaveBeenCalled();
   });
 });
 
@@ -307,17 +331,19 @@ describe("SessionKey with storage blocked: answers that come late (DER-90 review
     expect(covered()).toBe(true);
   });
 
-  it("does nothing with an answer that arrives after its page went away", async () => {
+  it("does nothing more with an answer that arrives after its page went away", async () => {
+    // Review 3: going away mid-check, with no page after it, keeps the cover and reloads.
     const { answers } = serverAnswersLater(2);
     const { unmount } = render(<SessionKey viewer="key-ann" />);
     tabGoes("hidden");
     tabGoes("visible");
     unmount();
-    expect(covered()).toBe(false);
+    expect(covered()).toBe(true);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     answers[0].answer("key-ben");
     await settle();
-    expect(reload).not.toHaveBeenCalled();
-    expect(covered()).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(covered()).toBe(true);
   });
 
   it("keeps the page covered once its reload has started", async () => {
@@ -460,5 +486,158 @@ describe("SessionKey with storage blocked: a server that doesn't answer (DER-90 
     await settle();
     expect(covered()).toBe(false);
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+/** Two pages of one tab, as the router keeps them: the one showing, and one cached in <Activity>. */
+function twoPages(showing: "earlier" | "later", earlier: string, later: string) {
+  return (
+    <>
+      <Activity mode={showing === "earlier" ? "visible" : "hidden"}>
+        <SessionKey viewer={earlier} />
+      </Activity>
+      <Activity mode={showing === "later" ? "visible" : "hidden"}>
+        <SessionKey viewer={later} />
+      </Activity>
+    </>
+  );
+}
+
+/** Every change to the cover, however brief: a flash shows here even when it ends covered. */
+function watchCover() {
+  const observer = new MutationObserver(() => {});
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+  return () => {
+    const changes = observer.takeRecords().length;
+    observer.disconnect();
+    return changes;
+  };
+}
+
+describe("SessionKey with storage blocked: Back during a check (DER-90 review 3)", () => {
+  beforeEach(() => {
+    blockStorage();
+  });
+
+  it("keeps the page covered when Back shows a cached page mid-check, until that page's own check", async () => {
+    // Ben's tab, two pages deep. Ann comes back to it and a check starts; before the answer she
+    // presses Back, and the router shows Ben's earlier page from its cache.
+    const { fetchMock, answers } = serverAnswersLater(2);
+    const { rerender } = render(twoPages("later", "key-ben", "key-ben"));
+    tabGoes("hidden");
+    tabGoes("visible");
+    expect(covered()).toBe(true);
+    rerender(twoPages("earlier", "key-ben", "key-ben"));
+    expect(covered()).toBe(true);
+    // The cached page asks for itself; the answer to the check it replaced counts for nothing.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    answers[0].answer("key-ben");
+    await settle();
+    expect(covered()).toBe(true);
+    answers[1].answer("key-ann");
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(covered()).toBe(true);
+  });
+
+  it("shows the cached page once its own check says it is still its viewer's", async () => {
+    const { answers } = serverAnswersLater(2);
+    const { rerender } = render(twoPages("later", "key-ben", "key-ben"));
+    tabGoes("hidden");
+    tabGoes("visible");
+    rerender(twoPages("earlier", "key-ben", "key-ben"));
+    answers[1].answer("key-ben");
+    await settle();
+    expect(covered()).toBe(false);
+    answers[0].answer("key-ann");
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(covered()).toBe(false);
+  });
+
+  it("reloads, covered, when a page made for someone else than the tab's viewer shows", async () => {
+    // Ben's tab; Back brings out a page that was refreshed for Ann after the switch (or Forward one
+    // still cached for Ben in a tab that became Ann's). Either way it holds two people's pages.
+    const fetchMock = serverSays("key-ann");
+    const { rerender } = render(twoPages("later", "key-ann", "key-ben"));
+    expect(covered()).toBe(false);
+    rerender(twoPages("earlier", "key-ann", "key-ben"));
+    expect(covered()).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(covered()).toBe(true);
+  });
+
+  it("reloads, covered, when a cached page mid-check is refreshed for someone else", async () => {
+    // As in the browser: Back shows Ben's cached page, and its refresh (FreshOnReturn) renders it
+    // again for Ann, whose session it now is, before the check answers.
+    const { answers } = serverAnswersLater(3);
+    const { rerender } = render(twoPages("later", "key-ben", "key-ben"));
+    tabGoes("hidden");
+    tabGoes("visible");
+    rerender(twoPages("earlier", "key-ben", "key-ben"));
+    rerender(twoPages("earlier", "key-ann", "key-ben"));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(covered()).toBe(true);
+    for (const pending of answers) pending.answer("key-ann");
+    await settle();
+    expect(covered()).toBe(true);
+  });
+
+  it("moves between pages of a shown, checked tab without a cover or a request", async () => {
+    const fetchMock = serverSays("key-ann");
+    const { rerender } = render(twoPages("later", "key-ann", "key-ann"));
+    const changes = watchCover();
+    rerender(twoPages("earlier", "key-ann", "key-ann"));
+    rerender(twoPages("later", "key-ann", "key-ann"));
+    await settle();
+    expect(changes()).toBe(0);
+    expect(covered()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps covered, and reloads, a page whose guard goes away mid-check with none after it", async () => {
+    const { answers } = serverAnswersLater(1);
+    const { unmount } = render(<SessionKey viewer="key-ann" />);
+    tabGoes("hidden");
+    tabGoes("visible");
+    unmount();
+    expect(covered()).toBe(true);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    // Its late answer, even for the same viewer, shows nothing before the reload lands.
+    answers[0].answer("key-ann");
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(covered()).toBe(true);
+  });
+
+  it("drops a mismatching answer that arrives after the page was hidden for the back-forward cache", async () => {
+    const { answers } = serverAnswersLater(1);
+    render(<SessionKey viewer="key-ann" />);
+    act(() => {
+      window.dispatchEvent(new FocusEvent("focus"));
+    });
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    });
+    answers[0].answer("key-ben");
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(covered()).toBe(true);
+  });
+
+  it("drops a matching answer that arrives after the page was hidden for the back-forward cache", async () => {
+    const { answers } = serverAnswersLater(1);
+    render(<SessionKey viewer="key-ann" />);
+    act(() => {
+      window.dispatchEvent(new FocusEvent("focus"));
+    });
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    });
+    answers[0].answer("key-ann");
+    await settle();
+    expect(covered()).toBe(true);
   });
 });

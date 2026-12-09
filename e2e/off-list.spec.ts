@@ -174,6 +174,40 @@ async function leaveAndReturn(tab: Page) {
   }
 }
 
+/** `<html>`'s style: the guard covers the page with `visibility: hidden` there. */
+function coverOf(tab: Page) {
+  return tab
+    .evaluate(() => document.documentElement.getAttribute("style") ?? "")
+    .catch(() => "reloading: hidden");
+}
+
+declare global {
+  interface Window {
+    coverChanged?: (style: string) => void;
+  }
+}
+
+/**
+ * Reports every style `<html>` has from now on, however brief, to the test (exposeFunction, so
+ * what was reported outlives a reload). The observer ends with the document.
+ */
+function watchCover() {
+  const report = (style: string | null) => window.coverChanged?.(style ?? "");
+  report(document.documentElement.getAttribute("style"));
+  new MutationObserver((records) => {
+    for (const record of records) report(record.oldValue);
+    report(document.documentElement.getAttribute("style"));
+  }).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["style"],
+    attributeOldValue: true,
+  });
+}
+
+function ignoreReload(error: unknown) {
+  if (!/Execution context was destroyed/.test(String(error))) throw error;
+}
+
 test("a tab left open for someone else never shows the gift, or a claim, to its recipient", async ({
   browser,
 }, testInfo) => {
@@ -221,9 +255,36 @@ test("a tab left open for someone else never shows the gift, or a claim, to its 
   await there.goto("/");
   await expect(there.getByRole("heading", { level: 1, name: / family$/ })).toBeVisible();
 
-  // Ann goes back to tab 1: it is hers now, and the gift and Ben's claim are gone from it.
+  // Ann goes back to tab 1, and before the server says whose the session is, she presses Back:
+  // the router shows Ben's family home from its cache. It stays covered until it is checked.
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await here.route("**/api/viewer", async (route) => {
+    await answered;
+    await route.continue();
+  });
   await here.bringToFront();
   await leaveAndReturn(here);
+  expect(await coverOf(here)).toContain("visibility: hidden");
+  const states: string[] = [];
+  await here.exposeFunction("coverChanged", (style: string) => states.push(style));
+  await here.evaluate(watchCover);
+  await here.evaluate(() => history.back()).catch(ignoreReload);
+  await expect(here).toHaveURL(`${TEST_AUTH_URL}/`);
+  // Long enough for the cached page to show, and for its refresh (src/ui/FreshOnReturn.tsx) to
+  // land, which renders it for Ann and so reloads the tab; inside the check's deadline
+  // (VIEWER_DEADLINE_MS), so the check's own answer, held back, can't decide it.
+  await here.waitForTimeout(1_500);
+  expect(states.length).toBeGreaterThan(0);
+  for (const state of states) expect(state).toContain("visibility: hidden");
+  answer();
+  await expect.poll(() => coverOf(here)).not.toContain("hidden");
+  await here.unroute("**/api/viewer");
+  await expect(here).toHaveURL(`${TEST_AUTH_URL}/`);
+
+  // Forward to Ann's list, as it was cached for Ben: it is hers now, and the gift and Ben's claim
+  // are gone from it.
+  await here.evaluate(() => history.forward()).catch(ignoreReload);
   await expect(here).toHaveURL(`${TEST_AUTH_URL}/my-list`);
   await expect(here.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
   await expect(here.locator("[data-off-list], [data-off-list-gift]")).toHaveCount(0);

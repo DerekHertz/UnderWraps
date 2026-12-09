@@ -446,27 +446,27 @@ const CODE: Record<string, { by: string[] } | { exempt: string }> = {
   "src/off-list/actions.ts#removeOffListGift": { by: ["removeOffListGift(guess)"] },
 };
 
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? files(path) : [path];
+  });
+}
+
+/** Every source file under `root`/src that isn't a test: .ts, .tsx, .js and .jsx alike. */
+function sourcesUnder(root: string): string[] {
+  return files(join(root, "src")).filter(
+    (path) => /\.[jt]sx?$/.test(path) && !/\.test\.[jt]sx?$/.test(path),
+  );
+}
+
 describe("every page, route and server action", () => {
   const ROOT = join(import.meta.dirname, "..", "..");
-
-  function files(dir: string): string[] {
-    return readdirSync(dir).flatMap((name) => {
-      const path = join(dir, name);
-      return statSync(path).isDirectory() ? files(path) : [path];
-    });
-  }
 
   const ACTION_FILE = /^\s*["']use server["']/;
   // Next serves page, layout and route files with any of its default page extensions.
   const APP_FILE = /^(page|layout|route)\.[jt]sx?$/;
   const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]);
-
-  /** Every source file under `root`/src that isn't a test. */
-  function sourcesUnder(root: string): string[] {
-    return files(join(root, "src")).filter(
-      (path) => /\.[jt]sx?$/.test(path) && !/\.test\.[jt]sx?$/.test(path),
-    );
-  }
 
   /**
    * The names `path` exports at run time, as the TypeScript parser reads them: declarations,
@@ -670,16 +670,9 @@ describe("every page, route and server action", () => {
 describe("the only path to off-list gifts", () => {
   const ROOT = join(import.meta.dirname, "..", "..");
 
-  function sources(dir: string): string[] {
-    return readdirSync(dir).flatMap((name) => {
-      const path = join(dir, name);
-      if (statSync(path).isDirectory()) return sources(path);
-      return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
-    });
-  }
-
+  // The same listing the surface inventory reads, so a .js or .jsx caller is seen too.
   function using(pattern: RegExp): string[] {
-    return sources(join(ROOT, "src"))
+    return sourcesUnder(ROOT)
       .filter((path) => pattern.test(readFileSync(path, "utf8")))
       .map((path) => relative(ROOT, path).replaceAll("\\", "/"))
       .sort();
