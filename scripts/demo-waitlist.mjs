@@ -3,29 +3,53 @@
 // it to FAMILY_CAP with the e2e cap seed (e2e/cap-seed.ts), `serve` runs `next dev` on it with test
 // sign-in, `remove-one` deletes one seeded family, `approve` runs `pnpm waitlist --approve` on it.
 // Stop `serve` (Ctrl+C) before the others: one process at a time opens a PGlite folder. Local only:
-// it refuses if DATABASE_URL, DATABASE_URL_UNPOOLED or VERCEL_ENV is set in the shell or in a
-// development .env file, so the app and the seed always open the PGlite folder below.
+// it refuses if DATABASE_URL, DATABASE_URL_UNPOOLED or VERCEL_ENV is set at all (even empty) in the
+// shell or in a development .env file, or NODE_ENV=test. Its children get DATABASE_URL and
+// DATABASE_URL_UNPOOLED set to "", which Next's env loader never overrides, so an .env file that
+// appears while `next dev` or `pnpm waitlist` runs can't point them at Postgres.
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import nextEnv from "@next/env";
 
 const root = path.resolve(import.meta.dirname, "..");
-const dir = path.join(tmpdir(), "gift-app-waitlist-demo");
 const port = process.env.DEMO_PORT ?? "3310";
 const [command, email] = process.argv.slice(2);
+const refuse = (why) => {
+  console.error(`demo:waitlist: refusing, ${why}`);
+  process.exit(2);
+};
 
+if (process.env.NODE_ENV === "test") refuse("NODE_ENV=test is set.");
 // Development files only (.env.development.local, .env.local, .env.development, .env), as `next dev`.
 const { combinedEnv } = nextEnv.loadEnvConfig(root, true, { info() {}, error() {} });
 const remote = ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "VERCEL_ENV"].filter(
-  (k) => combinedEnv[k],
+  (k) => combinedEnv[k] !== undefined,
 );
-if (remote.length > 0) {
-  console.error(`demo:waitlist: refusing, ${remote.join(" and ")} set (shell or .env file).`);
-  process.exit(2);
+if (remote.length > 0) refuse(`${remote.join(" and ")} set (shell or .env file).`);
+if (combinedEnv.NODE_ENV === "test") refuse("NODE_ENV=test is set (.env file).");
+
+// An absolute local folder, with symlinks and junctions resolved (native: a mapped network drive
+// resolves to its UNC path), that `seed` made: only then does it delete or open anything there.
+const isLocal = (p) => path.isAbsolute(p) && !/^[\\/]{2}/.test(p);
+if (!isLocal(tmpdir()) || !existsSync(tmpdir())) {
+  refuse(`the temp folder (${tmpdir()}) isn't an existing absolute local path.`);
 }
-const env = { ...process.env, E2E_DB_ROOT: dir, PGLITE_DATA_DIR: path.join(dir, "db") };
+const dir = path.join(realpathSync.native(tmpdir()), "gift-app-waitlist-demo");
+const marker = path.join(dir, ".gift-app-waitlist-demo");
+if (!isLocal(dir)) refuse(`${dir} isn't a local path.`);
+if (existsSync(dir) && (realpathSync.native(dir) !== dir || !existsSync(marker))) {
+  refuse(`${dir} exists but wasn't made by \`pnpm demo:waitlist seed\`. Nothing was changed.`);
+}
+
+const env = {
+  ...process.env,
+  DATABASE_URL: "",
+  DATABASE_URL_UNPOOLED: "",
+  E2E_DB_ROOT: dir,
+  PGLITE_DATA_DIR: path.join(dir, "db"),
+};
 if (command !== "seed" && !existsSync(env.PGLITE_DATA_DIR)) {
   console.error("demo:waitlist: no demo database yet. Run `pnpm demo:waitlist seed` first.");
   process.exit(2);
@@ -37,15 +61,18 @@ const node = (...args) => {
 
 if (command === "seed") {
   rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir);
+  writeFileSync(marker, "Made by `pnpm demo:waitlist seed`; deleted by the next seed.\n");
   node("--conditions=react-server", "--import", "tsx", "e2e/cap-seed.ts");
   console.log(`Database: ${env.PGLITE_DATA_DIR}. Next: pnpm demo:waitlist serve`);
 } else if (command === "serve") {
   Object.assign(env, { AUTH_TEST_MODE: "1", AUTH_SECRET: "demo-only-not-a-secret-0123456789" });
   delete env.E2E_FAMILY_CAP;
   console.log(
-    `Open http://localhost:${port}/sign-in and use the test sign-in (any @example.test).`,
+    `Open http://127.0.0.1:${port}/sign-in and use the test sign-in (any @example.test).`,
   );
-  node(path.join(root, "node_modules", "next", "dist", "bin", "next"), "dev", "--port", port);
+  const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
+  node(next, "dev", "--hostname", "127.0.0.1", "--port", port);
 } else if (command === "remove-one") {
   const { PGlite } = await import("@electric-sql/pglite");
   const db = new PGlite(env.PGLITE_DATA_DIR);
