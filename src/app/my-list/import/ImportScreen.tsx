@@ -41,7 +41,6 @@ export function ImportScreen({
   );
 }
 
-/** Where sign-in comes back to, for a session that ran out on this screen. */
 async function returnTo(kidId: Promise<MemberId | null>): Promise<string> {
   const kid = await kidId;
   return kid === null ? MY_LIST_IMPORT_PATH : kidImportPath(kid);

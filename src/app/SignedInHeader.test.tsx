@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getCurrentUser } from "@/auth/current";
 import type { Destination } from "@/ui/shell/AppBar";
 
-// The session read waits until a test lets it through.
 vi.mock("@/auth/current", () => ({ getCurrentUser: vi.fn() }));
 vi.mock("@/family/queries", () => ({ getMyMember: vi.fn(async () => ({ id: "member-ann" })) }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), useRouter: () => ({ push: vi.fn() }) }));
@@ -91,7 +90,6 @@ describe("SignedInHeader (#89, #94)", () => {
     const description = "Signed in as Ann Whitfield";
     expect(screen.getAllByRole("link", { name: "Account", description })).toHaveLength(2);
     expect(screen.getByRole("banner").querySelector("svg use[href='#uw-body']")).not.toBeNull();
-    // The same elements, not new ones in their place.
     expect(screen.getAllByRole("link")).toEqual(links);
     expect(links.every((a) => a.isConnected)).toBe(true);
     expect(document.activeElement).toBe(myList);

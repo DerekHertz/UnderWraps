@@ -58,7 +58,6 @@ async function Shopping() {
   }
   return (
     <>
-      {/* The totals come first, as on a phone; on desktop they're the sticky right rail. */}
       <div className="laptop:sticky laptop:top-6 laptop:col-start-2 laptop:row-start-1">
         <Totals totals={totals} />
       </div>
@@ -75,10 +74,6 @@ function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/**
- * "You're getting 3 gifts · for 2 people · 1 bought · $34 spent", and what isn't counted: bought
- * gifts with no price, and group gifts, whose cost is settled outside the app.
- */
 function Totals({ totals }: { totals: ShoppingTotals }) {
   const { claimed, recipients, bought, unpriced, group } = totals;
   const notes = [
@@ -115,7 +110,6 @@ function Totals({ totals }: { totals: ShoppingTotals }) {
   );
 }
 
-/** One person's gifts: a panel headed by a strip of their cloth, a row per gift. */
 function Person({ person }: { person: ShoppingPerson }) {
   const headingId = `for-${person.id}`;
   return (
@@ -124,7 +118,6 @@ function Person({ person }: { person: ShoppingPerson }) {
         cloth={clothFor(person.id)}
         className="flex items-center gap-3 rounded-t-panel py-2.5 pr-2.5 pl-3 laptop:pr-4 laptop:pl-3.5"
       >
-        {/* On a snow disc, as in the brand bar, so their bundle stands off their own cloth. */}
         <span className="grid size-12 shrink-0 place-items-center rounded-full bg-snow shadow-float">
           <PersonBundle memberId={person.id} size={38} />
         </span>
@@ -151,7 +144,6 @@ function Person({ person }: { person: ShoppingPerson }) {
   );
 }
 
-/** How the gift sits on its owner's pile for you: chip-in for a group gift, then claimed, bought. */
 function formOf(entry: ShoppingEntry): WrapForm {
   if (entry.bought) return "bought";
   return entry.group ? "chip-in" : "claimed";
@@ -203,10 +195,6 @@ function Entry({ entry }: { entry: ShoppingEntry }) {
   );
 }
 
-/**
- * "Group gift you organize · with Ben and Cal", "Group gift · Ann organizes · you're in with Cal".
- * A closed one says so: nobody new can chip in.
- */
 function groupWords({ role, group }: ShoppingEntry): string {
   if (!group) return "";
   const others = joinNames(group.others.map(shortName));

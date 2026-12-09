@@ -14,7 +14,6 @@ const { ViewerSessionKey } = await import("./ViewerSessionKey");
 const APP = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.dirname(APP);
 
-/** Every page and not-found under src/app. */
 function landings(dir = APP): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
@@ -23,7 +22,6 @@ function landings(dir = APP): string[] {
   });
 }
 
-/** A relative or `@/` import of `from`, as a file, if it is one of the app's own modules. */
 function resolveImport(from: string, specifier: string): string | null {
   const base = specifier.startsWith("@/")
     ? path.join(SRC, specifier.slice(2))
@@ -36,7 +34,6 @@ function resolveImport(from: string, specifier: string): string | null {
 
 const PUBLISHES = /<(SignedInHeader|ViewerSessionKey|SessionKey)\b/;
 
-/** Whether `file`, or a component it renders from the app's own modules, records the viewer. */
 function publishesViewer(file: string, seen = new Set<string>()): boolean {
   if (seen.has(file)) return false;
   seen.add(file);

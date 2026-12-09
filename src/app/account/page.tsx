@@ -21,7 +21,6 @@ export const metadata: Metadata = { title: "Account" };
 
 const BACK = { href: "/", label: "Family" };
 
-/** Your account, under your own cloth: your Google account, your name in the family, leaving. */
 export default function AccountPage() {
   return (
     <>
@@ -58,7 +57,6 @@ async function AccountDetails() {
   const { email, family } = await accountTab();
   return (
     <>
-      {/* Your page wears your cloth, the one the family sees on your bundle. */}
       <Band back={BACK} cloth={family ? clothFor(family.me.id) : undefined}>
         <Title />
         <p className="band-sub wrap-anywhere">
@@ -88,7 +86,6 @@ async function AccountDetails() {
   );
 }
 
-/** You in your family: its name and the name everyone there sees you by. */
 function FamilyCard({ family }: { family: NonNullable<Account["family"]> }) {
   return (
     <Card data-account-card className="grid gap-4 p-[18px] laptop:p-6">

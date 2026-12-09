@@ -8,7 +8,6 @@ import { Sheet } from "@/ui/Sheet";
 
 const Show = createContext<(familyName: string) => void>(() => {});
 
-/** Shows the "you left, but the family stays" notice (the leave sheet calls it). */
 export function useShowLeftFamilyKept() {
   return useContext(Show);
 }
@@ -28,7 +27,6 @@ export function LeftFamilyKept({ children }: { children: ReactNode }) {
   return (
     <Show value={setFamilyName}>
       {children}
-      {/* Closing goes home, the same place Done does. */}
       <Sheet
         open={familyName !== null}
         onClose={() => {

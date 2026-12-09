@@ -30,10 +30,8 @@ const wish = (w: Omit<GiverWish, "priority" | "note"> & Partial<GiverWish>): Giv
   ...w,
 });
 
-/** `people`: who is in a group gift Maya is in, for its opened wish's group block. */
 export type DemoWish = { wish: GiverWish; claim: Claim; claimer?: Person; people?: GroupPerson[] };
 
-/** Ruth's list as Maya sees it: open, chip-in, claimed and bought (mockup giver.html). */
 export const RUTH_WISHES: DemoWish[] = [
   {
     wish: wish({
@@ -132,7 +130,6 @@ export const RUTH_WISHES: DemoWish[] = [
   },
 ];
 
-/** Maya's own list (mockup owner.html). */
 export const MY_WISHES: (OwnerWish & { url: string; note: string | null })[] = [
   ["sweater", "Everlane Alpaca Crew, Oat", 128_00, true],
   ["robe", "Parachute Classic Turkish Cotton Robe", 109_00],
@@ -151,7 +148,6 @@ export const MY_WISHES: (OwnerWish & { url: string; note: string | null })[] = [
   note: null,
 }));
 
-/** The brand bar's destinations, pointed at the gallery's own examples. */
 export const DEV_HREFS = {
   family: "/dev/ui/list",
   "my-list": "/dev/ui/owner",

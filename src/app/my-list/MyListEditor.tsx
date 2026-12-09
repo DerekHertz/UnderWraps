@@ -37,7 +37,6 @@ type Content =
 /** One showing of the sheet. A new showing gets a new id, even for the same item. */
 type Open = Content & { id: number };
 
-/** A link someone shared to `/add` (#59), as the new-wish sheet it opens with. */
 function sharedAdd(share: SharedLink): Content {
   if (share.kind === "link") return { kind: "add", startLink: share.url };
   if (share.kind === "invalid") {
@@ -64,10 +63,8 @@ export function MyListEditor({
   share,
 }: {
   items: EditorItem[];
-  /** The list owner's cloth: the band's and every bundle's. */
   cloth: Cloth;
   kid?: Kid;
-  /** Imported wishes waiting for review on this list (#59). */
   draftsWaiting?: number;
   share?: SharedLink;
 }) {

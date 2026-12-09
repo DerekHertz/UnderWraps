@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Segmented } from "@/ui/Segmented";
 
-/** The segmented control, live, for the gallery. */
 export function SegmentedDemo() {
   const [value, setValue] = useState<"all" | "open" | "wrapped">("all");
   return (

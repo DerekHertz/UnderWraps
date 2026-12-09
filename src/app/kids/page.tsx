@@ -27,7 +27,6 @@ export default function KidsPage() {
   );
 }
 
-/** The kids the signed-in adult manages. No family yet: home, where they can start one. */
 async function Kids() {
   if (!(await getMyFamily())) redirect("/");
   return <KidsManager kids={await getKidsIManage()} />;

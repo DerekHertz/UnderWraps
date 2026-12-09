@@ -10,7 +10,6 @@ import { FIELD } from "@/ui/Field";
 
 const IDLE: DisplayNameState = { status: "idle" };
 
-/** Your name in the family, the one on your card on the family home. */
 export function DisplayNameForm({
   memberId,
   displayName,
