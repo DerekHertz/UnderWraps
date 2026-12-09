@@ -44,7 +44,6 @@ afterAll(async () => {
 
 const WISH_KEYS = ["id", "imageUrl", "note", "priceCents", "priority", "title", "url"];
 
-/** Ann's list; Ben organizes her V60 as a group gift and Cal, Dee and Eve chip in. Fay stays out. */
 async function groupGift() {
   const familyId = await createFamily(db, "Whitfield");
   const ann = await addAdult(db, familyId, "Ann Whitfield");

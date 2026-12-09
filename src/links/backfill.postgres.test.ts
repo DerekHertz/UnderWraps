@@ -312,7 +312,6 @@ describe.skipIf(!serverUrl)("link details backfill on a real Postgres server", (
         expect((await allWishes(encoded.db))[0]).toMatchObject({ priceCents: 2499 });
         expect(await allWishes(decoded.db)).toEqual([]);
 
-        // Another database on the same server: another fingerprint.
         const other = await cliOn(testDb.url);
         expect(other.code).toBe(0);
         expect(other.fingerprint).not.toBe(dry.fingerprint);

@@ -17,7 +17,6 @@ const wholeDollars = new Intl.NumberFormat("en-US", {
 });
 const withCents = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
-/** "$210", "$39.95": cents only when there are any. */
 export function formatPrice(priceCents: number): string {
   return priceCents % 100 === 0
     ? wholeDollars.format(priceCents / 100)
@@ -26,7 +25,6 @@ export function formatPrice(priceCents: number): string {
 
 const FAMILY_TITLE = /^(Grandma|Grandpa|Aunt|Auntie|Uncle)\s+/;
 
-/** "Grandma Ruth" -> "Ruth", for chips and asides where the title is noise. */
 export function shortName(name: string): string {
   return name.replace(FAMILY_TITLE, "");
 }

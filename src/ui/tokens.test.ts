@@ -5,7 +5,6 @@ import { contrastRatio } from "./contrast";
 import { FIELD, FIELD_INPUT } from "./Field";
 import { OPEN_AFTER_MS, REDUCED_MS, SHEET_MS, UNTIE_MS } from "./motion";
 
-// Read the real theme file, so the test checks what ships, not a copy of it.
 const theme = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
 const [light, dark] = theme.split("@media (prefers-color-scheme: dark)");
 
@@ -15,7 +14,6 @@ function token(name: string, block = light): string {
   return match[1].trim();
 }
 
-/** A colour in dark mode: its dark override, or the fixed value when it has none. */
 function darkToken(name: string): string {
   return dark.includes(`--${name}:`) ? token(name, dark) : token(name);
 }
@@ -67,7 +65,6 @@ function clothTextRules() {
   });
 }
 
-/** Every text-on-background pair the components use, in the original design's palette. */
 const TEXT_PAIRS: Array<[text: string, background: string, use: string]> = [
   ["ink", "ground", "body and headings on the page"],
   ["ink", "surface", "body and headings in panels"],
@@ -154,7 +151,6 @@ describe("design tokens", () => {
     expect(token("duration-open-after")).toBe(`${OPEN_AFTER_MS}ms`);
     expect(token("duration-sheet")).toBe(`${SHEET_MS}ms`);
     expect(token("duration-reduced")).toBe(`${REDUCED_MS}ms`);
-    // The untie: clip-path over 0.5s, the wish opens after 380ms.
     expect(UNTIE_MS).toBe(500);
     expect(OPEN_AFTER_MS).toBe(380);
     expect(REDUCED_MS).toBeLessThanOrEqual(150);
@@ -170,7 +166,6 @@ describe("white text on every dye's cloth header", () => {
     const { bg, fg } = DYES[dye];
     const { top, mid, bottom } = headerWash(dye);
     expect(contrastRatio("#ffffff", overlay(bg, fg, mid / 100))).toBeGreaterThanOrEqual(4.5);
-    // The opaque ends: the dye mixed with black.
     expect(contrastRatio("#ffffff", overlay(bg, "#000000", top / 100))).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio("#ffffff", overlay(bg, "#000000", bottom / 100))).toBeGreaterThanOrEqual(
       4.5,
@@ -283,10 +278,6 @@ describe("text selection", () => {
   });
 });
 
-/**
- * Faded white text on the welcome screens' night sky (sign-in, start your family, the invite):
- * `opacity-NN` on a line of text there, composited over every stop of the sky in both modes.
- */
 describe("faded text on the night sky", () => {
   const files = ["../app/sign-in/page.tsx", "../app/page.tsx", "./WelcomeLayout.tsx"];
   const faded = files.flatMap((file) =>

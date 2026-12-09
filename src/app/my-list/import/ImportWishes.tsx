@@ -22,7 +22,6 @@ import { listWords } from "../listWords";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "3 repeats, 2 past the first 25 and 1 that isn't a web link", or "" when nothing was left out. */
 function leftOut({ repeats, overLimit, unusable }: Omit<ExtractedLinks, "links">): string {
   const parts = [
     repeats > 0 && plural(repeats, "repeat"),
@@ -33,7 +32,6 @@ function leftOut({ repeats, overLimit, unusable }: Omit<ExtractedLinks, "links">
   return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }
 
-/** What the last import said, as the status line under the paste box. */
 function importMessage(result: ImportResult, whose: string): string {
   switch (result.status) {
     case "empty":
@@ -62,7 +60,6 @@ function importMessage(result: ImportResult, whose: string): string {
   }
 }
 
-/** "rei.com/product/123" from a link, for naming a draft before its lookup. */
 function linkLabel(url: string): string {
   const { hostname, pathname } = new URL(url);
   const path = pathname === "/" ? "" : pathname;
@@ -70,7 +67,6 @@ function linkLabel(url: string): string {
   return label.length > 60 ? `${label.slice(0, 57)}…` : label;
 }
 
-/** "everlane.com" from a link: where a draft came from. */
 function shopOf(url: string): string {
   return new URL(url).hostname.replace(/^www\./, "");
 }
@@ -324,7 +320,6 @@ export function ImportWishes({
   );
 }
 
-/** A draft whose link hasn't been looked up yet. */
 function WaitingDraft({
   draft,
   looking,
@@ -353,7 +348,6 @@ function WaitingDraft({
   );
 }
 
-/** A looked-up draft: the single-wish editor, adding it to the list or discarding it. */
 function DraftCard({
   draft,
   kid,

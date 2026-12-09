@@ -132,7 +132,6 @@ const PANEL = "grid gap-4 p-[18px] laptop:p-7";
 const PROSE = "text-[17px] leading-[1.55]";
 const STEPS = "grid gap-4 [counter-reset:step]";
 
-/** A numbered step: its number in a night-ink disc, then the words. */
 function Step({ children }: { children: ReactNode }) {
   return (
     <li className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 text-[17px] leading-[1.55] [counter-increment:step] before:mt-px before:grid before:size-8 before:place-items-center before:rounded-full before:bg-primary before:text-[15px] before:font-semibold before:text-on-primary before:content-[counter(step)]">

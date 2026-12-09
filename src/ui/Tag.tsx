@@ -4,11 +4,6 @@ import { cx } from "./cx";
 import { shortName } from "./gift";
 import { Icon } from "./icons";
 
-/**
- * A claim chip: words, an icon and a filled pill, so it reads at a glance without relying on colour.
- * Yours (green, check: "Claimed by you", "Bought by you") or someone else's (lilac, gift: "{Name} is
- * getting it", "{Name} bought it").
- */
 export function ClaimTag({
   claim,
   size = "sm",
@@ -17,7 +12,6 @@ export function ClaimTag({
 }: {
   claim: ClaimMark;
   size?: "sm" | "lg";
-  /** Override the default words, e.g. "Ruth is getting this" in the detail. */
   children?: ReactNode;
   className?: string;
 }) {
@@ -38,7 +32,6 @@ export function ClaimTag({
   );
 }
 
-/** "Claimed by you", "Bought by you", "Ruth is getting it", "Ruth bought it". */
 export function claimWords(claim: ClaimMark): string {
   if (claim.status === "mine") return claim.bought ? "Bought by you" : "Claimed by you";
   const name = shortName(claim.claimerName);

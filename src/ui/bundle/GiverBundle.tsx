@@ -12,7 +12,6 @@ import { Bundle, TopWish, type BundleState } from "./Bundle";
 import { firstName } from "@/lists/labels";
 import { bundleLabel, type BundleWish, type GiverWrap } from "./wrap";
 
-/** Everything the opened wish shows: the bundle's own fields plus where it's from and the note. */
 export type GiverWish = BundleWish & { url: string | null; store?: string; note: string | null };
 
 /**

@@ -47,7 +47,6 @@ export async function readMyList(returnTo: string) {
   return getMyListPage(returnTo);
 }
 
-/** Shopping: every gift you're getting (getMyShoppingList). */
 export async function shoppingTab() {
   "use cache: private";
   cacheLife({ stale: TAB_STALE_SECONDS });
@@ -55,7 +54,6 @@ export async function shoppingTab() {
   return inViewerCache(getMyShoppingList);
 }
 
-/** Account: your Google account and your family (getAccount). */
 export async function accountTab() {
   "use cache: private";
   cacheLife({ stale: TAB_STALE_SECONDS });

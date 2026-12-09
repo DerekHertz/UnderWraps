@@ -16,6 +16,5 @@ export function ShoppingBand() {
   );
 }
 
-/** The sheet under it: the people, with the totals as a 340px right rail on desktop. */
 export const SHOPPING_SHEET =
   "grid gap-[30px] laptop:grid-cols-[minmax(0,1fr)_340px] laptop:items-start laptop:gap-10";

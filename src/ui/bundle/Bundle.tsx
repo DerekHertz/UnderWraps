@@ -53,7 +53,6 @@ export function Bundle({
 }: {
   wish: BundleWish;
   form: WrapForm;
-  /** The cloth it's tied in. */
   cloth: Cloth;
   chip: { text: string; mine: boolean } | null;
   label: string;

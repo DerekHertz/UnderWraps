@@ -62,7 +62,6 @@ beforeEach(() => {
 
 const adult = (m: TestMember): AdultMember => ({ id: m.id, familyId: m.familyId, kind: "adult" });
 
-/** The Whitfields: Ann, Ben and Cal, and Maya, a kid Ann manages. */
 async function whitfields() {
   const familyId = await createFamily(db, "Whitfield");
   const ann = await addAdult(db, familyId, "Ann Whitfield");
@@ -81,7 +80,6 @@ async function claimOn(itemId: ItemId) {
   return row;
 }
 
-/** Who chipped in on `itemId`'s claim, earliest first. */
 async function contributorsOn(itemId: ItemId) {
   const rows = await db
     .select({ memberId: claimContributors.memberId })
@@ -277,7 +275,6 @@ describe("claim server actions", () => {
     expect(replacement.id).not.toBe(stale);
     updateTag.mockClear();
 
-    // Every organizer switch from the stale tab.
     expect(await outcome(actions.setBought(item, stale, true))).toEqual(NOT_FOUND);
     expect(await outcome(actions.setChipIn(item, stale, true))).toEqual(NOT_FOUND);
     expect(await outcome(actions.unclaimItem(item, stale, true))).toEqual(NOT_FOUND);

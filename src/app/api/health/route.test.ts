@@ -13,8 +13,6 @@ import {
 import { createTestDb, type PgliteDb } from "@/db/pglite";
 import journal from "../../../../drizzle/meta/_journal.json";
 
-// The route as a request reaches it, on a fresh, fully migrated PGlite database whose migrations
-// table each test edits to stand for a database behind or ahead of this build.
 vi.mock("@/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/db")>()),
   getDb: vi.fn(),
@@ -36,7 +34,6 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.useRealTimers();
-  // Back to the fully migrated state: one row per journal entry.
   await db.execute(sql`delete from drizzle.__drizzle_migrations`);
   for (const entry of journal.entries) {
     await db.execute(
@@ -132,7 +129,6 @@ describe("GET /api/health", () => {
       expect(text).not.toContain(secret);
       expect(logged).not.toContain(secret);
     }
-    // A healthy answer holds no migration tag, timestamp, version or count either.
     vi.resetModules();
     vi.mocked(getDb).mockImplementation(async () => db);
     const healthy = await (await (await import("./route")).GET()).text();
@@ -179,7 +175,6 @@ describe("GET /api/health", () => {
   });
 });
 
-/** The route's answer if it settles within `ms` of (fake) time, else "pending". */
 async function answerWithin(request: Promise<Response>, ms: number) {
   let settled: Response | undefined;
   void request.then((r) => (settled = r));
@@ -192,7 +187,6 @@ const DOWN = { status: 503, body: { ok: false, db: "down", schema: "unknown" } }
 const OK = { status: 200, body: { ok: true, db: "up", schema: "match" } };
 
 describe("GET /api/health with a database that doesn't answer", () => {
-  /** getDb that hangs until `release` is called, then opens the test database. */
   function stalledDb() {
     let release!: () => void;
     const opened = new Promise<PgliteDb>((resolve) => (release = () => resolve(db)));
@@ -229,7 +223,6 @@ const plan: {
 };
 const clients: FakeClient[] = [];
 
-/** A stand-in for pg's Client, enough for pg-pool: no network. */
 class FakeClient extends EventEmitter {
   _queryable = true;
   _ending = false;
@@ -349,7 +342,6 @@ describe("GET /api/health on a pg pool", () => {
     expect(checkedOut()).toBe(0);
   });
 
-  /** Records the arguments of every release() call on a client the check checks out. */
   function recordReleases() {
     const releases: unknown[][] = [];
     const connect = pool.connect.bind(pool) as () => Promise<{
@@ -414,7 +406,6 @@ describe("GET /api/health on a pg pool", () => {
     expect(await answerWithin(GET(), 0)).toEqual(DOWN);
     expect(connect).not.toHaveBeenCalled();
 
-    // An ordinary query queues for a client; health, asked again, still doesn't connect.
     const queued = pool.query("select 1");
     expect(pool.waitingCount).toBe(1);
     connect.mockClear();
@@ -423,7 +414,6 @@ describe("GET /api/health on a pg pool", () => {
     expect(connect).not.toHaveBeenCalled();
     expect(pool.waitingCount).toBe(1);
 
-    // The first client freed goes to the queued query.
     busy[0].release();
     await expect(queued).resolves.toMatchObject({ command: "SELECT" });
     busy[1].release();

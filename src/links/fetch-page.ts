@@ -237,7 +237,6 @@ function decode(body: Buffer, contentType: string): string {
   }
 }
 
-/** `promise`, or a rejection once `signal` aborts, whichever comes first. */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(new Error("Link preview timed out"));

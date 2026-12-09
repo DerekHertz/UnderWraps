@@ -262,7 +262,6 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
       return joinByInvite(db, await newUser(`Joiner ${c.n}`), token);
     },
   };
-  // Weights: mostly ordinary writes, with a steady stream of membership changes.
   const MIX = Object.entries({
     claim: 4,
     unclaim: 3,

@@ -118,7 +118,6 @@ async function memberIdOf(userId: string): Promise<MemberId> {
   return member.id;
 }
 
-/** `founder` creates the Whitfield family and the rest join through its link, in that order. */
 async function family(founder: string, ...joiners: string[]) {
   const first = await newUser(founder);
   await signInAs(first);
@@ -133,7 +132,6 @@ async function family(founder: string, ...joiners: string[]) {
   return { familyId, adults };
 }
 
-/** Joins through the family's current invite link, as anyone with the link can. */
 async function rejoin(who: { userId: string }, familyId: FamilyId) {
   const [link] = await db
     .select({ token: invites.token })
@@ -143,7 +141,6 @@ async function rejoin(who: { userId: string }, familyId: FamilyId) {
   expect(await outcome(joinFamily(form({ token: link.token })))).toEqual({ redirect: "/" });
 }
 
-/** A wish on `ownerId`'s list, written straight to the database. */
 async function wish(ownerId: MemberId, title: string): Promise<ItemId> {
   const [list] = await db.select().from(lists).where(eq(lists.memberId, ownerId));
   const [item] = await db
@@ -159,20 +156,17 @@ async function wish(ownerId: MemberId, title: string): Promise<ItemId> {
   return item.id;
 }
 
-/** Signs in as `who` and claims `itemId` through the claim action. */
 async function claimAs(who: Adult, itemId: ItemId) {
   await signInAs(who);
   expect(await claimItem(itemId)).toEqual({ ok: true });
 }
 
-/** `manager` adds kids through the kids screen; returns their member ids, in order. */
 async function kidsOf(manager: Adult, ...names: string[]): Promise<MemberId[]> {
   await signInAs(manager);
   for (const name of names) await addKidAction({ status: "idle" }, form({ name }));
   return (await getKidsIManage()).map((kid) => kid.id);
 }
 
-/** The signed-in adult submits the leave sheet rendered for `memberId`, name typed or not. */
 function leave(memberId: string, confirmName?: string) {
   const fields: Record<string, string> = { memberId };
   if (confirmName !== undefined) fields.confirmName = confirmName;
@@ -202,7 +196,6 @@ async function creatorOf(familyId: FamilyId) {
   return row?.creator ?? null;
 }
 
-/** Row counts for everything that belongs to `familyId`. */
 async function rowsIn(familyId: FamilyId) {
   const n = async (table: typeof members | typeof lists | typeof items) => {
     const [row] = await db
@@ -254,14 +247,12 @@ describe("leaving a family", () => {
     expect(await db.select().from(lists).where(eq(lists.memberId, ben.memberId))).toEqual([]);
     expect(await db.select().from(items).where(eq(items.id, benBook))).toEqual([]);
     expect(await claimOn(benBook)).toBeNull();
-    // Ann's socks are still on her list, and open again.
     expect(await db.select({ id: items.id }).from(items).where(eq(items.id, annSocks))).toEqual([
       { id: annSocks },
     ]);
     expect(await claimOn(annSocks)).toBeNull();
     expect(await getMyFamily()).toBeNull();
     expect(await getAccount()).toMatchObject({ family: null });
-    // Ann's family carries on without Ben.
     expect(await rowsIn(familyId)).toMatchObject({ families: 1, members: 1, items: 1, claims: 0 });
   });
 
@@ -293,13 +284,11 @@ describe("leaving a family", () => {
     });
     expect(await rowsIn(familyId)).toEqual(before);
 
-    // Removing a kid takes them off the list; the other still blocks.
     await removeKidAction(form({ kidId: leo }));
     expect(await leaveAs(ben)).toEqual({
       value: { status: "blocked", kids: [{ id: zoe, displayName: "Zoe" }] },
     });
 
-    // Once another adult manages Zoe too, Ben may go, and Zoe stays with Ann.
     await db
       .insert(kidManagers)
       .values({ familyId, kidMemberId: zoe, managerMemberId: ann.memberId });
@@ -316,7 +305,6 @@ describe("leaving a family", () => {
     const [maya] = await kidsOf(ann, "Maya");
     await wish(ann.memberId, "Socks");
     const mayaKite = await wish(maya, "Kite");
-    // A parent may claim on their kid's list.
     await claimAs(ann, mayaKite);
     const before = await rowsIn(familyId);
     expect(before).toEqual({
@@ -332,11 +320,9 @@ describe("leaving a family", () => {
     expect(await getAccount()).toMatchObject({
       family: { leave: { lastAdult: true, blockedBy: [] } },
     });
-    // No name yet: the sheet asks for it, and nothing is deleted.
     expect(await leave(ann.memberId)).toEqual({
       value: { status: "confirm", familyName: "Whitfield", typed: "", mismatch: false },
     });
-    // The wrong name is refused.
     for (const typed of ["Whitfeld", "Whitfield family", "Castillo"]) {
       expect(await leave(ann.memberId, typed), typed).toEqual({
         value: { status: "confirm", familyName: "Whitfield", typed, mismatch: true },
@@ -344,7 +330,6 @@ describe("leaving a family", () => {
     }
     expect(await rowsIn(familyId)).toEqual(before);
 
-    // The name, however it's capitalized or spaced at the ends, deletes everything.
     expect(await leave(ann.memberId, "  whitfield ")).toEqual({ redirect: "/" });
     expect(await rowsIn(familyId)).toEqual({
       families: 0,
@@ -380,7 +365,6 @@ describe("leaving a family", () => {
     expect(await leaveAs(ann)).toEqual({ redirect: "/" });
 
     expect(await creatorOf(familyId)).toBe(ben.memberId);
-    // Ben may now remove people; Cleo still may not.
     await signInAs(cleo);
     expect(await getMemberList(ben.memberId)).toMatchObject({ removal: null });
     expect(await removeAs(cleo, ben.memberId)).toEqual({ status: 404 });
@@ -415,7 +399,6 @@ describe("leaving a family", () => {
     await rejoin(benAgain, familyId);
     benAgain.memberId = await memberIdOf(ben.userId);
     expect(benAgain.memberId).not.toBe(ben.memberId);
-    // A fresh, empty list: nothing came back with them.
     expect((await getMyListEditor()).items).toEqual([]);
 
     const scarf = await wish(benAgain.memberId, "Scarf");
@@ -425,7 +408,6 @@ describe("leaving a family", () => {
     expect(mine.items).toEqual([expect.objectContaining({ id: scarf, title: "Scarf" })]);
     expect(mine.items[0]).not.toHaveProperty("claim");
     expect(JSON.stringify(mine)).not.toMatch(/claim|Ann/);
-    // Ann still sees it as hers to get.
     await signInAs(ann);
     expect(await getMemberList(benAgain.memberId)).toMatchObject({
       list: { items: [{ id: scarf, claim: { byMe: true } }] },
@@ -521,7 +503,6 @@ describe("removing a member", () => {
     }
     expect(await rowsIn(familyId)).toEqual(before);
     expect(await memberRow(outsider.memberId)).not.toBeNull();
-    // A kid's page offers no Remove either.
     await signInAs(ann);
     expect(await getMemberList(maya)).toMatchObject({ removal: null });
   });
@@ -540,7 +521,6 @@ describe("removing a member", () => {
     expect(await db.select().from(items).where(eq(items.id, benBook))).toEqual([]);
     expect(await claimOn(cleoMug)).toBeNull();
     expect(await rowsIn(familyId)).toMatchObject({ members: 2, items: 1, claims: 0 });
-    // Ben now has no family; the link brings him back like anyone else.
     await signInAs(ben);
     expect(await getMyFamily()).toBeNull();
     await rejoin(ben, familyId);

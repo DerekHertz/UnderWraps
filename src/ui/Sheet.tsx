@@ -10,7 +10,6 @@ import {
 } from "react";
 import { cx } from "./cx";
 
-// What Tab can reach. Hidden inputs (a form's ids) can't, and neither can disabled controls.
 const FOCUSABLE =
   'a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 

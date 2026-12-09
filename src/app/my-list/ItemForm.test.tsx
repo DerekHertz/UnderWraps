@@ -9,8 +9,6 @@ import { clothBackground, type Cloth } from "@/ui/cloth/cloth";
 import { ItemForm } from "./ItemForm";
 import { listWords } from "./listWords";
 
-// Link autofill in the wish editor. The server action is replaced: these tests are about which
-// fields get filled, never how the page is fetched (src/links).
 const previewLink = vi.fn<(url: unknown) => Promise<LinkPreview>>();
 vi.mock("@/links/actions", () => ({ previewLink: (url: unknown) => previewLink(url) }));
 const saveItem = vi.fn();
@@ -152,7 +150,6 @@ describe("link autofill", () => {
     const user = userEvent.setup();
     await paste(form.link, LINK);
     await vi.waitFor(() => expect(form.status().textContent).toMatch(/Couldn't read details/));
-    // Leaving the field is no ask to try again.
     await user.tab();
     expect(previewLink).toHaveBeenCalledTimes(1);
 
@@ -203,7 +200,6 @@ describe("a shared link (#59)", () => {
       "24.99",
       MUG.imageUrl,
     ]);
-    // The note and "Top wish" are there to fill in before saving.
     expect(screen.getByLabelText(/Note for givers/)).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "Top wish" })).toBeTruthy();
   });
@@ -240,7 +236,6 @@ describe("an imported draft (#59)", () => {
       "Found it on shop.example.test. Fix anything that looks off.",
     );
     const user = userEvent.setup();
-    // Leaving the already-looked-up link doesn't look it up again.
     await user.click(form.link);
     await user.tab();
     expect(previewLink).not.toHaveBeenCalled();
@@ -326,7 +321,6 @@ describe("the preview of how givers will see it", () => {
   ])("on %s, is the Open form in the owner's cloth with nothing from a claim", async (_, kid) => {
     renderForm(CLAIMED, { kid, cloth: CLOTH });
     const aside = preview();
-    // A picture, not a control: no Tab stop, nothing read out.
     expect(aside.hasAttribute("inert")).toBe(true);
     expect(aside.getAttribute("aria-hidden")).toBe("true");
 
@@ -335,7 +329,6 @@ describe("the preview of how givers will see it", () => {
     const li = items[0];
     expect(li.dataset.form).toBe("open");
     expect(li.dataset.state).toBe("tied");
-    // In the owner's cloth, which the pile wears; the bundle paints none of its own.
     expect(li.querySelector<HTMLElement>(".wrap")!.dataset.cloth).toBe("seigaiha-beni");
     expect(li.getAttribute("style")).toBeNull();
     expect(aside.querySelector<HTMLElement>(".pile")!.style.getPropertyValue("--cloth-bg")).toBe(
@@ -343,7 +336,6 @@ describe("the preview of how givers will see it", () => {
     );
     // No chip, no flap, no cover, no peek: nothing says it is spoken for or bought.
     expect(li.querySelector("[data-chip], .flaps, .flap, .cover, .peek, .closed")).toBeNull();
-    // Only the form's own fields: its title and price, and no Top wish (the box is unchecked).
     expect(li.querySelector(".wt")!.textContent).toBe("Hario V60 kit");
     expect(li.querySelector(".meta")!.textContent).toBe("$34");
     expect(li.querySelector(".topwish")).toBeNull();
@@ -352,7 +344,6 @@ describe("the preview of how givers will see it", () => {
       "Hario V60 kit, $34. Open to edit.",
     );
 
-    // The star follows the Top wish box, and only it.
     const user = userEvent.setup();
     const top = screen.getByRole("checkbox", { name: "Top wish" });
     await user.click(top);

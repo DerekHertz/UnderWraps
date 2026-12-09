@@ -27,7 +27,6 @@ export function BoughtToggle({
       <Button
         size="sm"
         variant="quiet"
-        // Over the secondary variant's own border, fill and ink.
         className={cx(bought && "border-primary! bg-primary! text-on-primary!")}
         aria-pressed={bought}
         disabled={pending}

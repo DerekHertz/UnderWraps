@@ -48,7 +48,6 @@ export function FamilyHome({
       <Band>
         <div className="band-row">
           <div className="min-w-0">
-            {/* A family name can be one long word: break it anywhere rather than run off a phone. */}
             <h1 className="wrap-anywhere">The {family.name} family</h1>
             <p className="band-sub">{lede}</p>
           </div>
@@ -183,7 +182,6 @@ function openSummary(card: OtherMemberCard): string {
   return `${wishCount(card.itemCount)} · ${open}`;
 }
 
-/** Someone else in the family: their bundle, name and open count, and what you're getting them. */
 function PersonRow({
   card,
   sub,
@@ -300,7 +298,6 @@ function ShoppingSummary({ shopping, className }: { shopping: ShoppingList; clas
       >
         {line}
       </p>
-      {/* The page's one primary action, once there is something on the list. */}
       <Link
         href={SHOPPING_PATH}
         className={cx(

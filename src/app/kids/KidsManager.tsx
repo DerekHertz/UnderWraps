@@ -22,13 +22,11 @@ type Content = { kind: "rename" | "remove"; kid: ManagedKid };
 /** One showing of the sheet. A new showing gets a new id, even for the same kid. */
 type Open = Content & { id: number };
 
-/** "No wishes yet", "1 wish", "9 wishes", as on the family home. */
 function wishCount(n: number) {
   if (n === 0) return "No wishes yet";
   return n === 1 ? "1 wish" : `${n} wishes`;
 }
 
-/** "Kids I manage": add a kid, rename, remove (with confirm), and open each kid's list editor. */
 export function KidsManager({ kids }: { kids: ManagedKid[] }) {
   const [open, setOpen] = useState<Open | null>(null);
   // The showing on screen now, read by saves and removes that finish after the user moved on.
@@ -96,7 +94,6 @@ export function KidsManager({ kids }: { kids: ManagedKid[] }) {
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 min-[480px]:pl-[68px] @min-[40rem]:justify-end @min-[40rem]:pl-0">
-                  {/* A long name wraps inside the button rather than push the page sideways. */}
                   <Link
                     href={kidListPath(kid.id)}
                     className={cx(

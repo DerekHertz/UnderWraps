@@ -42,7 +42,6 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
     kind: "adult",
   });
 
-  /** Ann's wish, claimed by Ben and open to chip-in; Cal, Dee and Eve may join. */
   async function openGroup() {
     const familyId = await createFamily(db, "Whitfield");
     const [ann, ben, cal, dee, eve] = await Promise.all(
@@ -90,7 +89,6 @@ describe.skipIf(!serverUrl)("bought and group gifts on a real Postgres server", 
     return `${error.cause?.code ?? "?"} ${String(error.message).split("\n")[0]}`;
   }
 
-  /** Sessions of this test database waiting on a lock right now. */
   async function waitingOnLocks() {
     const { rows } = await testDb.pool.query<{ n: string }>(
       `select count(*) as n from pg_stat_activity

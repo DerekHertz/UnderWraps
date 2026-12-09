@@ -11,7 +11,6 @@ import { DaysToChristmas } from "../winter/DaysToChristmas";
 import { NavOwner } from "./NavOwner";
 import { AccountLink, SignedInAsScope, SignedInAsText } from "./SignedInAs";
 
-/** The four places every page is one tap from. */
 export type Destination = "family" | "my-list" | "shopping" | "account";
 
 const DESTINATIONS: { key: Destination; label: string; href: string; icon: IconName }[] = [

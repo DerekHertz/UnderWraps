@@ -17,7 +17,7 @@ import {
 import { chipIn, claimItem, leaveChipIn, setBought, setChipIn, unclaimItem } from "./fresh-page";
 
 // Marking gifts bought and group gifts (#52) on a fresh PGlite database (fake people only): who may
-// do what, and what the database itself refuses. Races are in claims.postgres.test.ts.
+// do what, and what the database itself refuses.
 
 let db: PgliteDb;
 beforeAll(async () => {
@@ -29,7 +29,6 @@ afterAll(async () => {
 
 const adult = (m: TestMember): AdultMember => ({ id: m.id, familyId: m.familyId, kind: "adult" });
 
-/** The Whitfields: Ann, Ben, Cal and Dee, and Maya, a kid Ann manages. */
 async function whitfields() {
   const familyId = await createFamily(db, "Whitfield");
   const ann = await addAdult(db, familyId, "Ann Whitfield");
@@ -45,7 +44,6 @@ async function claimOn(itemId: ItemId) {
   return row;
 }
 
-/** Who chipped in on `itemId`'s claim, earliest first. */
 async function contributorsOn(itemId: ItemId) {
   const rows = await db
     .select({ memberId: claimContributors.memberId })
@@ -76,7 +74,6 @@ describe("bought", () => {
     expect(await setBought(db, adult(ben), item, true)).toEqual({ ok: true });
     const first = (await claimOn(item)).boughtAt;
     expect(first).toBeInstanceOf(Date);
-    // Marking it again keeps when it was bought.
     expect(await setBought(db, adult(ben), item, true)).toEqual({ ok: true });
     expect((await claimOn(item)).boughtAt).toEqual(first);
     expect(await setBought(db, adult(ben), item, false)).toEqual({ ok: true });
@@ -121,7 +118,6 @@ describe("bought", () => {
 });
 
 describe("group gifts", () => {
-  /** Ben claims one of Ann's wishes and opens it to chip-in. */
   async function openGroup() {
     const family = await whitfields();
     const item = await addItem(db, family.ann);
@@ -163,7 +159,6 @@ describe("group gifts", () => {
     expect(await chipIn(db, adult(ann), item)).toEqual({ ok: false, reason: "own_item" });
     expect(await leaveChipIn(db, adult(ann), item)).toEqual({ ok: false, reason: "own_item" });
     expect(await contributorsOn(item)).toEqual([]);
-    // Nor will the database take it.
     expect(await pgError(contribute(db, await claimOn(item), ann.id))).toEqual({
       code: PG.checkViolation,
       constraint: "claim_contributors_not_owner",

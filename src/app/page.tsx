@@ -21,7 +21,6 @@ export default function Home() {
   );
 }
 
-/** Your family's home, or, before you have one, the form that starts it. */
 async function HomeForViewer() {
   const home = await familyTab();
   if (home) return <FamilyHome {...home} />;

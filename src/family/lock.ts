@@ -105,7 +105,6 @@ export function asFamilyAdult<T>(
   );
 }
 
-/** Whether `memberId` is an adult of `familyId`. */
 export async function isAdultOf(db: Db, familyId: FamilyId, memberId: MemberId) {
   const [row] = await db
     .select({ id: members.id })

@@ -45,10 +45,8 @@ import type { ListWords } from "./listWords";
 
 const IDLE: ItemFormState = { status: "idle" };
 
-/** Where link autofill stands: looking the link up, or what the last lookup did. */
 type Lookup = "idle" | "loading" | "filled" | "nothing";
 
-/** What the status line under the link says: "Found it on everlane.com. Fix anything…". */
 function lookupMessage(lookup: Exclude<Lookup, "idle">, url: string | null): string {
   if (lookup === "loading") return "Looking up that link…";
   if (lookup === "nothing") return "Couldn't read details from that link. Fill them in yourself.";
@@ -56,7 +54,6 @@ function lookupMessage(lookup: Exclude<Lookup, "idle">, url: string | null): str
   return `Found it${host ? ` on ${host}` : ""}. Fix anything that looks off.`;
 }
 
-/** The wish as the form says it is now, for the preview of how givers will see it. */
 type Preview = {
   title: string;
   priceCents: number | null;
@@ -74,7 +71,6 @@ function previewOf(values: ItemFormValues): Preview {
   };
 }
 
-/** What a draft's own lookup found, as the form's status line starts out. */
 function draftLookup(draft: Draft | undefined): Lookup {
   return draft?.lookup === "filled" || draft?.lookup === "nothing" ? draft.lookup : "idle";
 }
@@ -105,7 +101,6 @@ export function ItemForm({
   draft?: Draft;
   /** A link to start a new wish from (a share, #59): filled in and looked up straight away. */
   startLink?: string;
-  /** A message above the fields, e.g. why a shared link wasn't filled in. */
   notice?: string;
   /** For a draft that came back from "Approve all" with errors: its messages and values. */
   initialState?: ItemFormState;
@@ -117,7 +112,6 @@ export function ItemForm({
   cloth?: Cloth;
   titleId: string;
   onDone: () => void;
-  /** A draft's Discard button. */
   onDiscard?: () => void;
   /** Editing a wish: its Remove button, which asks first. */
   onRemove?: () => void;
@@ -146,7 +140,6 @@ export function ItemForm({
   const [image, setImage] = useState(initial.image);
   const form = useRef<HTMLFormElement>(null);
   const [preview, setPreview] = useState(() => previewOf(initial));
-  /** Reads the preview off the form again: after typing, or after a lookup filled fields in. */
   function refreshPreview() {
     if (cloth && form.current) setPreview(previewOf(itemFormValues(new FormData(form.current))));
   }
@@ -171,7 +164,6 @@ export function ItemForm({
   const price = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const [lookup, setLookup] = useState<Lookup>(startLink ? "loading" : draftLookup(draft));
-  // The link the status line is about, which names the shop it found the wish on.
   const [lookupUrl, setLookupUrl] = useState<string | null>(() =>
     startLink ? normalizeProductUrl(startLink) : (draft?.url ?? null),
   );
@@ -239,7 +231,6 @@ export function ItemForm({
     }
     setLookup(filled.length > 0 ? "filled" : "nothing");
     refreshPreview();
-    // A filled field's earlier "required" message no longer applies.
     if (filled.length > 0 && localErrors) {
       setLocalErrors(
         Object.fromEntries(
@@ -343,7 +334,6 @@ export function ItemForm({
             // answer arriving never moves the form's buttons under a finger or a pointer (the panel
             // is anchored at its top on desktop, where one line is enough).
             className={cx(
-              // A long shop name breaks inside itself rather than widening the sheet.
               "flex min-h-[2lh] items-start gap-1.5 text-aside font-medium wrap-anywhere laptop:min-h-[1lh]",
               lookup === "filled" ? "text-pine" : "text-ink-soft",
             )}
@@ -508,7 +498,6 @@ export function ItemForm({
   );
 
   if (!cloth) {
-    // A draft's card (its own heading is the card's), or a form with no list around it.
     return (
       <div className="px-4 pt-3 pb-7 sm:px-6 sm:pt-5">
         {!draft && (
@@ -526,8 +515,6 @@ export function ItemForm({
     );
   }
 
-  // The sheet on a list (mockups/under-wraps-r2/add.html): the title on the owner's cloth, then
-  // the form on snow beside a preview of the wish's bundle.
   return (
     <>
       <Band cloth={cloth} className="band-sheet">
@@ -548,7 +535,6 @@ export function ItemForm({
       <div className="sheet-ground">
         <div className="wish-cols">
           <div className="min-w-0">{fields}</div>
-          {/* The same wish again, as a picture: inert, so it is no one's Tab stop or reading. */}
           <aside inert aria-hidden="true" className="wish-preview">
             <p className="text-label font-semibold text-ink-soft">How givers will see it</p>
             <Pile label="Preview" cloth={cloth} className="pile-one">
@@ -572,7 +558,6 @@ export function ItemForm({
   );
 }
 
-/** "optional", after a field's label. */
 function Optional() {
   return <span className="ml-1 text-caption font-normal text-ink-soft">optional</span>;
 }

@@ -139,7 +139,6 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
   );
 }
 
-/** A wish's claim as the bundle and its controls read it. */
 function claimOf(claim: ItemClaim | null): Claim {
   if (!claim) return { status: "open" };
   const { bought, group } = claim;
