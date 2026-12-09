@@ -21,6 +21,7 @@
     "db:migrate": "node scripts/drizzle-kit.mjs migrate",
     "db:seed": "node scripts/seed.mjs",
     "backfill:previews": "node scripts/backfill-previews.mjs",
+    "waitlist": "node scripts/waitlist.mjs",
     "smoke:prod": "node scripts/smoke-prod.mjs",
     "smoke:local": "node scripts/smoke-local.mjs",
     "verify": "node scripts/verify.mjs",

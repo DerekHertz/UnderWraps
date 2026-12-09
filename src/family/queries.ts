@@ -11,6 +11,7 @@ import {
   familyById,
   membershipOfUser,
   previewInvite,
+  waitlistStatus,
   type FamilySummary,
   type JoinDecision,
 } from "./store";
@@ -44,6 +45,11 @@ export async function getMyFamily(): Promise<FamilySummary | null> {
  */
 export async function getMyMember(): Promise<CurrentMember | null> {
   return (await myMembership())?.member ?? null;
+}
+
+/** Whether `userId` asked to start a family past the cap and hasn't been let in yet. */
+export async function isWaitlisted(userId: string): Promise<boolean> {
+  return (await waitlistStatus(await getDb(), userId)) === "waiting";
 }
 
 /**

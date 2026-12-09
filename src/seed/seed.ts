@@ -66,11 +66,19 @@ export async function runSeed(env: SeedEnv, db: Db): Promise<SeedSummary> {
   return seedDemoFamily(db);
 }
 
+/**
+ * READ COMMITTED, set here as createFamilyWithOwner sets it: the seed creates its family through
+ * that function inside this transaction, where its own isolation option is ignored (a nested
+ * transaction is a savepoint).
+ */
 export function seedDemoFamily(db: Db): Promise<SeedSummary> {
-  return db.transaction(async (tx) => {
-    await lockOutMembershipWrites(tx);
-    return seedLocked(tx);
-  });
+  return db.transaction(
+    async (tx) => {
+      await lockOutMembershipWrites(tx);
+      return seedLocked(tx);
+    },
+    { isolationLevel: "read committed" },
+  );
 }
 
 /**
@@ -113,12 +121,11 @@ async function seedLocked(db: Db): Promise<SeedSummary> {
     email: adult.email,
   });
 
-  const { family } = await createFamilyWithOwner(
-    db,
-    account(DEMO_ADULTS[0]),
-    DEMO_FAMILY_NAME,
-    DEMO_FAMILY_ID,
-  );
+  const owned = await createFamilyWithOwner(db, account(DEMO_ADULTS[0]), DEMO_FAMILY_NAME, {
+    id: DEMO_FAMILY_ID,
+  });
+  if (owned.status !== "admitted") throw new Error("The demo family was put on the waitlist.");
+  const { family } = owned;
   // The wishes are written directly, not through withEditableList, so hold the family row here.
   await lockFamily(db, family.id, "membership");
   const token = await activeInviteToken(db, family.id);

@@ -1380,7 +1380,7 @@ export function runStep(procs, command, { cwd, env, logFile, timeoutMs, graceMs 
 }
 
 /** The ports the e2e servers use (e2e/servers.ts); none may be held after the gate's teardown. */
-export const E2E_PORTS = [3100, 3101, 3102];
+export const E2E_PORTS = [3100, 3101, 3102, 3103];
 
 /** The listening TCP sockets on `ports` in `netstat -ano` output, with the PID that holds each. */
 export function parseListeners(text, ports) {

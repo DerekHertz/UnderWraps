@@ -51,6 +51,7 @@ import {
   rotateInvite,
   type FamilyUser,
 } from "./store";
+import { uncappedFamily } from "./test-create";
 
 const WISH = itemInput.parse({
   title: "Wool socks",
@@ -102,7 +103,7 @@ describe("the family lock guard", () => {
 
   it("rejects a membership change made under the ordinary write lock", async () => {
     const ann = await user("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await uncappedFamily(db, ann, "Whitfield");
     const me = await adultOf(ann);
     const deleting = withFamilyWrite(db, family.id, "write", (tx) =>
       tx.delete(members).where(eq(members.id, me.id)),
@@ -112,7 +113,7 @@ describe("the family lock guard", () => {
 
   it("lets the ordinary write lock rename a member, and nothing else about them", async () => {
     const [ann, dee] = [await user("Ann"), await user("Dee")];
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await uncappedFamily(db, ann, "Whitfield");
     const me = await adultOf(ann);
     const ordinary = (set: Partial<typeof members.$inferInsert>) =>
       withFamilyWrite(db, family.id, "write", (tx) =>
@@ -132,7 +133,7 @@ describe("the family lock guard", () => {
 
   it("rejects a draft write made without its family's lock", async () => {
     const ann = await user("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await uncappedFamily(db, ann, "Whitfield");
     const list = (await listOfMember(db, (await adultOf(ann)).id))!;
     const draft = { listId: list.id, ownerMemberId: list.memberId, familyId: family.id };
     const unlocked = db.insert(wishDrafts).values({ ...draft, url: "https://shop.example.test/a" });
@@ -145,7 +146,7 @@ describe("the family lock guard", () => {
 
   it("rejects a write under another family's lock", async () => {
     const [ann, cal] = [await user("Ann"), await user("Cal")];
-    const { family: whitfields } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family: whitfields } = await uncappedFamily(db, ann, "Whitfield");
     await createFamilyWithOwner(db, cal, "Others");
     const theirs = await adultOf(cal);
     const writing = withFamilyWrite(db, whitfields.id, "membership", (tx) =>
@@ -156,7 +157,7 @@ describe("the family lock guard", () => {
 
   it("lets every app writer through: each holds its family's lock in the right mode", async () => {
     const [annUser, benUser, cleoUser] = [await user("Ann"), await user("Ben"), await user("Cleo")];
-    const { family } = await createFamilyWithOwner(db, annUser, "Whitfield");
+    const { family } = await uncappedFamily(db, annUser, "Whitfield");
     const token = (await activeInviteToken(db, family.id))! as InviteToken;
     expect(await joinByInvite(db, benUser, token)).toMatchObject({ status: "member" });
     expect(await joinByInvite(db, cleoUser, token)).toMatchObject({ status: "member" });
