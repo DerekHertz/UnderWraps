@@ -1861,6 +1861,11 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
     expect(r.stdout).toMatch(/start: pg_ctl start did not finish within 1s/);
     expect(r.status).toBe(1);
     expect(Date.now() - t0).toBeLessThan(15_000);
+    // runBounded kills the timed-out pg_ctl and returns without waiting for it to exit.
+    const until = Date.now() + 2_000;
+    while (hang.pids().filter(alive).length > 0 && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
     expect(hang.pids().filter(alive)).toEqual([]);
   });
 });
