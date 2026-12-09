@@ -71,7 +71,6 @@ test("the opened wish is a bottom sheet on a phone and a 460px panel on the righ
   await bundle(page).click();
   const dialog = page.getByRole("dialog", { name: "Fellow Stagg EKG Kettle" });
   await expect(dialog).toBeVisible();
-  // The claim actions live in it.
   await expect(dialog.getByRole("button", { name: "I'll get this" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "I'll get this" })).toHaveCSS(
     "border-top-left-radius",
@@ -205,7 +204,6 @@ test("the untie folds the flaps away with clip-path over 0.5s, and the wish open
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(wish(page, "Kindle")).toHaveAttribute("data-state", "untied");
   await expect.poll(() => flap.evaluate((el) => getComputedStyle(el).clipPath)).not.toBe(tied);
-  // The knot has lifted away.
   await expect(wish(page, "Kindle").locator(".knot")).toHaveCSS("opacity", "0");
 });
 

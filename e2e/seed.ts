@@ -95,7 +95,6 @@ export async function personPage(browser: Browser, testInfo: TestInfo, adult: Se
   return context.newPage();
 }
 
-/** Signs `page` in as `adult` and opens `path` (the family home by default). */
 export async function openAs(page: Page, adult: SeededAdult, path = "/") {
   await signInAs(page.context(), adult);
   await page.goto(path);

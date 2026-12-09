@@ -180,7 +180,6 @@ test("a broken picture falls back to the plain window, on both piles and in the 
   await page.getByRole("button", { name: "Seed" }).click();
   await expect(page).toHaveURL(`${TEST_AUTH_URL}/`);
 
-  // The owner's own pile.
   await page.goto("/my-list");
   const cards = page.getByRole("list", { name: "My wishes" }).getByRole("listitem");
   await expectPicture(cards.filter({ hasText: MUG.title }));

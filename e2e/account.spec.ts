@@ -68,7 +68,6 @@ test("header → Account shows email and name; a rename shows on the family home
   await expect(name).toHaveValue("June Okafor");
   await shoot(page, testInfo, "account");
 
-  // On the family home, and still after a full reload.
   await main.getByRole("link", { name: "Family" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "The Okafor family" })).toBeVisible();
   await expect(myCard(page)).toContainText("June Okafor");

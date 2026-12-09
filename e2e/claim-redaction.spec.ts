@@ -213,7 +213,6 @@ test("claimer sees Claimed by you; third member sees Claimed", async ({
   await openList(staleTab, "Ann Whitfield");
   await expect(chipOf(staleTab, v60)).toHaveText("Yours");
 
-  // Ben changes his mind: the wish is open again for Cal.
   const again = await openGift(ben, v60);
   await again.getByRole("button", { name: "Unclaim" }).click();
   await expect(again.getByRole("button", { name: "I'll get this" })).toBeEnabled();
@@ -414,7 +413,6 @@ test("group block: three chipping in, each with their bundle and name", async ({
   const maxPage = await personPage(browser, testInfo, maxSeed);
   const lego = MAYA_WISHES[0].title;
 
-  // Ben organizes; Ann and Max chip in from the opened wish.
   await openList(ben, "Maya");
   await claim(ben, lego);
   const organizer = await openGift(ben, lego);
@@ -504,7 +502,6 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
   const { ben, cal } = await whitfields(ann, browser, testInfo);
   const [v60, socks, puzzle] = ANN_WISHES.map((w) => w.title);
 
-  // Ben claims the V60 and opens it to chip-in.
   await openList(ben, "Ann Whitfield");
   await claim(ben, v60);
   const organizer = await openGift(ben, v60);
@@ -513,7 +510,6 @@ test("group gift: chip in, owner sees nothing, bought, shopping lists", async ({
   await expect(groupPeople(organizer)).toHaveText(["You"]);
   await closeGift(ben);
 
-  // Cal sees an open group gift and chips in.
   await openList(cal, "Ann Whitfield");
   await expect(wishItem(cal, v60)).toHaveAttribute("data-form", "chip-in");
   await expect(chipOf(cal, v60)).toHaveText("Ben · open to chip in");
