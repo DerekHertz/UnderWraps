@@ -134,7 +134,6 @@ async function claimHere(page: Page, title: string) {
   return sent;
 }
 
-/** `page` opens Ann's list and claims `title` there. */
 async function claimOnAnnsList(page: Page, annId: string, title: string) {
   await page.goto(`/members/${annId}`);
   return claimHere(page, title);

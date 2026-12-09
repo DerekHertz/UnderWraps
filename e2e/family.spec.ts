@@ -77,7 +77,6 @@ test("user A creates family, copies invite; user B opens link, joins, and both s
   const run = runId(testInfo);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 
-  // A: sign in, land on Create family, create it.
   await page.goto("/");
   await signInHere(page, `ann-${run}@example.test`, "Ann Whitfield");
   await expect(page.getByRole("heading", { level: 1, name: "Start your family" })).toBeVisible();
@@ -89,7 +88,6 @@ test("user A creates family, copies invite; user B opens link, joins, and both s
   ).toBeVisible();
   await expect(members(page)).toHaveText([/Ann Whitfield/]);
 
-  // A: copy the invite link from family settings.
   await page.getByRole("link", { name: "Get invite link" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Family settings" })).toBeVisible();
   await page.getByRole("button", { name: "Copy invite link" }).click();
@@ -97,7 +95,6 @@ test("user A creates family, copies invite; user B opens link, joins, and both s
   const link = await page.evaluate(() => navigator.clipboard.readText());
   expect(link).toMatch(INVITE_URL);
 
-  // B: open the link signed out, sign in, come back to the invite, join.
   const ben = await secondPerson(browser, testInfo);
   await ben.goto(link);
   await expect(ben).toHaveURL(/\/sign-in\?callbackUrl=%2Fjoin%2F/);
@@ -119,7 +116,6 @@ test("user A creates family, copies invite; user B opens link, joins, and both s
   await ben.goto(link);
   await expect(ben).toHaveURL(`${TEST_AUTH_URL}/`);
 
-  // A sees B.
   await page.goto("/");
   await expect(members(page)).toHaveText([/Ann Whitfield/, /Ben Okafor/]);
   await ben.context().close();

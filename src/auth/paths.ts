@@ -56,7 +56,6 @@ export function safeCallbackPath(value: unknown): string {
   return path;
 }
 
-/** The sign-in URL for a signed-out visit to `pathname + search`. */
 export function signInRedirectPath(pathname: string, search: string): string {
   const target = pathname + search;
   if (target === "/") return SIGN_IN_PATH;

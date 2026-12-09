@@ -58,7 +58,6 @@ async function openWish(page: Page, title: string) {
   return editor(page);
 }
 
-/** Opens the wish and asks to remove it: the sheet asks "Remove this wish?". */
 async function askToRemove(page: Page, title: string) {
   const sheet = await openWish(page, title);
   await sheet.getByRole("button", { name: /^Remove / }).click();

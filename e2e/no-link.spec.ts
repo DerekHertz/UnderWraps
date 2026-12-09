@@ -120,7 +120,6 @@ test('"Socks" with no link: added by the owner and a kid\'s manager, claimed, ch
     await expect(detail.getByText("Group gift · 1 in")).toBeVisible();
     await closeGift(ben);
 
-    // Cal chips in.
     await openList(cal, "Ann Whitfield");
     const joining = await openGift(cal, SOCKS);
     await joining.getByRole("button", { name: "Chip in" }).click();
@@ -128,7 +127,6 @@ test('"Socks" with no link: added by the owner and a kid\'s manager, claimed, ch
     await expect(emptyAnchors(cal)).toHaveCount(0);
     await closeGift(cal);
 
-    // Ben marks it bought, and claims Maya's Socks and marks that bought too.
     await ben.reload();
     const buying = await openGift(ben, SOCKS);
     await buying.getByRole("button", { name: "Mark bought" }).click();

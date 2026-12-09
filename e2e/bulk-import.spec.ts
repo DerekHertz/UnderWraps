@@ -118,10 +118,8 @@ Also the mug again: ${link(MUG)} and socks, no link`;
   await expectPicture(draft(LAMP.title));
   await shoot(page, testInfo, "import-drafts");
 
-  // Nothing is on the list yet.
   expect(await page.request.get("/my-list").then((r) => r.text())).not.toContain(MUG.title);
 
-  // Edit the mug (name, note, top wish) and add it.
   const mug = draft(MUG.title);
   await mug.getByLabel("What is it?").fill(`${MUG.title}, blue`);
   await mug.getByLabel(/Note for givers/).fill("The blue one, please");
@@ -130,11 +128,9 @@ Also the mug again: ${link(MUG)} and socks, no link`;
   await expect(mug).toBeHidden();
   await expect(page.getByTestId("drafts-status")).toHaveText("Added to my list.");
 
-  // Discard the kite.
   await draft(KITE.title).getByRole("button", { name: "Discard" }).click();
   await expect(draft(KITE.title)).toBeHidden();
 
-  // The rest, all at once.
   await page.getByRole("button", { name: "Add all 1" }).click();
   await expect(page.getByText("Added 1 wish to my list.")).toBeVisible();
   await expect(drafts).toBeHidden();
@@ -152,7 +148,6 @@ Also the mug again: ${link(MUG)} and socks, no link`;
   await expectPicture(cards.first());
   await expect(page.getByText(KITE.title)).toHaveCount(0);
   await shoot(page, testInfo, "import-saved");
-  // The note went with it: the wish opens to edit with it filled in.
   const saved = await openToEdit(page, `${MUG.title}, blue`);
   await expect(saved.getByLabel(/Note for givers/)).toHaveValue("The blue one, please");
   await saved.getByRole("button", { name: "Cancel" }).click();
