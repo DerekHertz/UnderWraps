@@ -34,8 +34,8 @@ import {
   type ImportResult,
 } from "./store";
 
-// Public POST endpoints: canEditList decides before anything is read or written, and nothing
-// reaches the list's wishes until an editor approves a draft through `itemInput`.
+// Public POST endpoints: requireImportList checks canEditList before any draft is read or written,
+// and nothing reaches the list's wishes until an editor approves a draft through `draftItemInput`.
 
 function kidTarget(raw: unknown): MemberId | null {
   if (raw === null || raw === undefined || raw === "") return null;
@@ -75,10 +75,9 @@ export async function importLinks(input: {
 const lookupIds = z.array(draftIdInput).min(1).max(LOOKUP_CHUNK);
 
 /**
- * Charges nothing (the import paid). A draft already taken elsewhere is skipped, never fetched
- * twice. A list the editor can no longer edit is a 404, with nothing stored. Two short
- * withDraftWrite transactions, with the page fetches between them and no lock held, so a change to
- * the family never waits on the network.
+ * Charges nothing: the import paid. A draft already taken elsewhere is never fetched twice. The
+ * pages load between two withDraftWrite transactions, so no lock is held on the network. A lost
+ * list is a 404; if only the second transaction finds it lost, the taken drafts stay "nothing".
  */
 export async function lookUpDrafts(input: { kidId?: unknown; ids?: unknown }): Promise<void> {
   const { editor, list } = await requireImportList(kidTarget(input?.kidId));
@@ -133,8 +132,8 @@ export async function discardDraft(input: { kidId?: unknown; draftId?: unknown }
   refreshTabs();
 }
 
-// Shape only: each draft goes through `itemInput` on its own, so one bad field holds back only that
-// draft. The server action request body limit bounds these strings.
+// Shape only, and a batch that fails it is a 404. Each draft then goes through `draftItemInput` on
+// its own, so one bad field holds back only that draft. The server action body limit bounds these.
 const fieldText = z.string();
 const approveAllInput = z
   .array(

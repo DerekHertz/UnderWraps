@@ -6,8 +6,9 @@ import { LIST_ORDER } from "@/lists/order";
 import type { EditableList } from "./can-edit-list";
 import type { ItemInput } from "./input";
 
-// Callers check canEditList before a write; every write is pinned to that list by id. Nothing here
-// reads claims: the owner's editor never shows them.
+// Callers check canEditList before a write, except the seed, which adds wishes to the family it is
+// creating. Every write is pinned to that list by id. Nothing here reads claims: the list editor
+// never shows them.
 
 export type EditorItem = {
   id: ItemId;

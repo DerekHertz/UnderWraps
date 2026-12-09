@@ -4,7 +4,7 @@ import { assertSeedAllowed, runSeed } from "./seed";
 type Closable = { close?: () => Promise<void>; end?: () => Promise<void> };
 
 async function main() {
-  // Before any connection opens: a refused seed never touches a database.
+  // The environment guard, before any connection opens: a seed it refuses never touches a database.
   assertSeedAllowed(process.env);
   const where = process.env.DATABASE_URL
     ? "the database at DATABASE_URL"

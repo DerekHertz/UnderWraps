@@ -3,7 +3,7 @@ import { z } from "zod";
 export type RawEnv = Readonly<Record<string, string | undefined>>;
 
 // NODE_ENV=production alone is not production: CI e2e and `pnpm smoke:local` run `next start` on
-// PGlite with no Google client, on purpose.
+// PGlite, and neither needs a Google client.
 const IN_PRODUCTION = "in production (VERCEL_ENV=production)";
 
 // Next.js never overrides a variable that is already set, so e2e sets "" to mean unset.

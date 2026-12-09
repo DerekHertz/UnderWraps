@@ -10,7 +10,8 @@ import { kidListPage } from "@/items/editor";
 import { memberPage } from "./queries";
 
 // Someone with no family, or removed from it, is turned away by their own membership (#75 review):
-// what they ask for can't decide, slow or break that answer, so every other store read fails here.
+// what they ask for can't decide, slow or break that answer, so while `broken` is on, every
+// @/family/store and @/items/store function but the two membership reads throws.
 
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");

@@ -8,7 +8,7 @@ import { asFamilyAdult } from "@/family/lock";
 // Every read and write is scoped to `manager`: a kid id that isn't a kid this adult manages matches
 // no row, so callers answer 404.
 
-/** As the session resolved them; never a client-sent id. */
+/** A trusted adult: the session's, or one the seed built; never taken from a client-sent id. */
 export type KidManager = AdultMember;
 
 export type Kid = { id: MemberId; displayName: string };

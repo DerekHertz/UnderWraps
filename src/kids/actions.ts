@@ -8,8 +8,8 @@ import { kidNameInput, memberIdInput } from "./input";
 import { KIDS_PATH } from "./paths";
 import { addKid, removeKid, renameKid } from "./store";
 
-// The adult comes from the session and the store only touches a kid they manage, so a kid id from
-// the client names a target and never grants access.
+// The adult comes from the session (requireEditor). Rename and remove touch only a kid that adult
+// already manages, so a kid id from the client names a target and never grants access.
 
 export type KidNameState =
   { status: "idle" } | { status: "invalid"; error: string; name: string } | { status: "saved" };

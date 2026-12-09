@@ -144,8 +144,8 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
   });
 
   it("seeds nothing when Opal, holding her user lock, hasn't inserted her family yet", async () => {
-    // The seed's lock on users must wait for Opal's user lock, or the seed would later wait on Opal
-    // while she waits on it: a deadlock.
+    // Opal holds her user row (lockUser) and waits to read members; the seed waits at its FOR NO
+    // KEY UPDATE on every user row until her create commits, then sees her family and refuses.
     const opal = await signIn(db, OPAL);
     const release = await hold("lock table members in access exclusive mode");
     const opalSession = await session();

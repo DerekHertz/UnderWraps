@@ -10,8 +10,8 @@ import type { GroupPerson } from "@/ui/claim";
 import type { Cloth } from "@/ui/cloth/cloth";
 import { LIST_ORDER } from "./order";
 
-// Every list page, the owner's own list and the family home render from these DTOs and nothing
-// else. getListView reads claims only through claimsVisibleTo, and redactForViewer decides what the
+// The member page, the owner's own list and the family home's member cards render from these DTOs.
+// getListView reads claims only through claimsVisibleTo, and redactForViewer decides what the
 // viewer gets.
 
 /** From the session; never taken from the client. */

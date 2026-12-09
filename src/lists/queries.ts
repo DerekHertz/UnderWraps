@@ -70,8 +70,8 @@ async function decideMemberPage(rawMemberId: string, checkFamily: boolean): Prom
   if (!memberId.success) return { to: "not-found" };
   const user = await getCurrentUser();
   if (!user) return { to: "sign-in" };
-  // The viewer's membership first, and the member looked for only inside that family in the same
-  // read, so someone with no family (or removed from it) is turned away by that read alone.
+  // The viewer's membership first, so someone with no family (or removed from it) is turned away by
+  // that read alone. With `checkFamily`, the same read also looks for the member in that family.
   let viewer: Viewer | undefined;
   let inFamily = true;
   if (checkFamily) {

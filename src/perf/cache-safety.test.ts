@@ -156,7 +156,8 @@ describe("no cache shares one viewer's data with another", () => {
   it("drops the browser's cached tabs after every write", () => {
     // refresh() in a server action keeps prefetched data in the browser.
     expect(matches(/\brefresh\b.*"next\/cache"/)).toEqual([]);
-    // Link previews are exempt: they write only a rate limit's count, which no tab shows.
+    // Link previews are exempt: they write only rate-limit state (window and count), which no tab
+    // shows.
     const writers = sourceFiles(SRC).filter((file) => {
       const source = readFileSync(file, "utf8");
       return (

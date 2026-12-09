@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { MemberId } from "@/db/ids";
 import { KID_NAME_MAX } from "./limits";
 
-// Shapes only: who may add, rename or remove a kid comes from the session and kid_managers.
+// Shapes only. Adding a kid needs the session's adult to still be in the family; renaming or
+// removing one also needs their kid_managers link to that kid.
 
 export { KID_NAME_MAX };
 

@@ -11,8 +11,8 @@ import type { LinkPreview } from "@/links/parse";
 import { reserveImport } from "@/links/rate-limit";
 import { DRAFTS_MAX } from "./limits";
 
-// Callers check canEditList first; every query is pinned to that list by id, so it can never reach
-// another list's drafts.
+// Callers check canEditList first; every draft-row query is pinned to that list's id, so it can
+// never reach another list's drafts.
 
 export type Draft = {
   id: DraftId;
@@ -49,10 +49,9 @@ export async function countDrafts(db: Db, list: EditableList): Promise<number> {
 }
 
 /**
- * Every draft write goes through here, after the family row (src/family/lock.ts). Null, with
- * nothing written, when `editor` may no longer edit `list` once the locks are held.
- * FOR NO KEY UPDATE on the list row serializes imports and approvals to one list; wish inserts'
- * FK checks only take KEY SHARE, so they don't wait on it.
+ * Every draft write in src/drafts/actions.ts goes through here, under the family row lock
+ * (src/family/lock.ts); null, with nothing written, once `editor` may no longer edit `list`. FOR NO
+ * KEY UPDATE on the list row serializes these per list; wish inserts' FK checks only KEY SHARE it.
  */
 export function withDraftWrite<T>(
   db: Db,
