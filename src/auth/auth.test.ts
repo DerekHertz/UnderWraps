@@ -48,14 +48,12 @@ beforeEach(() => {
   requestCookie = "";
 });
 
-/** The kinds of sign-in the config offers: Google is "oidc", the test provider "credentials". */
 function providerTypes(env: AuthEnv) {
   return buildAuthConfig({ db, env }).providers.map(
     (p) => (typeof p === "function" ? p() : p).type,
   );
 }
 
-/** Opens a database session for the member's user; the request now carries its cookie. */
 async function signInAs(memberId: MemberId) {
   const [{ userId }] = await db
     .select({ userId: members.userId })
@@ -146,7 +144,6 @@ describe("getCurrentUser / getCurrentMember", () => {
   it("getCurrentMember returns the member row for a user in the family", async () => {
     const alice = await addAdult(db, familyA, "Alice");
     const { userId: aliceUserId } = await signInAs(alice.id);
-    // Alice is in a second family too: each family answers with its own row.
     const [aliceInB] = await db
       .insert(members)
       .values({ familyId: familyB, kind: "adult", userId: aliceUserId, displayName: "Al" })
@@ -184,7 +181,6 @@ describe("sign-out", () => {
 describe("stored Google data", () => {
   it("keeps the Google id, name, email and image, and no OAuth tokens", async () => {
     const adapter = authAdapter(db);
-    // What Auth.js hands the adapter on a first Google sign-in.
     const user = await adapter.createUser!({
       id: randomUUID(),
       name: "Grandma Ruth",

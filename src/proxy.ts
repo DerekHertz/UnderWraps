@@ -14,9 +14,9 @@ const KID_PAGE = /^\/members\/([^/]+)\/(edit|import)$/;
 const NOT_FOUND_PATH = "/_not-found";
 
 /**
- * Optimistic guard: a visitor with no session cookie goes to /sign-in. It never touches the
- * database for that, so a stale cookie gets through here and is caught by getCurrentUser() on the
- * page. Member pages are also decided here, see memberPageResponse().
+ * First, any path that isn't public needs a session cookie, which is only checked for. A member or
+ * kid page then turns away a malformed id and checks the session in memberPage() or kidListPage().
+ * Other routes get no further check here: any they need, they make themselves.
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -34,10 +34,6 @@ export async function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
-/**
- * The response `decide` makes, with what it spent on the session and membership reads as a
- * Server-Timing header when timing is on (src/perf/timing.ts).
- */
 async function withTimings(decide: () => Promise<NextResponse>): Promise<NextResponse> {
   if (!timingEnabled()) return decide();
   const spans: Span[] = [];
@@ -68,7 +64,7 @@ async function memberPageResponse(request: NextRequest, rawMemberId: string) {
 
 /**
  * The same for a kid's editor and import screen (#56, #59): a stale bookmark, after the kid is
- * removed or you no longer manage them, is a real 404 (kidListPage). Your own id goes to `ownPath`.
+ * removed or you no longer manage them, is a real 404 (kidListPage).
  */
 async function kidPageResponse(request: NextRequest, rawMemberId: string, ownPath: string) {
   const { pathname, search } = request.nextUrl;
