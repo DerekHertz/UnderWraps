@@ -5,7 +5,7 @@ import path from "node:path";
 import { parseEnv } from "node:util";
 import { sql, type SQL } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { neonPoolConfig, type Db } from "@/db";
+import { clientOf, neonPoolConfig, rowsOf, type Db } from "@/db";
 import { MIGRATIONS_FOLDER } from "@/db/client";
 import {
   APP_SCHEMA,
@@ -223,7 +223,7 @@ export type ServerIdentity = {
 };
 
 async function rows<T>(db: Pick<Db, "execute">, query: SQL): Promise<T[]> {
-  return ((await db.execute(query)) as unknown as { rows: T[] }).rows;
+  return rowsOf<T>(await db.execute(query));
 }
 
 /**
@@ -445,14 +445,12 @@ export async function openExistingDb(target: Target): Promise<Db> {
   }
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");
-  return drizzle({ client: new PGlite(target.dataDir) }) as unknown as Db;
+  return drizzle({ client: new PGlite(target.dataDir) });
 }
 
-type Closable = { close?: () => Promise<void>; end?: () => Promise<void> };
-
 export async function closeDb(db: Db): Promise<void> {
-  const client = (db as unknown as { $client?: Closable }).$client;
-  await (client?.close?.() ?? client?.end?.());
+  const client = clientOf(db);
+  await (client.close?.() ?? client.end?.());
 }
 
 /**

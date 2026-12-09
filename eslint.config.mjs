@@ -38,6 +38,43 @@ const eslintConfig = defineConfig([
       "comments/no-banner-comments": "error",
     },
   },
+  {
+    files: ["**/*.{ts,tsx}"],
+    ignores: ["src/db/client-of.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[property.name='$client'] > TSAsExpression",
+          message:
+            "Use clientOf() from src/db/client-of.ts to reach the database client, not a cast.",
+        },
+        {
+          selector:
+            "AssignmentExpression > MemberExpression[property.name='query'] > TSAsExpression",
+          message:
+            "Use clientOf() from src/db/client-of.ts to replace the database client's query, not a cast.",
+        },
+        {
+          selector:
+            "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']:has(TSPropertySignature[key.name='rows'])",
+          message: "Use rowsOf() from src/db/client-of.ts to read query rows, not `as unknown as`.",
+        },
+        {
+          selector:
+            "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']:has(TSPropertySignature[key.name='$client'])",
+          message:
+            "Use clientOf() from src/db/client-of.ts to reach the database client, not `as unknown as`.",
+        },
+        {
+          selector:
+            "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']:has(TSPropertySignature[key.name='query'])",
+          message:
+            "Use clientOf() from src/db/client-of.ts to replace the database client's query, not `as unknown as`.",
+        },
+      ],
+    },
+  },
   globalIgnores([
     ".agents/**",
     ".next/**",

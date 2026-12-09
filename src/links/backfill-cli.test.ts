@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Db } from "@/db";
+import { clientOf, rowsOf, type Db } from "@/db";
 import { MIGRATIONS_FOLDER } from "@/db/client";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
 import {
@@ -57,7 +57,7 @@ async function cli(
   {
     env = {},
     files = [],
-    openDb = async () => memDb as unknown as Db,
+    openDb = async () => memDb,
     loadEnv,
   }: {
     env?: Record<string, string | undefined>;
@@ -406,7 +406,7 @@ describe("the database line", () => {
   });
 
   it("asks the server which database, role and schema it reached", async () => {
-    const server = await identifyServer(memDb as unknown as Db);
+    const server = await identifyServer(memDb);
     expect(server).toEqual({
       database: "postgres",
       role: "postgres",
@@ -414,13 +414,13 @@ describe("the database line", () => {
       branch: null,
       fingerprint: expect.stringMatching(/^[0-9a-f]{10}$/),
     });
-    expect((await identifyServer(memDb as unknown as Db)).fingerprint).toBe(server.fingerprint);
+    expect((await identifyServer(memDb)).fingerprint).toBe(server.fingerprint);
   });
 
   describe("Neon branches (#100 review, round 4)", () => {
-    const db = () => memDb as unknown as Db;
+    const db = () => memDb;
     const value = async (query: ReturnType<typeof sql>) =>
-      ((await db().execute(query)) as unknown as { rows: { v: string }[] }).rows[0].v;
+      rowsOf<{ v: string }>(await db().execute(query))[0].v;
     /** Sets this session's Neon ids, as Neon's compute does in postgresql.conf. */
     const neon = async (project: string, branch: string) => {
       await db().execute(sql`select set_config('neon.project_id', ${project}, false)`);
@@ -437,11 +437,11 @@ describe("the database line", () => {
       try {
         cluster = `system ${await value(sql`select system_identifier::text as v from pg_control_system()`)}`;
       } catch {
-        const [row] = (
-          (await db().execute(
+        const [row] = rowsOf<{ addr: string | null; port: number | null }>(
+          await db().execute(
             sql`select host(inet_server_addr()) as addr, inet_server_port() as port`,
-          )) as unknown as { rows: { addr: string | null; port: number | null }[] }
-        ).rows;
+          ),
+        );
         cluster = `address ${row.addr} ${row.port}`;
       }
       const key = JSON.stringify([
@@ -528,7 +528,7 @@ describe("the database is opened as it is, never migrated", { timeout: 60_000 },
     const client = new PGlite(dataDir);
     const db = drizzle({ client });
     await migrate(db, { migrationsFolder });
-    await seed(db as unknown as Db);
+    await seed(db);
     await client.close();
     return dataDir;
   }
@@ -536,7 +536,7 @@ describe("the database is opened as it is, never migrated", { timeout: 60_000 },
   async function inspect<T>(dataDir: string, read: (db: Db) => Promise<T>): Promise<T> {
     const client = new PGlite(dataDir);
     try {
-      return await read(drizzle({ client }) as unknown as Db);
+      return await read(drizzle({ client }));
     } finally {
       await client.close();
     }
@@ -546,7 +546,7 @@ describe("the database is opened as it is, never migrated", { timeout: 60_000 },
     const dataDir = await pgliteDir(
       "legacy",
       migrationsBefore(LEGACY_NEXT_MIGRATION, scratch),
-      (db) => (db as unknown as PgliteDb).$client.exec(LEGACY_SEED_SQL),
+      (db) => clientOf(db).exec?.(LEGACY_SEED_SQL),
     );
     const before = await inspect(dataDir, legacyState);
     expect(before.columns).not.toContainEqual({ column_name: "created_by_member_id" });
