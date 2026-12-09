@@ -46,6 +46,7 @@ import {
   rotateInvite,
   type FamilyUser,
 } from "./store";
+import { admitted } from "./test-create";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -314,7 +315,7 @@ describe.skipIf(!serverUrl)("one family under random concurrent load", () => {
 
   async function seedFamily() {
     const founder = await newUser("Ann");
-    const { family } = await createFamilyWithOwner(db, founder, FAMILY);
+    const { family } = await admitted(createFamilyWithOwner(db, founder, FAMILY));
     const token = (await activeInviteToken(db, family.id))!;
     for (const name of ["Ben", "Cleo", "Dev", "Eve"]) {
       await joinByInvite(db, await newUser(name), token);

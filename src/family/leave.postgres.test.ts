@@ -38,6 +38,7 @@ import {
   rotateInvite,
   type FamilyUser,
 } from "./store";
+import { admitted } from "./test-create";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -100,7 +101,7 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
 
   async function family(...names: string[]) {
     const [founder, ...joiners] = await Promise.all(names.map(user));
-    const { family } = await createFamilyWithOwner(db, founder, FAMILY);
+    const { family } = await admitted(createFamilyWithOwner(db, founder, FAMILY));
     const token = (await activeInviteToken(db, family.id))!;
     for (const joiner of joiners) await joinByInvite(db, joiner, token);
     const people: Person[] = [];

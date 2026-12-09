@@ -472,3 +472,17 @@ export const wishDrafts = pgTable(
     check("wish_drafts_lookup", sql`${t.lookup} in ('pending', 'filled', 'nothing')`),
   ],
 );
+
+/**
+ * People who asked to start a family once the cap was full (src/family/cap.ts). A row is written
+ * only by createFamilyWithOwner, under the cap lock; `approvedAt` is set by `pnpm waitlist
+ * --approve`, and lets that user create a family whatever the count. The row stays after they do,
+ * as the record of who was let in past the cap, and goes with its user.
+ */
+export const waitlistEntries = pgTable("waitlist_entries", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  createdAt: createdAt(),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+});

@@ -16,6 +16,7 @@ import {
   rotateInvite,
   type FamilyUser,
 } from "./store";
+import { admitted } from "./test-create";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -74,7 +75,7 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
 
   it("concurrent joins by one user end in one membership and one list", async () => {
     const ann = await person("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await admitted(createFamilyWithOwner(db, ann, "Whitfield"));
     const token = (await activeInviteToken(db, family.id))!;
     const ben = await person("Ben");
 
@@ -90,7 +91,7 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
 
   it("a join waits for the same user's in-flight join and then finds them a member", async () => {
     const ann = await person("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await admitted(createFamilyWithOwner(db, ann, "Whitfield"));
     const token = (await activeInviteToken(db, family.id))!;
     const ben = await person("Ben");
     const [a, b] = [await session(), await session()];
@@ -124,7 +125,7 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
   it("concurrent creates by one user make one family", async () => {
     const ann = await person("Ann");
     const results = await Promise.all(
-      Array.from({ length: 6 }, (_, i) => createFamilyWithOwner(db, ann, `Family ${i}`)),
+      Array.from({ length: 6 }, (_, i) => admitted(createFamilyWithOwner(db, ann, `Family ${i}`))),
     );
     expect(results.filter((r) => r.created)).toHaveLength(1);
     expect(new Set(results.map((r) => r.family.id)).size).toBe(1);
@@ -133,7 +134,7 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
 
   it("concurrent resets leave exactly one working link", async () => {
     const ann = await person("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await admitted(createFamilyWithOwner(db, ann, "Whitfield"));
     const [owner] = await memberRows(ann.id);
 
     const issued = await Promise.all(
@@ -147,7 +148,7 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
 
   it("a reset waits for an in-flight reset instead of colliding with its new link", async () => {
     const ann = await person("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await admitted(createFamilyWithOwner(db, ann, "Whitfield"));
     const [owner] = await memberRows(ann.id);
     const [a, b] = [await session(), await session()];
     const aToken = newInviteToken();
@@ -180,7 +181,7 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
 
   it("a join racing a reset of its link waits, then sees the link revoked", async () => {
     const ann = await person("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await admitted(createFamilyWithOwner(db, ann, "Whitfield"));
     const oldToken = (await activeInviteToken(db, family.id))!;
     const ben = await person("Ben");
     const [a, b] = [await session(), await session()];
@@ -203,7 +204,7 @@ describe.skipIf(!serverUrl)("family membership on a real Postgres server", () =>
 
   it("a reset that lands after a join locked the link lets the join finish, then revokes it", async () => {
     const ann = await person("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await admitted(createFamilyWithOwner(db, ann, "Whitfield"));
     const [owner] = await memberRows(ann.id);
     const oldToken = (await activeInviteToken(db, family.id))!;
     const ben = await person("Ben");

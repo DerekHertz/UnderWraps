@@ -34,9 +34,12 @@ import { families, members, users } from "@/db/schema";
 // for "write": it doesn't conflict with FOR NO KEY UPDATE, and every insert already takes it on the
 // family row for its foreign-key check.
 //
-// The only lock before the family row is the user row (lockUser), and only in create and join,
-// which must see the user's other memberships across families (one family per user, #5). Nothing
-// locks a user row after a family row.
+// The only locks before the family row are the user row (lockUser), only in create and join, which
+// must see the user's other memberships across families (one family per user, #5), and then, in
+// create only, the cap's advisory lock (FAMILY_CAP_LOCK in ./cap.ts), held while it counts families
+// and inserts the new one. The order is always user row, cap lock, family row. Nothing locks a user
+// row after the cap lock or a family row, and nothing takes the cap lock after a family row; join
+// never takes it, because joining is never capped.
 //
 // lockFamily also records the mode it holds in the transaction-local setting app.family_lock, so a
 // test can install a trigger that rejects any family write made without it (src/db/test-family-lock.ts).

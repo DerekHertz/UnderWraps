@@ -50,9 +50,10 @@ export async function seedFamily(
       .values({ email: adult.email, name: adult.name })
       .returning();
     if (familyId === null) {
-      const { family, created } = await createFamilyWithOwner(db, user, input.family);
-      if (!created) throw new Error("The new user already had a family.");
-      familyId = family.id;
+      const result = await createFamilyWithOwner(db, user, input.family);
+      if (result.status !== "admitted") throw new Error("The family cap is full.");
+      if (!result.created) throw new Error("The new user already had a family.");
+      familyId = result.family.id;
     } else {
       const token = await activeInviteToken(db, familyId);
       if (!token) throw new Error("The family has no invite link.");

@@ -3,7 +3,8 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db";
 import { isTransactionConflict } from "@/db/errors";
 import type { FamilyId, InviteToken, MemberId } from "@/db/ids";
-import { families, invites, kidManagers, lists, members } from "@/db/schema";
+import { families, invites, kidManagers, lists, members, waitlistEntries } from "@/db/schema";
+import { FAMILY_CAP, FAMILY_CAP_LOCK } from "./cap";
 import { asFamilyAdult, isAdultOf, lockFamily, lockUser, withFamilyWrite } from "./lock";
 
 // Family membership and invite links, on any database handle (the app's, or a test's).
@@ -138,7 +139,7 @@ export async function previewInvite(
 
 // Every write here locks the family row first (./lock.ts): "membership" for joins, leaves, removals
 // and invite links, and "delete" for deleting the family. create and join lock the user row
-// before it.
+// before it, and create takes the cap lock between the two.
 
 async function addAdult(tx: Db, familyId: FamilyId, user: FamilyUser): Promise<MemberId> {
   const [member] = await tx
@@ -149,22 +150,46 @@ async function addAdult(tx: Db, familyId: FamilyId, user: FamilyUser): Promise<M
   return member.id;
 }
 
+export type CreateFamilyResult =
+  /** `created` is false when the user already had this family, which they get back. */
+  | { status: "admitted"; family: FamilySummary; created: boolean }
+  /** The cap is full and the user isn't approved: they are on the waitlist, and nothing else changed. */
+  | { status: "waitlisted" };
+
+export type CreateFamilyOptions = {
+  /** How many families may exist before new ones wait (./cap.ts). */
+  cap?: number;
+  /** For the demo seed only, which gives its family a reserved id; the app lets the database pick. */
+  id?: FamilyId;
+};
+
 /**
  * Creates the family with the user as its first member, their empty list and the family's invite
  * link, all or nothing. A user who already has a family gets that one back instead of a second
- * family, so a double-submitted form creates exactly one. `id` is for the demo seed only, which
- * gives its family a reserved id; the app always lets the database pick a random one.
+ * family, so a double-submitted form creates exactly one.
+ *
+ * Only while fewer than `cap` families exist, or for a user whose waitlist entry is approved;
+ * anyone else gets a waitlist entry (one per user) instead. The count and the insert happen under
+ * one advisory lock (FAMILY_CAP_LOCK), so concurrent creates are admitted one at a time and never
+ * past the cap: READ COMMITTED gives each statement a snapshot taken after the lock was granted,
+ * which includes every family the previous holder committed. A single INSERT ... SELECT ... WHERE
+ * count < cap would not do: two of them can count the same snapshot and both insert.
  */
 export function createFamilyWithOwner(
   db: Db,
   user: FamilyUser,
   name: string,
-  id?: FamilyId,
-): Promise<{ family: FamilySummary; created: boolean }> {
+  { cap = FAMILY_CAP, id }: CreateFamilyOptions = {},
+): Promise<CreateFamilyResult> {
   return db.transaction(async (tx) => {
     await lockUser(tx, user.id);
     const existing = await familyOfUser(tx, user.id);
-    if (existing) return { family: existing, created: false };
+    if (existing) return { status: "admitted", family: existing, created: false };
+    await tx.execute(sql`select pg_advisory_xact_lock(${FAMILY_CAP_LOCK}::bigint)`);
+    if (!(await mayCreateFamily(tx, user.id, cap))) {
+      await tx.insert(waitlistEntries).values({ userId: user.id }).onConflictDoNothing();
+      return { status: "waitlisted" };
+    }
     const [family] = await tx
       .insert(families)
       .values({ id, name })
@@ -174,8 +199,26 @@ export function createFamilyWithOwner(
     const ownerId = await addAdult(tx, family.id, user);
     await tx.update(families).set({ createdByMemberId: ownerId }).where(eq(families.id, family.id));
     await tx.insert(invites).values({ familyId: family.id, createdByMemberId: ownerId });
-    return { family, created: true };
+    return { status: "admitted", family, created: true };
   });
+}
+
+async function mayCreateFamily(tx: Db, userId: string, cap: number): Promise<boolean> {
+  if ((await waitlistStatus(tx, userId)) === "approved") return true;
+  const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(families);
+  return count < cap;
+}
+
+/** Where the user stands on the waitlist: never on it, waiting, or let in past the cap. */
+export type WaitlistStatus = "none" | "waiting" | "approved";
+
+export async function waitlistStatus(db: Db, userId: string): Promise<WaitlistStatus> {
+  const [entry] = await db
+    .select({ approvedAt: waitlistEntries.approvedAt })
+    .from(waitlistEntries)
+    .where(eq(waitlistEntries.userId, userId));
+  if (!entry) return "none";
+  return entry.approvedAt ? "approved" : "waiting";
 }
 
 /**

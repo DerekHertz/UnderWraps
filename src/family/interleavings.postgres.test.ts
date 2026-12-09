@@ -53,6 +53,7 @@ import {
   rotateInvite,
   type FamilyUser,
 } from "./store";
+import { admitted } from "./test-create";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -165,7 +166,7 @@ describe.skipIf(!serverUrl)("membership changes vs every write, paused at every 
 
   async function fixture(pair: boolean): Promise<Fixture> {
     const [annUser, benUser, cleo] = await Promise.all([user("Ann"), user("Ben"), user("Cleo")]);
-    const { family } = await createFamilyWithOwner(db, annUser, FAMILY);
+    const { family } = await admitted(createFamilyWithOwner(db, annUser, FAMILY));
     const token = (await activeInviteToken(db, family.id))!;
     if (pair) await joinByInvite(db, benUser, token);
     const ann = await adult(annUser, family.id);
