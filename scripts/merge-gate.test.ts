@@ -794,6 +794,55 @@ describe("merge gate: work root (5)", () => {
       expect(r.stderr).toContain("work root must be a folder under F:\\gate");
     }
   });
+
+  it("takes F:\\gate\\UnderWraps itself or a folder inside it, by path segment (DER-96)", () => {
+    expect(checkWorkRoot("F:\\gate\\UnderWraps\\inner")).toBe("F:\\gate\\UnderWraps\\inner");
+    expect(checkWorkRoot("f:\\GATE\\underwraps\\a\\b")).toBe("f:\\GATE\\underwraps\\a\\b");
+    expect(checkWorkRoot("F:\\gate\\UnderWraps\\x\\..")).toBe("F:\\gate\\UnderWraps");
+  });
+
+  it.each([
+    "F:\\gate\\UnderWraps-old",
+    "F:\\gate\\UnderWraps-old\\pg",
+    "f:\\GATE\\UNDERWRAPS-OLD",
+    "F:\\gate\\UnderWrapsX",
+    "F:\\gate\\Other",
+    "F:\\gate\\UnderWraps\\..\\UnderWraps-old",
+    "F:\\gate\\UnderWraps\\..",
+    "F:\\gate\\UnderWraps\\a\\..\\..\\..\\x",
+  ])("refuses %j, outside F:\\gate\\UnderWraps (DER-96)", (dir) => {
+    expect(() => checkWorkRoot(dir)).toThrow(Refusal);
+  });
+
+  it.runIf(onWindows)(
+    "prepareWorkRoot refuses a sibling sharing the root's prefix and creates nothing (DER-96)",
+    () => {
+      const base = join(tempDir(), "UnderWraps");
+      fs.mkdirSync(base);
+      for (const outside of [`${base}-old`, `${base}X`, join(base, "..", "elsewhere")]) {
+        expect(() => prepareWorkRoot(outside, base)).toThrow(Refusal);
+        expect(fs.existsSync(outside)).toBe(false);
+      }
+      fs.mkdirSync(`${base}-old`);
+      expect(() => prepareWorkRoot(`${base}-old`, base)).toThrow(Refusal);
+      expect(prepareWorkRoot(base, base)).toBe(fs.realpathSync.native(base));
+      expect(prepareWorkRoot(join(base, "child"), base)).toBe(
+        fs.realpathSync.native(join(base, "child")),
+      );
+    },
+  );
+
+  it("the script exits 2 for a sibling of F:\\gate\\UnderWraps (DER-96)", () => {
+    const script = join(root, "scripts/merge-gate.mjs");
+    for (const dir of ["F:\\gate\\UnderWraps-old", "F:\\gate\\Other"]) {
+      const r = spawnSync(process.execPath, [script, "--clean", "--work-root", dir], {
+        encoding: "utf8",
+      });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("F:\\gate\\UnderWraps");
+      expect(fs.existsSync(dir)).toBe(false);
+    }
+  });
 });
 
 describe("merge gate: owned folders (5)", () => {
@@ -1444,6 +1493,53 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
       expect(calls).toEqual([]);
     },
   );
+
+  it.each<[string, { pid?: string; stamp?: string | null }]>([
+    ["a negative PID (single-user postgres)", { pid: "-123" }],
+    ["a non-numeric PID", { pid: "12x" }],
+    ["a hexadecimal PID", { pid: "0x7B" }],
+    ["a PID in exponent form", { pid: "1.23e2" }],
+    ["a live PID with a blank start time", { stamp: "" }],
+    ["a live PID with a whitespace start time", { stamp: " " }],
+    ["a live PID with an invalid start time", { stamp: "soon" }],
+    ["a live PID with a fractional start time", { stamp: `${STARTED}.5` }],
+    ["a live PID with a start time in exponent form", { stamp: "1.765e9" }],
+    ["a live PID with a negative start time", { stamp: `-${STARTED}` }],
+    ["a live PID with no start-time line", { stamp: null }],
+  ])(
+    "an unparseable postmaster.pid is 'cannot tell', not stale: %s (DER-96)",
+    async (_name, { pid = "123", stamp = String(STARTED) }) => {
+      const port = await closedPort();
+      const { pg, calls, data } = fakePg({ status: 3, stop: 0 }, { port });
+      fs.mkdirSync(data, { recursive: true });
+      const dataDir = data.replace(/\\/g, "/");
+      const lines =
+        stamp === null ? [pid, dataDir] : [pid, dataDir, stamp, String(port), "", PG_HOST, "ready"];
+      fs.writeFileSync(join(data, "postmaster.pid"), `${lines.join("\n")}\n`);
+      fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/cannot tell/);
+      await expect(rejects(() => pg.reset())).rejects.toThrow(/cannot tell/);
+      expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+      expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it("an empty postmaster.pid (a crashed startup) refuses with how to recover (DER-96)", async () => {
+    const { pg, calls, dir, data } = fakePg({ status: 3 }, { port: await closedPort() });
+    fs.mkdirSync(data, { recursive: true });
+    fs.writeFileSync(join(data, "postmaster.pid"), "");
+    fs.writeFileSync(join(data, "PG_VERSION"), "15\n");
+    const error = await rejects(() => pg.reset()).catch((e: Error) => e.message);
+    expect(error).toMatch(/cannot tell/);
+    expect(error).toContain(`confirm no process is using ${data}`);
+    expect(error).toContain(`move the whole ${dir} folder aside`);
+    expect(error).toContain(`to another name inside ${join(dir, "..")}`);
+    expect(error).toMatch(/then re-run the gate/);
+    expect(fs.existsSync(join(data, "postmaster.pid"))).toBe(true);
+    expect(fs.existsSync(join(data, "PG_VERSION"))).toBe(true);
+    expect(calls).toEqual([]);
+  });
 
   it.runIf(onWindows)(
     "a process lookup that fails or times out throws, never says 'not running' (DER-96)",

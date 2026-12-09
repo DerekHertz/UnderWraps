@@ -3,8 +3,10 @@
 // on one exact commit, in a git worktree under F:\gate\UnderWraps with its own node_modules, .next,
 // temp folder and test output, and a throwaway Postgres cluster for the real-Postgres tests.
 //
-//   pnpm gate <ref|sha|pr-number> [--clean] [--work-root F:\gate\...]   gate that commit
-//   pnpm gate --clean [--work-root F:\gate\...]                          remove leftover build output
+//   pnpm gate <ref|sha|pr-number> [--clean] [--work-root <dir>]   gate that commit
+//   pnpm gate --clean [--work-root <dir>]                          remove leftover build output
+//
+// The work root (default F:\gate\UnderWraps) must be F:\gate\UnderWraps or a folder inside it.
 //
 // check:migrations compares the commit with origin's main as it is now (CI's origin/<base_ref>),
 // fetched with its history into this clone by SHA; no ref is written.
@@ -15,8 +17,8 @@
 // it for a look unless --clean is given. Logs stay in <work root>\logs. It kills every process its
 // steps started (descendants included), and fails if one survives or something still holds an e2e
 // port (3100-3102). Exit 0 every step passed, 1 a step failed or cleanup failed, 2 the gate refused to
-// start (a work root outside F:\gate, a junction in it, an unknown ref, another gate running), 130
-// interrupted.
+// start (a work root outside F:\gate\UnderWraps, a junction in it, an unknown ref, another gate
+// running), 130 interrupted.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -275,7 +277,7 @@ async function main(argv) {
     args = parseArgs(argv);
     if (process.platform !== "win32") {
       checkWorkRoot(args.workRoot);
-      throw new Refusal("the gate runs on Windows (work root under F:\\gate)");
+      throw new Refusal("the gate runs on Windows (work root under F:\\gate\\UnderWraps)");
     }
     root = prepareWorkRoot(args.workRoot);
   } catch (e) {

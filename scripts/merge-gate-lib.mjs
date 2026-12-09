@@ -509,17 +509,29 @@ export function gateEnv(base, { tmpDir, checkout = null, noHooks = null, machine
 
 // ---------------------------------------------------------------- work root
 
-export const GATE_BASE = "F:\\gate";
+export const GATE_BASE = "F:\\gate\\UnderWraps";
 
-const under = (p, base) => lower(p).startsWith(`${lower(base)}\\`);
+/** A Windows path's segments, normalized and case-folded: `F:\a\..\B\` is ["f:", "b"]. */
+const segments = (p) => lower(p).split("\\").filter(Boolean);
 
-/** The work root, normalized, when it is a folder under `base` (F:\gate); a Refusal otherwise. */
+/** True when `p` is `base` or (unless `strict`) a path inside it, compared segment by segment. */
+function inPath(p, base, { strict = false } = {}) {
+  const [inner, outer] = [segments(p), segments(base)];
+  if (inner.length < outer.length || (strict && inner.length === outer.length)) return false;
+  return outer.every((s, i) => inner[i] === s);
+}
+
+const under = (p, base) => inPath(p, base, { strict: true });
+
+/** The work root, normalized, when it is `base` (F:\gate\UnderWraps) or inside it; else a Refusal. */
 export function checkWorkRoot(dir, base = GATE_BASE) {
   const refuse = () =>
-    new Refusal(`work root must be a folder under ${base}\\, not ${dir || "(empty)"}`);
+    new Refusal(
+      `work root must be a folder under ${base}\\ or ${base} itself, not ${dir || "(empty)"}`,
+    );
   if (typeof dir !== "string" || !/^[A-Za-z]:[\\/]/.test(dir)) throw refuse();
   const resolved = path.win32.normalize(dir).replace(/\\+$/, "");
-  if (!under(resolved, base)) throw refuse();
+  if (!inPath(resolved, base)) throw refuse();
   return resolved;
 }
 
@@ -538,7 +550,7 @@ export function prepareWorkRoot(dir, base = GATE_BASE) {
   for (const p of chain) {
     let stat = fs.lstatSync(p, { throwIfNoEntry: false });
     if (!stat) {
-      if (!under(p, base) && lower(p) !== lower(base)) throw new Refusal(`${p} does not exist`);
+      if (!inPath(p, base) && !inPath(base, p)) throw new Refusal(`${p} does not exist`);
       fs.mkdirSync(p);
       stat = fs.lstatSync(p);
     }
@@ -547,7 +559,7 @@ export function prepareWorkRoot(dir, base = GATE_BASE) {
     }
   }
   const real = fs.realpathSync.native(resolved);
-  if (lower(real) !== lower(resolved) || !under(real, base)) {
+  if (lower(real) !== lower(resolved) || !inPath(real, base)) {
     throw new Refusal(`work root ${resolved} resolves to ${real}`);
   }
   return real;
@@ -1433,6 +1445,9 @@ function described(status, deadlineMs) {
   return status === null ? "could not run" : `exited ${status}`;
 }
 
+/** A line of postmaster.pid as a decimal integer (an optional "-", then digits), else null. */
+const decimal = (line) => (/^-?\d+$/.test(line ?? "") ? Number(line) : null);
+
 /**
  * A cluster in `dir`\data, run with the installed binaries only (never a PostgreSQL service or its
  * data). `pgCtl(args, { deadlineMs })` and `initdb(args, { deadlineMs })` resolve with the exit
@@ -1444,7 +1459,9 @@ function described(status, deadlineMs) {
  * process whose executable is `postgresExe`, created at the file's start time, and the file names
  * this data folder. A file that is provably not that is stale: it is removed, signalling nothing,
  * but only once nothing accepts connections on its port. When the gate cannot tell (the process
- * lookup failed, the program is hidden), the file and the data folder are kept and the stop fails.
+ * lookup failed, the program is hidden, the PID line is not a positive decimal PID, a live PID's
+ * start time is not a decimal), the file and the data folder are kept, the stop fails, and the
+ * message says how to recover by hand.
  * The cluster is down only when the port is closed too, and a pg_ctl that timed out is a failure.
  * `processInfo(pid)` gives a live process's `{ exe, created }`, null when there is none, and
  * throws when it cannot tell.
@@ -1517,11 +1534,16 @@ export class ThrowawayPostgres {
       throw e;
     }
     const [pidLine, dataLine, stampLine, portLine] = text.split(/\r?\n/);
-    const port = Number(portLine);
-    if (this.port === null && Number.isInteger(port) && port > 0) this.port = port;
+    const port = decimal(portLine);
+    if (this.port === null && port !== null && port > 0) this.port = port;
     const stale = (why) => ({ state: "stale", why });
-    const pid = Number(pidLine);
-    if (!Number.isInteger(pid) || pid <= 0) return stale(`no postmaster PID in it`);
+    const unknown = (why) => ({ state: "unknown", why });
+    // A negative PID is a single-user postgres; anything not a decimal PID could be a startup
+    // that crashed mid-write. Neither proves the file is stale.
+    const pid = decimal(pidLine);
+    if (pid === null || pid <= 0) {
+      return unknown(`its PID line is ${JSON.stringify(pidLine ?? "")}, not a postmaster PID`);
+    }
     const real = fs.realpathSync.native(this.data);
     if (!dataLine || !samePath(path.resolve(dataLine), real)) {
       return stale(`it names the data folder ${dataLine || "(none)"}, not ${real}`);
@@ -1533,8 +1555,12 @@ export class ThrowawayPostgres {
       return { state: "unknown", why: e.message };
     }
     if (!proc) return stale(`pid ${pid} is not running`);
-    const stamp = Number(stampLine);
-    if (!Number.isFinite(stamp)) return { state: "unknown", why: "it has no start time" };
+    const stamp = decimal(stampLine);
+    if (stamp === null || stamp < 0) {
+      return unknown(
+        `pid ${pid} is running and its start time is ${JSON.stringify(stampLine ?? "")}`,
+      );
+    }
     if (Math.abs(proc.created - stamp * 1000) > START_TOLERANCE_MS) {
       return stale(
         `pid ${pid} started at ${new Date(proc.created).toISOString()}, not ${new Date(stamp * 1000).toISOString()}`,
@@ -1587,7 +1613,8 @@ export class ThrowawayPostgres {
       this.#checkDataDir();
       const found = await this.#identify();
       if (found.state === "unknown") {
-        return this.#kept(`cannot tell whose postmaster.pid this is (${found.why})`);
+        const kept = this.#kept(`cannot tell whose postmaster.pid this is (${found.why})`);
+        return `${kept}. To recover: confirm no process is using ${this.data}, move the whole ${this.dir} folder aside to another name inside ${path.dirname(this.dir)}, then re-run the gate`;
       } else if (found.state === "stale") {
         if (this.port === null || (await portOpen(this.port))) {
           const port = this.port === null ? "its port is unknown" : `port ${this.port} is open`;
