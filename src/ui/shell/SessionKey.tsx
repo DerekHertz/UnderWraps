@@ -135,11 +135,16 @@ async function askViewer(signal: AbortSignal): Promise<string> {
  * for anyone else (the cached one refreshed after a switch, or the sign-in page after a sign-out)
  * reloads the tab covered, dropping the other person's pages. If no page with a guard takes over,
  * the tab reloads covered too. See tab (below).
+ *
+ * Once set up, the listeners stay for the life of the document: the router can show the next
+ * page's loading shell before that page's guard starts. Leaving view, coming back or taking focus
+ * while no guard is there covers the tab, unchecked, so the next guard asks before anything
+ * shows; if none comes, the tab reloads covered.
  */
 function askServer(mine: string) {
   const guard: Guard = { mine };
   tab.guards.add(guard);
-  if (tab.guards.size === 1) listen();
+  if (!tab.listening) listen();
   clearTimeout(tab.orphaned);
   if (tab.reloading) cover();
   // A page made for someone else than the tab's viewer: the tab holds two people's pages.
@@ -152,14 +157,20 @@ function askServer(mine: string) {
   return () => {
     tab.guards.delete(guard);
     if (tab.guards.size > 0) return;
-    stopListening();
     // With pages left showing, the latest check is still out for them, or the tab's return asks.
-    // With none, wait for a page the same commit shows; else reload: never shown unchecked.
-    if (tab.reloading || !tab.unchecked) return;
-    tab.orphaned = setTimeout(() => {
-      if (tab.guards.size === 0 && tab.unchecked && !tab.reloading) reloadCovered();
-    }, 0);
+    // With none, its answer counts for nothing: the next page's guard asks for itself.
+    tab.latest += 1;
+    orphan();
   };
+}
+
+/** No guard is showing: unless a page's guard comes, reload covered, never shown unchecked. */
+function orphan() {
+  clearTimeout(tab.orphaned);
+  if (tab.reloading || !tab.unchecked) return;
+  tab.orphaned = setTimeout(() => {
+    if (tab.guards.size === 0 && tab.unchecked && !tab.reloading) reloadCovered();
+  }, 0);
 }
 
 type Guard = { mine: string };
@@ -178,6 +189,8 @@ type TabState = {
   viewer: string | null;
   /** The reload due when the last guard went away unchecked, unless another page's comes. */
   orphaned: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the document's listeners are set up; they stay until the document goes. */
+  listening: boolean;
 };
 
 function freshTab(): TabState {
@@ -188,6 +201,7 @@ function freshTab(): TabState {
     reloading: false,
     viewer: null,
     orphaned: undefined,
+    listening: false,
   };
 }
 
@@ -201,6 +215,8 @@ export function resetTabForTests() {
 }
 
 function check() {
+  // No page's guard to ask for: stay covered until one comes (leave).
+  if (tab.guards.size === 0) return leave();
   cover();
   tab.unchecked = true;
   const ask = ++tab.latest;
@@ -224,6 +240,7 @@ function leave() {
   tab.latest += 1;
   tab.unchecked = true;
   cover();
+  if (tab.guards.size === 0) orphan();
 }
 
 function onVisibility() {
@@ -236,6 +253,7 @@ function onPageShow(event: PageTransitionEvent) {
 }
 
 function listen() {
+  tab.listening = true;
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pagehide", leave);
   window.addEventListener("pageshow", onPageShow);

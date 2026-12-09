@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
 import { Activity } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { resetTabForTests, SESSION_KEY, SessionKey, VIEWER_PATH } from "./SessionKey";
 
 const reload = vi.fn();
@@ -225,7 +225,9 @@ describe("SessionKey with storage blocked (DER-90)", () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
 
-  it("stops listening, and leaves the page shown, once its page is hidden in <Activity>", async () => {
+  it("leaves the page shown once its page is hidden in <Activity>, until the tab leaves view", async () => {
+    // Review 4: with no guard showing, the tab still covers as it leaves and, with no page's guard
+    // to ask for it on its return, reloads covered instead of asking.
     const fetchMock = serverSays("key-ben");
     const { rerender } = render(
       <Activity mode="visible">
@@ -241,9 +243,10 @@ describe("SessionKey with storage blocked (DER-90)", () => {
     tabGoes("hidden");
     tabGoes("visible");
     await Promise.resolve();
-    expect(covered()).toBe(false);
+    expect(covered()).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(reload).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(covered()).toBe(true);
   });
 
   it("keeps covered, and reloads, a page hidden in <Activity> while the tab is away", async () => {
@@ -285,6 +288,14 @@ function serverAnswersLater(count: number) {
   const fetchMock = vi.fn(async () => answers[asked++].response);
   vi.stubGlobal("fetch", fetchMock);
   return { fetchMock, answers };
+}
+
+/** Holds the handoff timer until the test advances it, so an answer can be ordered before it. */
+function holdTimers() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
 }
 
 /** Lets every settled answer run its callbacks. */
@@ -333,16 +344,20 @@ describe("SessionKey with storage blocked: answers that come late (DER-90 review
 
   it("does nothing more with an answer that arrives after its page went away", async () => {
     // Review 3: going away mid-check, with no page after it, keeps the cover and reloads.
+    holdTimers();
     const { answers } = serverAnswersLater(2);
     const { unmount } = render(<SessionKey viewer="key-ann" />);
     tabGoes("hidden");
     tabGoes("visible");
     unmount();
     expect(covered()).toBe(true);
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    // Review 4: the answer comes before the handoff timer, and still does nothing: a page that
+    // takes over gets the whole handoff.
     answers[0].answer("key-ben");
     await settle();
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    expect(covered()).toBe(true);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(covered()).toBe(true);
   });
 
@@ -627,6 +642,25 @@ describe("SessionKey with storage blocked: Back during a check (DER-90 review 3)
     expect(covered()).toBe(true);
   });
 
+  it("drops a matching answer that arrives before the handoff to the next page", async () => {
+    // Review 4: a reply while no page's guard shows must not reload before the next page's guard.
+    holdTimers();
+    const { fetchMock, answers } = serverAnswersLater(2);
+    const first = render(<SessionKey viewer="key-ann" />);
+    tabGoes("hidden");
+    tabGoes("visible");
+    first.unmount();
+    answers[0].answer("key-ann");
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    render(<SessionKey viewer="key-ann" />);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    answers[1].answer("key-ann");
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(covered()).toBe(false);
+  });
+
   it("drops a matching answer that arrives after the page was hidden for the back-forward cache", async () => {
     const { answers } = serverAnswersLater(1);
     render(<SessionKey viewer="key-ann" />);
@@ -639,5 +673,80 @@ describe("SessionKey with storage blocked: Back during a check (DER-90 review 3)
     answers[0].answer("key-ann");
     await settle();
     expect(covered()).toBe(true);
+  });
+});
+
+/** From now on, whether `<html>` was ever shown: every style it had, not only the last. */
+function watchShown() {
+  const observer = new MutationObserver(() => {});
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["style"],
+    attributeOldValue: true,
+  });
+  let shown = !covered();
+  return () => {
+    for (const record of observer.takeRecords()) {
+      if (!record.oldValue?.includes("visibility: hidden")) shown = true;
+    }
+    return shown || !covered();
+  };
+}
+
+describe("SessionKey with storage blocked: between two pages (DER-90 review 4)", () => {
+  beforeEach(() => {
+    blockStorage();
+  });
+
+  /**
+   * Ann's checked tab moves on; the next page's loading shell shows before its guard. In that gap
+   * she switches away, Ben signs in elsewhere, and she comes back, then presses Back to her cached
+   * page. With `answer` for the server's reply.
+   */
+  function leaveAndReturnBetweenPages() {
+    const { fetchMock, answers } = serverAnswersLater(1);
+    const { unmount } = render(<SessionKey viewer="key-ann" />);
+    unmount();
+    expect(covered()).toBe(false);
+    tabGoes("hidden");
+    expect(covered()).toBe(true);
+    const shown = watchShown();
+    tabGoes("visible");
+    expect(fetchMock).not.toHaveBeenCalled();
+    render(<SessionKey viewer="key-ann" />);
+    // The cached page asks before anything shows.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    return { shown, answer: answers[0].answer };
+  }
+
+  it("keeps the tab covered, and checks when the next page's guard comes, reloading for another viewer", async () => {
+    const { shown, answer } = leaveAndReturnBetweenPages();
+    answer("key-ben");
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(shown()).toBe(false);
+  });
+
+  it("shows the next page only once its check says it is still its viewer's", async () => {
+    const { shown, answer } = leaveAndReturnBetweenPages();
+    await settle();
+    expect(shown()).toBe(false);
+    answer("key-ann");
+    await settle();
+    expect(covered()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("reloads, covered, when no page's guard comes after the tab returns", async () => {
+    const fetchMock = serverSays("key-ann");
+    const { unmount } = render(<SessionKey viewer="key-ann" />);
+    unmount();
+    act(() => {
+      window.dispatchEvent(new FocusEvent("focus"));
+    });
+    expect(covered()).toBe(true);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(covered()).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
