@@ -446,7 +446,13 @@ describe("merge gate: commit identity (3)", { timeout: 60_000 }, () => {
     const { work, a, b } = repos();
     g(work, "fetch", "--quiet", "origin");
     g(work, "replace", b, a);
-    expect(g(work, "log", "-1", "--format=%s", b)).toBe("A");
+    // Without the gate's env (also when this test runs inside the gate), git follows the replace ref.
+    const plain = spawnSync("git", ["log", "-1", "--format=%s", b], {
+      cwd: work,
+      encoding: "utf8",
+      env: { ...process.env, GIT_NO_REPLACE_OBJECTS: undefined },
+    });
+    expect(plain.stdout.trim()).toBe("A");
     expect(gitRunner(work, testEnv())(["log", "-1", "--format=%s", b])).toBe("B");
   });
 
