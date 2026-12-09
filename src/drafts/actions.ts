@@ -77,7 +77,8 @@ const lookupIds = z.array(draftIdInput).min(1).max(LOOKUP_CHUNK);
 /**
  * Charges nothing: the import paid. A draft already taken elsewhere is never fetched twice. The
  * pages load between two withDraftWrite transactions, so no lock is held on the network. A lost
- * list is a 404; if only the second transaction finds it lost, the taken drafts stay "nothing".
+ * list is a 404. By the second transaction the first has committed its "pending" to "nothing"
+ * update; the second writes nothing if the editor can no longer edit the list.
  */
 export async function lookUpDrafts(input: { kidId?: unknown; ids?: unknown }): Promise<void> {
   const { editor, list } = await requireImportList(kidTarget(input?.kidId));
