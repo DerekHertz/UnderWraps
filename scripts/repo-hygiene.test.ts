@@ -28,6 +28,6 @@ describe("repo hygiene", () => {
   });
 
   it.each([".agents/notes.md", "HANDOFF.md"])(".gitignore ignores %s", (path) => {
-    expect(git(["check-ignore", "-v", "--no-index", path])).toMatch(/^\.gitignore:/);
+    expect(git(["check-ignore", "-v", "--no-index", path])).toMatch(/^\.gitignore:\d+:[^!\t]/);
   });
 });

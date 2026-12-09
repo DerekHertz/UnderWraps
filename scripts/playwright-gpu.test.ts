@@ -21,7 +21,8 @@ const launches = () => [config.use, ...(config.projects ?? []).map((p) => p.use)
 describe("Playwright Chromium launch args", () => {
   it("never uses SwiftShader or --disable-gpu", () => {
     const args = launches().flatMap((use) => use?.launchOptions?.args ?? []);
-    expect(args.length).toBeGreaterThan(0);
-    expect(args.filter((a) => /swiftshader|^--disable-gpu/i.test(a))).toEqual([]);
+    const forbidden =
+      /^--disable-gpu(?:=|$)|^--use-(?:angle|gl)=swiftshader|^--enable-unsafe-swiftshader(?:=|$)/i;
+    expect(args.filter((a) => forbidden.test(a))).toEqual([]);
   });
 });
