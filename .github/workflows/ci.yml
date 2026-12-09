@@ -26,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+      - run: pnpm check:agent-rules
       - run: pnpm lint
       - run: pnpm format:check
 

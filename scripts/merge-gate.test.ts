@@ -160,6 +160,7 @@ describe("merge gate: CI steps (1, 2)", () => {
     expect(workflowDrift(ci, setup)).toEqual([]);
     expect(gatePlan().map((s: { id: string }) => s.id)).toEqual([
       "install",
+      "check:agent-rules",
       "lint",
       "format:check",
       "typecheck",
