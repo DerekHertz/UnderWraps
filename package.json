@@ -22,6 +22,7 @@
     "db:seed": "node scripts/seed.mjs",
     "backfill:previews": "node scripts/backfill-previews.mjs",
     "waitlist": "node scripts/waitlist.mjs",
+    "demo:waitlist": "node scripts/demo-waitlist.mjs",
     "smoke:prod": "node scripts/smoke-prod.mjs",
     "smoke:local": "node scripts/smoke-local.mjs",
     "verify": "node scripts/verify.mjs",
