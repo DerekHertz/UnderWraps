@@ -1,11 +1,5 @@
-// Bulk import's writes (#59) racing a kid's removal and a change to who manages the kid. PGlite has
-// a single connection, so this needs a real Postgres server: set TEST_POSTGRES_URL to a role that
-// may CREATE DATABASE (CI runs one; see README). Each run migrates a throwaway database and drops it.
-//
-// The server actions run as they do for a request, on their own connection; only the session is
-// faked (getCurrentUser), and getDb() hands each action the connection the test gave it. Each race
-// is pinned with a paused query or a held transaction, then waits in pg_stat_activity until the
-// other side is blocked. A deadlock (40P01) or any other database error fails the test.
+// PGlite has one connection, so these races need a real Postgres: TEST_POSTGRES_URL, as a role that
+// may CREATE DATABASE.
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
@@ -24,7 +18,6 @@ import { leaveFamily, removeMember } from "@/family/store";
 import { removeKid } from "@/kids/store";
 import { approveAllDrafts, approveDraft, importLinks, lookUpDrafts } from "./actions";
 
-/** The request each action runs in: its connection and who is signed in. */
 const as = await vi.hoisted(async () => {
   const { AsyncLocalStorage } = await import("node:async_hooks");
   return {
@@ -51,7 +44,6 @@ vi.mock("@/auth/current", async (importOriginal) => {
 });
 vi.mock("next/cache", () => ({ updateTag: () => {} }));
 
-/** The page fetch a lookup makes: each link's page comes back when the test calls `respond`. */
 const pages = vi.hoisted(() => {
   const waiting: Array<() => void> = [];
   return {
@@ -73,7 +65,6 @@ if (!serverUrl && process.env.GITHUB_ACTIONS) {
 
 type Settled<T> = { value: T } | { status: number } | { error: string };
 
-/** An action's outcome as a value: what it returned, its 404, or the database error it threw. */
 function settle<T>(promise: Promise<T>): Promise<Settled<T>> & { done: () => boolean } {
   let done = false;
   const settled = promise.then(
@@ -119,7 +110,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
     return { client, pid, db: drizzle({ client }) as unknown as Db };
   }
 
-  /** Whether backend `pid` is blocked on a lock (pg_stat_activity, read on its own connection). */
   async function waitsOnLock(pid: number) {
     const { rows } = await pool.query<{ wait_event_type: string | null }>(
       "select wait_event_type from pg_stat_activity where pid = $1",
@@ -128,7 +118,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
     return rows[0]?.wait_event_type === "Lock";
   }
 
-  /** Resolves once `pid` is blocked on a lock, or `p` has settled. */
   function blockedOrDone(pid: number, p: { done: () => boolean }) {
     return waitFor(async () => p.done() || (await waitsOnLock(pid)));
   }
@@ -148,7 +137,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
     return { ...member, user: row, actor: { id: member.id, familyId, kind: "adult" } };
   }
 
-  /** Ann manages Maya (and Ben does too, when `coManager`); Maya's list has two drafts. */
   async function family({ coManager = false } = {}) {
     const familyId = await createFamily(db, "Whitfield");
     const ann = await adult(familyId, "Ann");
@@ -170,17 +158,12 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
     return { ann, ben, maya, drafts: drafts.map((d) => d.id) };
   }
 
-  /**
-   * Removes the kid as removeKid does (the family row, then the DELETE and its cascades), and
-   * holds that transaction open until the test commits it.
-   */
   async function holdKidRemoval(client: Client, kid: TestMember) {
     await client.query("begin");
     await client.query("select 1 from families where id = $1 for no key update", [kid.familyId]);
     await client.query("delete from members where id = $1", [kid.id]);
   }
 
-  /** Runs an action as `who`, on the connection `on`. */
   function as_<T>(who: Adult, on: { db: Db }, action: () => Promise<T>) {
     return settle(as.request.run({ db: on.db, user: who.user }, action));
   }
@@ -249,13 +232,11 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
     const { ann, maya, drafts } = await family({ coManager: true });
     const a = await session();
     const b = await session();
-    // Ann's approval has checked that she manages Maya (its last read before writing)...
     const checked = pauseAfter(a.client, /"display_name" from "members"[\s\S]*"kid_managers"/);
     const approving = as_(ann, a, () =>
       approveDraft({ status: "idle" }, approveForm(drafts[0], maya.id)),
     );
     await checked.reached;
-    // ...and then Ben takes her off Maya's managers: a membership change, so the family row first.
     await b.client.query("begin");
     await b.client.query("select 1 from families where id = $1 for no key update", [maya.familyId]);
     await b.client.query(
@@ -295,7 +276,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
   });
 
   describe("looking up drafts", () => {
-    /** Maya's two drafts, set back to waiting for a lookup. */
     async function pending() {
       const f = await family({ coManager: true });
       await db
@@ -311,7 +291,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
         .where(eq(wishDrafts.listId, listId))
         .orderBy(wishDrafts.seq);
 
-    /** Holds the family row FOR UPDATE on `client` (as deleting a member does) until commit. */
     async function holdFamily(client: Client, familyId: TestMember["familyId"]) {
       await client.query("begin");
       await client.query("select 1 from families where id = $1 for update", [familyId]);
@@ -323,7 +302,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
       const b = await session();
       const asked = pages.asked;
 
-      // Taking the drafts waits while a membership change holds the family row...
       await holdFamily(b.client, maya.familyId);
       const looking = as_(ann, a, () => lookUpDrafts({ kidId: maya.id, ids: drafts }));
       await waitFor(
@@ -336,7 +314,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
       ]);
       await b.client.query("commit");
 
-      // ...the pages are fetched with no lock held, so the family can change meanwhile...
       await waitFor(async () => pages.asked === asked + 2);
       await holdFamily(b.client, maya.familyId);
       expect(await lookupsOn(maya.listId)).toEqual([
@@ -344,7 +321,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
         { lookup: "nothing", title: null },
       ]);
 
-      // ...and storing what they found waits for it too.
       pages.respond();
       await blockedOrDone(a.pid, looking);
       expect(looking.done()).toBe(false);
@@ -369,7 +345,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
       const looking = as_(ann, a, () => lookUpDrafts({ kidId: maya.id, ids: drafts }));
       await waitFor(async () => looking.done() || pages.asked === asked + 2);
 
-      // Ben takes Ann off Maya's managers while her lookup is fetching: it isn't held up by it.
       await b.client.query("begin");
       await b.client.query("select 1 from families where id = $1 for no key update", [
         maya.familyId,
@@ -388,8 +363,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
       ]);
     });
 
-    // #56, from #61's review: the editor themselves goes from the family mid-lookup. Maya's list
-    // survives (Ben still manages her), so the 404 alone wouldn't show that nothing landed on it.
     type TakeOut = (f: Awaited<ReturnType<typeof pending>>, on: Db) => Promise<{ status: string }>;
     const takeOuts: [string, TakeOut][] = [
       ["the creator removes them", (f, on) => removeMember(on, f.ben.actor, f.ann.id)],
@@ -400,7 +373,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
       async (_how, takeAnnOut) => {
         const f = await pending();
         const { ann, maya, drafts } = f;
-        // Ben is the creator, so he may remove Ann.
         await db
           .update(families)
           .set({ createdByMemberId: f.ben.id })
@@ -418,7 +390,6 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
 
         expect(await looking).toEqual({ status: 404 });
         expect(await db.select().from(members).where(eq(members.id, ann.id))).toEqual([]);
-        // Maya and her list are still there, with Ben, and the fetched titles never reached them.
         expect(
           await db
             .select({ manager: kidManagers.managerMemberId })

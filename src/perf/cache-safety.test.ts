@@ -3,24 +3,13 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-// Claim redaction holds only while every response is rendered for the person asking (#9, #75).
-// Nothing in the app caches rendered output or read data on the server, or anywhere shared: each
-// page reads the session and the database on every request, and React's cache() only dedupes reads
-// inside one render. A server cache (`use cache`, unstable_cache, a cached fetch) could hand one
-// viewer's wishes or claims to another, or show an owner a claim.
-//
-// One cache is allowed, by Derek's decision (#97): the four tabs' data, each in a
-// `"use cache: private"` function in src/app/tabData.ts. Next never stores those on the server or
-// a CDN; the viewer's own browser keeps what the server rendered for them, for the session, so a
-// tab shows at once and the tap's request brings what changed. Every write the viewer makes drops
-// it (refreshTabs), and so does a session change (SessionKey). These checks pin exactly that: any
-// other cache, a longer client cache for every route, or a full prefetch of a list needs its own
-// case in review, then an update here.
+// A server cache (`use cache`, `unstable_cache`, a cached fetch) could hand one viewer's wishes or
+// claims to another, or show an owner a claim (#9, #75). The four private tab caches in
+// src/app/tabData.ts are the only exception (#97); a new cache or full-list prefetch needs review.
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const SRC = join(ROOT, "src");
 
-/** A path from the repo root with forward slashes, the same on every OS. */
 function repoPath(file: string): string {
   return relative(ROOT, file).split("\\").join("/");
 }
@@ -33,7 +22,6 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** Each line of app code matching `pattern`, as `file:line: text`. */
 function matches(pattern: RegExp): string[] {
   return sourceFiles(SRC).flatMap((file) =>
     readFileSync(file, "utf8")
@@ -44,19 +32,12 @@ function matches(pattern: RegExp): string[] {
   );
 }
 
-/** The name a property or JSX attribute is written with, when it is a plain one. */
 function nameOf(name: ts.Node): string | undefined {
   return ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : undefined;
 }
 
-/**
- * The places in one file's syntax that prefetch per-viewer data or cache it on the server, as
- * `file:line: text`. Syntax, not lines, so `<Link prefetch>` (true) and a `next: { revalidate }`
- * over several lines are caught too.
- */
 function cacheRisks(file: string, source: string): string[] {
-  // The script kind comes from the file's extension: a .ts file parsed as TSX reads a generic arrow
-  // (`<T>(x: T) => x`) as a JSX tag, and everything after it is lost to parse errors.
+  // Script kind from the extension: parsed as TSX, a generic arrow (`<T>(x: T) => x`) reads as JSX.
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
   const flag = (node: ts.Node) => {
@@ -64,14 +45,12 @@ function cacheRisks(file: string, source: string): string[] {
     found.push(`${file}:${line + 1}: ${node.getText(tree).replace(/\s+/g, " ")}`);
   };
   const visit = (node: ts.Node) => {
-    // <Link prefetch>, prefetch={true}, prefetch="auto" or "full": only prefetch={false} is safe.
     if (ts.isJsxAttribute(node) && nameOf(node.name) === "prefetch") {
       const value = node.initializer;
       const off =
         value && ts.isJsxExpression(value) && value.expression?.kind === ts.SyntaxKind.FalseKeyword;
       if (!off) flag(node);
     }
-    // router.prefetch(...)
     if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
@@ -79,7 +58,6 @@ function cacheRisks(file: string, source: string): string[] {
     ) {
       flag(node);
     }
-    // fetch(url, { next: { revalidate } }), however it is spread over lines.
     if (
       ts.isPropertyAssignment(node) &&
       nameOf(node.name) === "next" &&
@@ -88,7 +66,6 @@ function cacheRisks(file: string, source: string): string[] {
     ) {
       flag(node);
     }
-    // export const prefetch / revalidate: a segment's own prefetch or cache setting.
     if (
       ts.isVariableStatement(node) &&
       node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
@@ -104,10 +81,6 @@ function cacheRisks(file: string, source: string): string[] {
   return found;
 }
 
-/**
- * Every `"use cache…"` directive in one file's syntax, as `file: function: directive`: at the top
- * of the file (`(module)`), or at the top of a function's body.
- */
 function cacheDirectives(file: string, source: string): string[] {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
@@ -138,7 +111,6 @@ function appCacheDirectives(): string[] {
   );
 }
 
-/** The tabs' private caches (#97), and the only file allowed to hold any. */
 const TAB_DATA = "src/app/tabData.ts";
 const TABS = ["familyTab", "myListTab", "shoppingTab", "accountTab"];
 
@@ -164,7 +136,6 @@ describe("no cache shares one viewer's data with another", () => {
         /^export async function \w+\(\) \{\n {2}"use cache: private";\n {2}cacheLife\(\{ stale: TAB_STALE_SECONDS \}\);\n {2}cacheTag\(VIEWER_TABS_TAG\);\n {2}return inViewerCache\(/,
       );
     }
-    // cacheLife and cacheTag only there; updateTag only in refreshTabs().
     const elsewhere = (pattern: RegExp, file: string) =>
       matches(pattern).filter((m) => !m.startsWith(`${file}:`));
     expect(elsewhere(/\b(cacheLife|cacheTag)\b/, TAB_DATA)).toEqual([]);
@@ -183,11 +154,10 @@ describe("no cache shares one viewer's data with another", () => {
   });
 
   it("drops the browser's cached tabs after every write", () => {
-    // refresh() in a server action keeps prefetched data in the browser: a write would show on
-    // the page it was made on, but not on a tab opened from the cache afterwards.
+    // refresh() in a server action keeps prefetched data in the browser.
     expect(matches(/\brefresh\b.*"next\/cache"/)).toEqual([]);
-    // Every action module that opens the database, but link previews: they write only a rate
-    // limit's count, which no tab shows.
+    // Link previews are exempt: they write only rate-limit state (window and count), which no tab
+    // shows.
     const writers = sourceFiles(SRC).filter((file) => {
       const source = readFileSync(file, "utf8");
       return (
@@ -211,9 +181,7 @@ describe("no cache shares one viewer's data with another", () => {
   });
 
   it("prefetches only each route's App Shell: a tab's includes its private data", () => {
-    // partialPrefetching (next.config.ts) prefetches each route's App Shell, which for a tab
-    // includes its private cache. A full prefetch would carry a member's list, claims and all, as
-    // it was when the link scrolled into view.
+    // A full prefetch would carry a member's list, claims and all.
     expect(appCacheRisks()).toEqual([]);
   });
 

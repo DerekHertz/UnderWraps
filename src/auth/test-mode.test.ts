@@ -92,7 +92,6 @@ describe("test sign-in", () => {
     await db.$client.close();
   });
 
-  /** The Credentials provider's own authorize(), as Auth.js calls it with the form's fields. */
   function signIn(fields: Record<string, string>) {
     const [provider] = testAuthConfig(db, 60).providers as unknown as [
       { options: { authorize(input: Record<string, string>): Promise<{ id: string } | null> } },
@@ -123,7 +122,6 @@ describe("test sign-in", () => {
     expect(after.name).toBe("Real Person");
   });
 
-  /** The jwt callback as Auth.js calls it right after a test sign-in: it opens the session. */
   function issueSession(user: { id: string }) {
     const { jwt } = testAuthConfig(db, 60).callbacks!;
     const params = { token: {}, user, account: { provider: TEST_PROVIDER_ID } };

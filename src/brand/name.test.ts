@@ -2,15 +2,11 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// The app is called Under Wraps (#65). Its old working name, gift-app, stays only where a person
-// never reads it as the product's name: the repo, the package and the Vercel project, and so the
-// URLs and paths built from them. Everything a person can see is checked here: every source file
-// under src/ (pages, metadata, the manifest), public/, the README and the docs.
 const root = join(__dirname, "..", "..");
 
 const OLD_NAME = /gift[\s_-]?app/i;
-// Names of things, not of the product: the GitHub repo, the Vercel URL, the verify skill's folder,
-// and process-wide registry keys in code (src/db) that no one reads.
+// Never read as the product's name: the GitHub repo, the Vercel URL, the verify skill's folder,
+// and process-wide registry keys in src/db.
 const ALLOWED = [
   /Symbol\.for\("gift-app\.[\w.-]+"\)/g,
   /DerekHertz\/gift-app/g,
@@ -25,8 +21,6 @@ function files(dir: string): string[] {
   });
 }
 
-// Every extension Next's file conventions accept for code and metadata (pages, routes, manifest,
-// robots, sitemap, icon and Open Graph generators), plus styles, docs and static text.
 const TEXT = /\.([mc]?[jt]sx?|css|md|svg|json|webmanifest|txt|html|xml)$/;
 const scanned = [
   ...files(join(root, "src")).filter((f) => TEXT.test(f) && !/\.test\.[mc]?[jt]sx?$/.test(f)),

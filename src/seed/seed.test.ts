@@ -16,7 +16,6 @@ afterEach(async () => {
   await db.$client.close();
 });
 
-/** Every row the seed writes, by identity, so "nothing changed" can't hide a delete-and-reinsert. */
 async function snapshot() {
   const claimIds = await db.execute<{ id: string }>(sql`select id from claims order by id`);
   return {
@@ -46,7 +45,6 @@ describe("demo seed", () => {
     expect(first.familyCreated).toBe(true);
     const afterFirst = await snapshot();
 
-    // The family is what ./data.ts says: 6 adults, 3 kids, every wish and claim.
     const wishCount = [...DEMO_ADULTS, ...DEMO_KIDS].reduce((n, p) => n + p.wishes.length, 0);
     expect(afterFirst.families).toHaveLength(1);
     expect(afterFirst.users).toHaveLength(6);
@@ -57,7 +55,6 @@ describe("demo seed", () => {
     expect(afterFirst.invites).toHaveLength(1);
     expect(afterFirst.claims).toHaveLength(DEMO_CLAIMS.length);
 
-    // Running it again, and again, changes nothing: same rows, same ids, same invite link.
     const second = await seedDemoFamily(db);
     await seedDemoFamily(db);
     expect(second.familyCreated).toBe(false);
@@ -65,7 +62,6 @@ describe("demo seed", () => {
   });
 
   it("refuses to add the demo to a family it did not make, and writes nothing", async () => {
-    // Opal's address already belongs to someone's own one-person family.
     const [opal] = await db
       .insert(users)
       .values({ name: "Opal", email: DEMO_ADULTS[0].email })
@@ -79,8 +75,6 @@ describe("demo seed", () => {
   });
 
   it("refuses a user-made family named Marigold, and writes nothing", async () => {
-    // Exactly what an interrupted first run would leave behind, except that a person made it: same
-    // name, Opal its only member. Only the reserved id says which one the seed made.
     const [opal] = await db
       .insert(users)
       .values({ name: "Opal", email: DEMO_ADULTS[0].email })
@@ -94,7 +88,6 @@ describe("demo seed", () => {
   });
 
   it("refuses when any seed adult, not just the first, is in another family", async () => {
-    // Basil and his kid Pip, the seed's own names, in a family the seed didn't make.
     const [basil] = await db
       .insert(users)
       .values({ name: "Basil", email: DEMO_ADULTS[1].email })
@@ -109,8 +102,6 @@ describe("demo seed", () => {
   });
 
   it("writes nothing to a demo family it finds, even one whose Pip has the wrong manager", async () => {
-    // Only Basil and his kid Pip; the seed would have made Opal Pip's manager. The seed never
-    // repairs a demo: a second Pip under Opal would make every later run refuse its own output.
     const [basil] = await db
       .insert(users)
       .values({ name: "Basil Marigold", email: DEMO_ADULTS[1].email })
@@ -126,7 +117,6 @@ describe("demo seed", () => {
   });
 
   it("refuses a database with any user who isn't a seed adult, and writes nothing", async () => {
-    // Not in any family, so no family check catches it: the seed is for fresh databases.
     await db.insert(users).values({ name: "Ruth", email: "ruth@example.test" });
     const before = await snapshot();
 
@@ -136,7 +126,6 @@ describe("demo seed", () => {
   });
 
   it("refuses a demo family that holds a kid the seed doesn't know, and writes nothing", async () => {
-    // A kid has no user row, so only the member rows show it. Moss is not in DEMO_KIDS.
     const [opal] = await db
       .insert(users)
       .values({ name: "Opal Marigold", email: DEMO_ADULTS[0].email })
@@ -175,7 +164,6 @@ describe("demo seed", () => {
   });
 
   it("refuses a database where a seed adult signed in before the seed ran", async () => {
-    // The test sign-in form names a user after their email when no name is typed.
     await db.insert(users).values({ name: "opal.marigold", email: DEMO_ADULTS[0].email });
     const before = await snapshot();
 
@@ -220,11 +208,9 @@ describe("demo seed", () => {
     const opal = everyone.find((m) => m.name === "Opal Marigold")!;
     const basil = everyone.find((m) => m.name === "Basil Marigold")!;
 
-    // Basil and Hazel each claimed one of Opal's wishes. Opal's own view has no trace of either ...
     const own = await getListView(db, { id: opal.id, familyId }, opal.id);
     expect(own?.viewerIs).toBe("owner");
     expect(JSON.stringify(own)).not.toMatch(/claim|Basil/i);
-    // ... while Basil, and everyone else, see both claims.
     const seenByBasil = await getListView(db, { id: basil.id, familyId }, opal.id);
     expect(seenByBasil?.viewerIs).toBe("family");
     if (seenByBasil?.viewerIs !== "family") throw new Error("unreachable");
@@ -233,7 +219,6 @@ describe("demo seed", () => {
 
   it("seed refuses in production without SEED_DEMO=1", async () => {
     await expect(runSeed({ NODE_ENV: "production" }, db)).rejects.toThrow(SeedRefusedError);
-    // Only the exact value 1 counts as intent.
     await expect(runSeed({ NODE_ENV: "production", SEED_DEMO: "true" }, db)).rejects.toThrow(
       SeedRefusedError,
     );
@@ -242,7 +227,6 @@ describe("demo seed", () => {
     );
     expect(await db.select({ id: users.id }).from(users)).toEqual([]);
 
-    // Explicit opt-in works; so does any non-production environment.
     await expect(runSeed({ NODE_ENV: "production", SEED_DEMO: "1" }, db)).resolves.toMatchObject({
       familyCreated: true,
     });

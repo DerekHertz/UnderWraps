@@ -51,8 +51,6 @@ export function parseProductPage(html: string, pageUrl: string): LinkPreview {
   };
 }
 
-// ---------- JSON-LD ----------
-
 const PRODUCT_TYPES = new Set(["Product", "ProductGroup", "IndividualProduct", "ProductModel"]);
 
 function jsonLdProduct(scripts: string[]): Found {
@@ -120,8 +118,6 @@ function firstImage(image: unknown): string | undefined {
   }
   return undefined;
 }
-
-// ---------- The scanner ----------
 
 type Page = {
   /** Bodies of <script type="application/ld+json">, in page order. */
@@ -240,8 +236,6 @@ function closingTag(html: string, name: string, pos: number) {
   const match = pattern.exec(html);
   return match ? { start: match.index, end: match.index + match[0].length } : null;
 }
-
-// ---------- Values ----------
 
 const NAMED: Record<string, string> = {
   amp: "&",

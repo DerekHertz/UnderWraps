@@ -15,8 +15,6 @@ import { getInviteSettings, getMyFamily } from "@/family/queries";
 import { removeItem, saveItem } from "./actions";
 import { getMyListEditor } from "./editor";
 
-// Drives the wish server actions the way a request does: only the session cookie is faked (as in
-// src/family/family.test.ts), and every query goes to a fresh PGlite database.
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();
@@ -33,7 +31,6 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   connection: async () => {},
 }));
-// refresh() re-renders the page after an action; outside a real request there is no page.
 vi.mock("next/cache", () => ({ updateTag: () => {} }));
 
 vi.stubEnv("AUTH_SECRET", "unit-test-only-not-a-secret");
@@ -85,7 +82,6 @@ async function outcome(run: Promise<unknown>): Promise<Outcome> {
   }
 }
 
-/** A signed-in member of a new family (who is left signed in), and the family's invite token. */
 async function founder(name: string) {
   const who = await person(name);
   await signInAs(who);
@@ -186,7 +182,6 @@ describe("my list editor", () => {
     await saveItem({ status: "idle" }, form(SWEATER));
     const [annsItem] = await myItems();
 
-    // Same family, not the owner; and someone from another family.
     const ben = await joiner("Ben", token);
     const { who: zoe } = await founder("Zoe");
     for (const intruder of [ben, zoe]) {
@@ -194,12 +189,10 @@ describe("my list editor", () => {
       const edit = form({ ...SWEATER, itemId: annsItem.id, title: "Mine now" });
       expect(await outcome(saveItem({ status: "idle" }, edit))).toEqual({ status: 404 });
       expect(await outcome(removeItem(form({ itemId: annsItem.id })))).toEqual({ status: 404 });
-      // Invalid fields don't leak whether the item exists either.
       const invalidEdit = form({ itemId: annsItem.id, title: "", url: "", price: "", note: "" });
       expect(await outcome(saveItem({ status: "idle" }, invalidEdit))).toEqual({ status: 404 });
     }
 
-    // An add always lands on the actor's own list, whatever owner or list it claims to target.
     await signInAs(ben);
     const [annsList] = await db
       .select({ listId: lists.id, memberId: lists.memberId })
@@ -221,7 +214,6 @@ describe("my list editor", () => {
 
   it("owner can flag a top wish and clear it again", async () => {
     await founder("Ann");
-    // The form sends the checkbox only when it is ticked, whatever its value.
     await saveItem({ status: "idle" }, form({ ...SWEATER, priority: "on" }));
     await saveItem({ status: "idle" }, form({ ...SWEATER, title: "Wool hat" }));
     expect((await myItems()).map((i) => [i.title, i.priority])).toEqual([
@@ -283,7 +275,6 @@ describe("my list editor", () => {
       note: "",
       image: "javascript:alert(2)",
     };
-    // A ticked "Top wish" comes back ticked, so the redrawn form keeps it.
     expect(await saveItem({ status: "idle" }, form({ ...bad, priority: "on" }))).toEqual({
       status: "invalid",
       errors: {

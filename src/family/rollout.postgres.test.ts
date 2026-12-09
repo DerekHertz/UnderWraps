@@ -21,12 +21,10 @@ import {
   type JoinDecision,
 } from "./store";
 
-// ---------------------------------------------------------------------------------------------
 // FIXTURE: the previous release's join, copied verbatim from main at cddb663
 // (src/family/store.ts: lockUser, addAdult, familyOfUser, joinByInvite). Do not "fix" it: it is
 // the code a request may still be running mid-deploy. It locks the user, then the invite FOR SHARE,
 // and its inserts take only FOR KEY SHARE on the family row (the foreign-key check).
-// ---------------------------------------------------------------------------------------------
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 async function previousLockUser(tx: Tx, userId: string) {
@@ -68,7 +66,7 @@ function previousJoinByInvite(db: Db, user: FamilyUser, token: InviteToken): Pro
     return { status: "member", family: decision.family };
   });
 }
-// ------------------------------------- end of fixture -----------------------------------------
+// End of the cddb663 fixture.
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {

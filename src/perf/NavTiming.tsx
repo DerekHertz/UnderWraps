@@ -26,18 +26,12 @@ function storeSwitch(on: boolean) {
   }
 }
 
-/**
- * The tap timing readout (src/perf/tapTiming.ts): nothing at all unless this tab was opened with
- * `?navtiming=1`. Read once, on the first page this tab loads; the tabs drop the query, so the
- * choice is kept for the tab in sessionStorage.
- */
 export function NavTiming() {
   const [samples, setSamples] = useState<NavSample[] | null>(null);
   useEffect(() => {
     const on = navTimingOn(window.location.search, storedSwitch());
     storeSwitch(on);
     if (!on) return;
-    // Turned on from outside React (the address), once, when the page first mounts.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSamples([]);
     return watchNavTaps(window, (sample) => setSamples((all) => [...(all ?? []), sample]));

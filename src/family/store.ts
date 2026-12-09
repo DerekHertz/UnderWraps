@@ -222,12 +222,10 @@ export function rotateInvite(
   });
 }
 
-// ---------------------------------------------------------------------------
 // Leaving and removing (#50). Both delete one adult's member row, and the database cascades the
 // rest: their list, its wishes and the claims on them, the claims they made (which frees those
 // wishes), their kid_managers links and the invite links they made. Deleting a family cascades to
 // everything in it. Left or removed people can come back through a current invite link.
-// ---------------------------------------------------------------------------
 
 /** A kid whose only manager is the adult leaving or being removed. */
 export type BlockingKid = { id: MemberId; displayName: string };

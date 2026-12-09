@@ -37,7 +37,6 @@ describe("a tab's private cache (#97)", () => {
   });
 
   it("lasts Next's minimum for the App Shell, so a tab link prefetches its data", () => {
-    // cacheLife: "at least 5 minutes for the content to be included in the route's App Shell".
     expect(TAB_STALE_SECONDS).toBe(300);
   });
 });

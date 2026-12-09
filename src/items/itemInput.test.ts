@@ -32,7 +32,6 @@ describe("itemInput", () => {
     expect(parse({ url: "https://www.rei.com/product/218439?color=Agave" }).data?.url).toBe(
       "https://www.rei.com/product/218439?color=Agave",
     );
-    // Normalized: trimmed, host lowercased, a bare domain gets https://, http stays http.
     expect(parse({ url: "  HTTPS://REI.com/x " }).data?.url).toBe("https://rei.com/x");
     expect(parse({ url: "rei.com/product/1" }).data?.url).toBe("https://rei.com/product/1");
     expect(parse({ url: "http://shop.example.test" }).data?.url).toBe("http://shop.example.test/");
@@ -101,7 +100,6 @@ describe("itemInput", () => {
     // Floating point would give 1004.9999 for 10.05 * 100.
     expect(cents("10.05")).toBe(1005);
     expect(Number.isInteger(cents("1.13"))).toBe(true);
-    // And back into the field when editing.
     expect(priceFieldText(2499)).toBe("24.99");
     expect(priceFieldText(1990)).toBe("19.90");
     expect(priceFieldText(2400)).toBe("24");

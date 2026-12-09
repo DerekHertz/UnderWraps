@@ -10,10 +10,9 @@ import { DEMO_ADULTS } from "@/seed/data";
 export const TEST_PROVIDER_ID = "test-credentials";
 
 /**
- * Fake users only: anything else is refused even in test mode. Any `@example.test` address is an
- * e2e user; the only `@example.com` addresses are the demo seed's six adults (`pnpm db:seed`). Both
- * domains are reserved (RFC 2606), so neither is a real mailbox. Matching is exact: the submitted
- * string is never trimmed or lowercased, so a case or whitespace variant is refused.
+ * Fake users only, even in test mode: `@example.test` addresses by pattern, plus the exact
+ * `@example.com` addresses in DEMO_ADULTS. Both domains are reserved (RFC 2606). Matching is
+ * exact: the submitted string is never trimmed or lowercased.
  */
 const E2E_EMAIL = /^[a-z0-9._+-]+@example\.test$/;
 const SEED_EMAILS: ReadonlySet<string> = new Set(DEMO_ADULTS.map((a) => a.email));
@@ -35,8 +34,8 @@ export type AuthEnv = {
 };
 
 /**
- * The environment isTestAuthEnabled reads. Each is a literal `process.env.X`, so a production
- * build inlines its build-time value: NODE_ENV as "production" and GIFT_PRODUCTION_BUILD as "1".
+ * Each is a literal `process.env.X`, so a production build inlines its build-time value: NODE_ENV
+ * as "production" and GIFT_PRODUCTION_BUILD as "1".
  */
 export function processAuthEnv(): AuthEnv {
   return {
@@ -57,12 +56,9 @@ export function isTestAuthEnabled(env: AuthEnv): boolean {
 }
 
 /**
- * Config added in test mode: a Credentials provider that signs in (and creates on first use) a
- * fake user. It never signs in as a user with a linked account (a Google sign-in), so a fake
- * address someone also used with Google stays theirs. Auth.js issues a JWT for credentials
- * sign-ins, so the jwt callback opens a real database session (createTestSession) and `encode`
- * hands its token to the cookie instead: test users then go through exactly the same session
- * lookup as Google users.
+ * Never signs in as a user with a linked account, so a fake address someone also used with Google
+ * stays theirs. Auth.js issues a JWT for credentials sign-ins, so the jwt callback opens a real
+ * database session and `encode` hands its token to the cookie: the same lookup as Google users.
  */
 export function testAuthConfig(
   db: Db,
@@ -81,8 +77,9 @@ export function testAuthConfig(
             typeof input.name === "string" && input.name.trim()
               ? input.name.trim()
               : email.split("@")[0];
-          // One statement: the update (and so the returned row) happens only while the user has no
-          // linked account, so a Google link can't land between a check and the sign-in.
+          // One upsert inserts the user, or updates the name if its linked-account check passes; a
+          // skipped update returns no row. createTestSession() checks again under the user-row
+          // lock before it opens a session.
           const [user] = await db
             .insert(users)
             .values({ email, name })
@@ -121,10 +118,9 @@ export class LinkedAccountError extends Error {
 }
 
 /**
- * Opens a database session for a test sign-in only while the user has zero `accounts` rows.
- * Locking the user row orders this against linking an account, whose insert key-share-locks the
- * same row: a link that commits first is seen by the check, and one that commits later waits until
- * the session exists.
+ * Opens a session only while the user has zero `accounts` rows. Locking the user row orders this
+ * against linking an account, whose insert key-share-locks the same row: a link that commits first
+ * is seen by the check, and one that commits later waits until the session exists.
  */
 export function createTestSession(db: Db, userId: string, expires: Date): Promise<string> {
   return db.transaction(async (tx) => {
