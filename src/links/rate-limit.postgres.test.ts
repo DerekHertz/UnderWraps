@@ -90,7 +90,6 @@ describe.skipIf(!serverUrl)("takeHit on a real Postgres server", () => {
       .from(linkImportCounters)
       .where(eq(linkImportCounters.userId, eve));
     expect(row.hits).toBe(100);
-    // Single-link previews are untouched.
     expect(await takeHit(testDb.db, eve)).toBe(true);
   });
 

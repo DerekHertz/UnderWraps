@@ -132,7 +132,6 @@ describe("what fills", () => {
     for (const [i, id] of typedIds.entries()) {
       const row = await wishRow(db, id);
       expect(row.title).toBe(typed[i]);
-      // The empty fields beside a typed title still fill.
       expect(row.priceCents).toBe(2499);
     }
     for (const id of standInIds) expect((await wishRow(db, id)).title).toBe("Trail mug");
@@ -167,7 +166,6 @@ describe("dry run and apply", () => {
     }
 
     expect(await allWishes(db)).toEqual(before);
-    // Only the scan's, and it is read only.
     expect(configs).toEqual([{ accessMode: "read only" }]);
     expect(report.apply).toBe(false);
     expect(report.wishes).toEqual([
@@ -242,7 +240,6 @@ describe("dry run and apply", () => {
 describe("the family lock", () => {
   it("every write holds its family's lock: the guard rejects one that doesn't", async () => {
     const id = await seedWish(db, owner, { url: shop.url("/full") });
-    // The guard is live: the same write without the lock fails.
     const unlocked = await db
       .update(items)
       .set({ priceCents: 1 })
@@ -401,7 +398,6 @@ describe("resuming past the per-host limit (#100 review)", () => {
     expect(first.resumeFrom).toBe((await wishRow(db, last)).seq);
     expect(formatReport(first).join("\n")).toContain(`--from ${first.resumeFrom}`);
 
-    // The same run again starts over and stops at the same place.
     const again = await run({ apply: true });
     expect(again.resumeFrom).toBe(first.resumeFrom);
 

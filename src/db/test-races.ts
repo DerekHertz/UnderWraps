@@ -22,7 +22,6 @@ export function settle<T>(promise: Promise<T>): Promise<Settled<T>> & { done: ()
 
 export type Session = { client: Client; pid: number; db: Db };
 
-/** A dedicated connection with its backend pid, and a Drizzle handle on it. */
 export async function openSession(testDb: TestDatabase): Promise<Session> {
   const client = await testDb.connect();
   const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0].pid;

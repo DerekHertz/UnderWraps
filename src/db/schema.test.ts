@@ -71,19 +71,16 @@ describe("schema", () => {
       .values({ email: "kid-login@example.test" })
       .returning();
 
-    // A kid with a login.
     expect(
       await pgError(
         db.insert(members).values({ familyId, kind: "kid", userId: someUser.id, displayName: "K" }),
       ),
     ).toEqual({ code: PG.checkViolation, constraint: "members_kind_matches_user" });
 
-    // An adult without one.
     expect(
       await pgError(db.insert(members).values({ familyId, kind: "adult", displayName: "A" })),
     ).toEqual({ code: PG.checkViolation, constraint: "members_kind_matches_user" });
 
-    // A signed-in adult given a manager.
     expect(
       await pgError(
         db
@@ -114,7 +111,6 @@ describe("schema", () => {
       code: PG.uniqueViolation,
       constraint: "claims_item_unique",
     });
-    // The same claimer twice is also a duplicate.
     expect(await pgError(claim(db, itemId, owner, first.id))).toEqual({
       code: PG.uniqueViolation,
       constraint: "claims_item_unique",

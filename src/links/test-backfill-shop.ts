@@ -20,14 +20,11 @@ import { previewOptions } from "./test-fixture";
 export const SECRET_QUERY = "token=sk_live_fixture_7f3a9c";
 
 const PAGES: Record<string, string> = {
-  // Everything: name, price and picture.
   "/full": `<html><head><title>Trail mug | Shop</title>
 <script type="application/ld+json">{"@type":"Product","name":"Trail mug","image":"https://cdn.example.test/mug.jpg","offers":{"price":"24.99","priceCurrency":"USD"}}</script>
 </head></html>`,
-  // A name and a picture, no price.
   "/no-price": `<html><head><meta property="og:title" content="Wool socks">
 <meta property="og:image" content="https://cdn.example.test/socks.jpg"></head></html>`,
-  // Nothing a preview can use.
   "/empty": "<html><head></head><body>Hello</body></html>",
 };
 

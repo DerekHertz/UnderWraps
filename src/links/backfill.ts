@@ -106,7 +106,6 @@ function isBlank(value: string | null): boolean {
   return value === null || value.trim() === "";
 }
 
-/** The fields `row` has empty. */
 export function emptyFields(row: Omit<Row, "id" | "seq" | "familyId">): Field[] {
   return [
     ...(isPlaceholderTitle(row.title, row.url) ? (["title"] as const) : []),

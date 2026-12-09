@@ -91,11 +91,9 @@ describe("the owner's list", () => {
     const unclaimed = await ownerMarkup(ann);
     const giverBefore = await giverMarkup(whit, cal);
 
-    // Ben claims the socks.
     await claim(db, socks, ann, ben.id);
     const claimed = await ownerMarkup(ann);
 
-    // Ben organizes the V60 as a group gift, Cal chips in, and it's bought.
     const [row] = await claim(db, v60, ann, ben.id);
     await contribute(db, row, cal.id);
     await db

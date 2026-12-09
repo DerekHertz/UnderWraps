@@ -303,7 +303,6 @@ describe("fetchPage refuses, without connecting", () => {
     ["to a file: URL", "/to-file"],
   ])("a redirect %s, after the allowed first hop", async (_, path) => {
     expect(await fetchPage(url("shop.test", path), viaShop)).toBeNull();
-    // Only the first hop connected; the redirect target never did.
     expect(connects).toHaveLength(1);
     expect(received.map((r) => r.path)).toEqual([path]);
   });

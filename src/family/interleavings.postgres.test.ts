@@ -70,7 +70,6 @@ const WISH = itemInput.parse({
 });
 const TOP_WISH = { ...WISH, title: "Rain boots", priority: true };
 const SHOP = "https://shop.example.test";
-/** Links as extractLinks hands them to an import. */
 const links = (...paths: string[]) => ({
   links: paths.map((path) => `${SHOP}/${path}`),
   repeats: 0,
@@ -82,8 +81,8 @@ type Adult = FamilyUser & { member: AdultMember };
 
 /**
  * Ann made the family. Maya is a kid Ann manages; in a "pair" family Ben is in it too and manages
- * Maya with her. Wishes: Ann's `annWish`, Ben's `benWish`, Maya's `kidWish` (claimed by the actor,
- * so it can be unclaimed) and `kidWish2`. Cleo has an account and no family yet.
+ * Maya with her. Wishes: Ann's `annWish`, Ben's `benWish`, Maya's `kidWish` and `kidWish2`. Cleo
+ * has an account and no family yet.
  *
  * Group gifts (#52), all on Maya's list and open to chip-in: `groupA`, organized by the actor (Ben
  * in a pair, with Ann chipped in); in a pair also `groupB`, Ann's, with Ben chipped in, and

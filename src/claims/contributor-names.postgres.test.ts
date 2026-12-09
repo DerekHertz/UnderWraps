@@ -36,7 +36,6 @@ describe.skipIf(!serverUrl)("contributor names under a changing group", () => {
     kind: "adult",
   });
 
-  /** Ann's wish, organized by Ben and open to chip-in, with Cal in. Dee isn't in yet. */
   async function groupWithCal() {
     const familyId = await createFamily(db, "Whitfield");
     const [ann, ben, cal, dee] = await Promise.all(

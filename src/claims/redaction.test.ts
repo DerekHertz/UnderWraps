@@ -26,7 +26,6 @@ afterAll(async () => {
   await db.$client.close();
 });
 
-/** The Whitfields: Ann and Ben and Cal, and Maya, a kid Ann manages. */
 async function whitfields() {
   const familyId = await createFamily(db, "Whitfield");
   const ann = await addAdult(db, familyId, "Ann Whitfield");
@@ -36,17 +35,12 @@ async function whitfields() {
   return { ann, ben, cal, maya };
 }
 
-/** `claimer` claims a new wish on `owner`'s list; returns the item and the claim row's id. */
 async function claimed(owner: TestMember, claimer: TestMember, title = "Hario V60 kit") {
   const itemId = await addItem(db, owner, { title });
   const [row] = await claim(db, itemId, owner, claimer.id);
   return { itemId, claimId: row.id };
 }
 
-/**
- * `claimer` organizes a group gift on `owner`'s list: bought, still open to chip-in, with each of
- * `contributors` in.
- */
 async function groupGift(
   owner: TestMember,
   claimer: TestMember,
@@ -66,7 +60,6 @@ async function groupGift(
 /** Claim data in any spelling: the claim itself, bought state, chip-in and its contributors. */
 const CLAIM_WORDS = /claim|bought|chip|group|contribut/i;
 
-/** Every object key anywhere in `value`. */
 function allKeys(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(allKeys);
   if (value === null || typeof value !== "object") return [];

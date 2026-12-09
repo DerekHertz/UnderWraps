@@ -45,7 +45,6 @@ mailto:me@example.com, ftp://files.example/x and javascript:alert(1)
       ["[the mug](https://shop.example/mug)", "https://shop.example/mug"],
       ['"https://shop.example/mug"', "https://shop.example/mug"],
       ["“https://shop.example/mug”", "https://shop.example/mug"],
-      // Brackets that belong to the link stay.
       ["https://en.wikipedia.org/wiki/Kite_(toy)", "https://en.wikipedia.org/wiki/Kite_(toy)"],
       ["(https://en.wikipedia.org/wiki/Kite_(toy))", "https://en.wikipedia.org/wiki/Kite_(toy)"],
       ["https://shop.example/search?q=mug&page=2;", "https://shop.example/search?q=mug&page=2"],
@@ -111,7 +110,6 @@ describe("sharedLink", () => {
       kind: "link",
       url: "https://shop.example/mug",
     });
-    // The url wins over a link in the text.
     expect(sharedLink({ url: "https://a.example/1", text: "https://b.example/2" })).toEqual({
       kind: "link",
       url: "https://a.example/1",

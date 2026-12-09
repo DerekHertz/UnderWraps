@@ -96,7 +96,6 @@ describe.skipIf(!serverUrl)("items.url on a real Postgres server (#90)", () => {
         constraint: "items_url_http",
       });
     }
-    // Clearing a link is allowed, putting a bad one back isn't.
     const linked = await addItem(db, owner);
     await db.update(items).set({ url: null }).where(eq(items.id, linked));
     expect(

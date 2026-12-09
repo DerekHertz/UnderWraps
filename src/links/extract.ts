@@ -42,7 +42,6 @@ export type ExtractedLinks = {
   links: string[];
   /** Links that appeared again (after normalizing: "HTTPS://Shop.example/x" is "https://shop.example/x"). */
   repeats: number;
-  /** Different links past the first IMPORT_MAX. */
   overLimit: number;
   /** Things that started like a link but aren't one the editor would save (no dot in the host, too long, a password in it). */
   unusable: number;
