@@ -145,6 +145,19 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 
 Without `--production`, the script uses the same environment as `pnpm dev` (`.env.local`, or the local PGlite in `./.pglite`). It refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
 
+## Family cap and waitlist
+
+The app holds at most 35 families (`FAMILY_CAP` in `src/family/cap.ts`; every row in `families` counts). Past that, someone who tries to start a family is put on the waitlist and sees "You're on the waitlist" on the home page instead of the Create family form. Joining a family by invite link is never capped. No environment variable or request changes the cap in a production build.
+
+`pnpm waitlist` lists the waitlist or lets one person in. It picks and checks the database exactly as `pnpm backfill:previews` does (steps 1 to 3 and the `Connected:` line above), so set it up the same way. Run it yourself; agents never handle production credentials.
+
+```sh
+pnpm waitlist --production --list
+pnpm waitlist --production --approve <email>
+```
+
+`--list` prints the family count and each entry, oldest first, with whether it is approved and whether that person is in a family by now. `--approve` lets the waitlisted person with that email (ignoring case) start a family whatever the count; it changes nothing for anyone who isn't on the waitlist. They see the form the next time they open the app. **Check the `Connected:` line names production's database, role and Neon branch before you approve anyone.** Without `--production` it uses your local database, and it refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
+
 ## Roll back
 
 - **Bad code.** In Vercel **Deployments**, choose the last good production deployment and click **Instant Rollback**.
