@@ -28,6 +28,13 @@ tester.run("no-commented-out-code", comments.rules["no-commented-out-code"], {
     "// e.g.\n// foo(bar);\nconst a = 1;",
     "// Usage:\n// await run();\n// done(1);\nconst a = 1;",
     "/**\n * Builds a link.\n * @example\n * new URL(path, origin);\n */\nconst a = 1;",
+    "// TODO (owner)\nconst a = 1;",
+    "// Note (owner)\nconst a = 1;",
+    "// todo(ann)\nconst a = 1;",
+    "// Hack (x)\nconst a = 1;",
+    "// e.g.:\n// foo(bar);\nconst a = 1;",
+    "// Examples:\n// foo(1);\n// foo(2);\nconst a = 1;",
+    "// For instance:\n// if (ready) {\n//   start();\n// }\nconst a = 1;",
   ],
   invalid: [
     { code: "// const x = 1;\nconst a = 1;", errors: [{ messageId: "code" }] },
@@ -44,6 +51,34 @@ tester.run("no-commented-out-code", comments.rules["no-commented-out-code"], {
       errors: [{ messageId: "code", line: 2 }],
     },
     { code: "/* const y = f(); */\nconst a = 1;", errors: [{ messageId: "code" }] },
+    {
+      code: "// Examples are covered in integration tests.\n// const oldMode = getMode();\nconst a = 1;",
+      errors: [{ messageId: "code", line: 2 }],
+    },
+    {
+      code: "// i.e. this runs before startup.\n// const oldMode = getMode();\nconst a = 1;",
+      errors: [{ messageId: "code", line: 2 }],
+    },
+    {
+      code: "// For example, the old path:\n// const oldMode = getMode();\nconst a = 1;",
+      errors: [{ messageId: "code", line: 2 }],
+    },
+    {
+      code: "// Usage:\n// await run();\n// Then it stops.\n// const oldMode = getMode();\nconst a = 1;",
+      errors: [{ messageId: "code", line: 4 }],
+    },
+    {
+      code: "// e.g. the old path\n// const oldMode = getMode();\nconst a = 1;",
+      errors: [{ messageId: "code", line: 2 }],
+    },
+    {
+      code: "// Usage:\n// await run();\n// TODO (ann)\n// const oldMode = getMode();\nconst a = 1;",
+      errors: [{ messageId: "code", line: 4 }],
+    },
+    {
+      code: "// Use this helper as follows:\n// const oldMode = getMode();\nconst a = 1;",
+      errors: [{ messageId: "code", line: 2 }],
+    },
   ],
 });
 
@@ -60,6 +95,8 @@ tester.run("no-banner-comments", comments.rules["no-banner-comments"], {
     "// ==========\n// SPDX-License-Identifier: MIT\n// ==========\nconst a = 1;",
     "/* ==========\n * Copyright 2026 Example Co.\n * ========== */\nconst a = 1;",
     "// ==== Copyright (c) 2026 Example Co. ====\nconst a = 1;",
+    "// ==========\n// Copyright © 2026 Example Co.\n// All rights reserved.\n// ==========\nconst a = 1;",
+    "/**\n * Prints a rule.\n *   @example\n * ==========\n */\nconst a = 1;",
   ],
   invalid: [
     { code: "// ----------\nconst a = 1;", errors: [{ messageId: "banner" }] },
@@ -73,6 +110,30 @@ tester.run("no-banner-comments", comments.rules["no-banner-comments"], {
     {
       code: "// ==========\n// Section\n// ==========\nconst a = 1;",
       errors: [{ messageId: "banner" }, { messageId: "banner" }],
+    },
+    {
+      code: "// Copyright is displayed in the footer.\n// ---- Startup ----\nconst a = 1;",
+      errors: [{ messageId: "banner", line: 2 }],
+    },
+    {
+      code: "// ==========\n// SPDX-License-Identifier: MIT\n// ==========\n// ---- Startup ----\nconst a = 1;",
+      errors: [{ messageId: "banner", line: 4 }],
+    },
+    {
+      code: "// SPDX-License-Identifier: MIT\n\n// ---- Startup ----\nconst a = 1;",
+      errors: [{ messageId: "banner", line: 3 }],
+    },
+    {
+      code: "/*\n * SPDX-License-Identifier: MIT\n *\n * ==========\n */\nconst a = 1;",
+      errors: [{ messageId: "banner", line: 1 }],
+    },
+    {
+      code: "/**\n * Mentions the @example tag in prose.\n * ==========\n */\nconst a = 1;",
+      errors: [{ messageId: "banner", line: 1 }],
+    },
+    {
+      code: "/**\n * @example\n * run();\n * @returns nothing\n * ==========\n */\nconst a = 1;",
+      errors: [{ messageId: "banner", line: 1 }],
     },
   ],
 });

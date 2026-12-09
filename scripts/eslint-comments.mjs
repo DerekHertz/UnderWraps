@@ -6,14 +6,14 @@ const DIRECTIVE =
 // Only decoration ("----------"), or a title with decoration on both sides ("---- Title ----").
 // Punctuation inside prose ("gift_###", "### Local setup") is not a banner.
 const BANNER = /^([-=*#_~+/])\1{2,}$|^([-=*#_~+/])\2{2,}\s+\S.*\s([-=*#_~+/])\3{2,}$/;
+const DECORATION = /^([-=*#_~+/])\1{2,}$/;
 
-const LICENCE = /SPDX-License-Identifier|Copyright/;
+// TODO(owner), Note (x) and FIXME(x) parse as calls but are prose.
+const TAG = /^(TODO|FIXME|NOTE|XXX|HACK)\s*\(/i;
 
-// TODO(owner), FIXME(x) and NOTE(x) parse as calls but are prose.
-const TAG = /^(TODO|FIXME|NOTE|XXX|HACK)\(/;
-
-// Lines after one of these, in the same run of line comments, are an example, not dead code.
-const LEAD_IN = /^(e\.g\.|i\.e\.|for (example|instance)\b|examples?\b|(example )?usage\b)/i;
+// A whole comment line that introduces example code.
+const EXAMPLE_HEADING =
+  /^(?:(?:examples?|example usage|usage|for example|for instance):|e\.g\.:?)$/i;
 
 const CODE_STATEMENTS = new Set([
   ts.SyntaxKind.VariableStatement,
@@ -72,9 +72,9 @@ function commentText(comment) {
   );
 }
 
-// An @example section runs to the next block tag or the end of the comment.
+// An @example tag at the start of a line runs to the next line-start block tag or the end.
 function withoutExamples(text) {
-  return text.replace(/@example\b[\s\S]*?(?=^\s*@\w|(?![\s\S]))/gm, "");
+  return text.replace(/^\s*@example\b[\s\S]*?(?=^\s*@\w|(?![\s\S]))/gm, "");
 }
 
 function isDirective(comment) {
@@ -97,6 +97,27 @@ function lineRuns(comments) {
   return runs;
 }
 
+function codeEnd(texts, start) {
+  for (let end = start; end < texts.length && !TAG.test(texts[end]); end++) {
+    if (looksLikeCode(texts.slice(start, end + 1).join("\n"))) return end;
+  }
+  return -1;
+}
+
+// The code-looking lines directly under an example heading, up to the first prose line.
+function exampleLines(run) {
+  const texts = run.map((comment) => commentText(comment).trim());
+  const examples = new Set();
+  let index = 0;
+  while (index < texts.length) {
+    if (!EXAMPLE_HEADING.test(texts[index++])) continue;
+    for (let end = codeEnd(texts, index); end !== -1; end = codeEnd(texts, index)) {
+      for (; index <= end; index++) examples.add(run[index]);
+    }
+  }
+  return examples;
+}
+
 /** @type {import("eslint").Rule.RuleModule} */
 const noCommentedOutCode = {
   meta: {
@@ -111,9 +132,9 @@ const noCommentedOutCode = {
           .getAllComments()
           .filter((comment) => !isDirective(comment) && !comment.value.startsWith("*"));
         for (const whole of lineRuns(comments)) {
-          const leadIn = whole.findIndex((comment) => LEAD_IN.test(commentText(comment).trim()));
-          const run = (leadIn === -1 ? whole : whole.slice(0, leadIn)).filter(
-            (comment) => !TAG.test(commentText(comment).trim()),
+          const examples = exampleLines(whole);
+          const run = whole.filter(
+            (comment) => !examples.has(comment) && !TAG.test(commentText(comment).trim()),
           );
           if (run.length === 0) continue;
           if (looksLikeCode(run.map(commentText).join("\n"))) {
@@ -132,6 +153,29 @@ const noCommentedOutCode = {
   },
 };
 
+function isNotice(line) {
+  const text = line.replace(/^([-=*#_~+/])\1{2,}\s+|\s+([-=*#_~+/])\2{2,}$/g, "");
+  return /SPDX-License-Identifier:/.test(text) || /^Copyright (\(c\)|©|\d{4}\b)/i.test(text);
+}
+
+// A licence notice's own paragraph and the decoration lines directly around it.
+function noticeLines(lines) {
+  const notice = new Set();
+  const prose = (index) => Boolean(lines[index]) && !BANNER.test(lines[index]);
+  const frame = (index) => DECORATION.test(lines[index] ?? "");
+  lines.forEach((line, index) => {
+    if (!isNotice(line)) return;
+    let start = index;
+    let end = index;
+    while (prose(start - 1)) start--;
+    while (prose(end + 1)) end++;
+    while (frame(start - 1)) start--;
+    while (frame(end + 1)) end++;
+    for (let at = start; at <= end; at++) notice.add(at);
+  });
+  return notice;
+}
+
 /** @type {import("eslint").Rule.RuleModule} */
 const noBannerComments = {
   meta: {
@@ -148,16 +192,18 @@ const noBannerComments = {
           .getAllComments()
           .filter((comment) => !isDirective(comment));
         for (const run of lineRuns(comments)) {
-          if (run.some((comment) => LICENCE.test(comment.value))) continue;
-          for (const comment of run) {
-            const lines = commentText(comment)
+          const lines = run.flatMap((comment) =>
+            commentText(comment)
               .split("\n")
-              .map((line) => line.trim())
-              .filter(Boolean);
-            if (lines.some((line) => BANNER.test(line))) {
-              context.report({ loc: comment.loc, messageId: "banner" });
-            }
-          }
+              .map((line) => ({ comment, text: line.trim() })),
+          );
+          const notice = noticeLines(lines.map(({ text }) => text));
+          const reported = new Set();
+          lines.forEach(({ comment, text }, index) => {
+            if (notice.has(index) || reported.has(comment) || !BANNER.test(text)) return;
+            reported.add(comment);
+            context.report({ loc: comment.loc, messageId: "banner" });
+          });
         }
       },
     };
