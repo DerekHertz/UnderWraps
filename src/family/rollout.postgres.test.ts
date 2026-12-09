@@ -12,7 +12,6 @@ import { createTestDatabase, pauseAfter, type TestDatabase } from "@/db/test-pos
 import { blockedOrDone, openSession, settle, type Session } from "@/db/test-races";
 import {
   activeInviteToken,
-  createFamilyWithOwner,
   decideJoin,
   displayNameFor,
   leaveFamily,
@@ -20,7 +19,7 @@ import {
   type FamilyUser,
   type JoinDecision,
 } from "./store";
-import { admitted } from "./test-create";
+import { uncappedFamily } from "./test-create";
 
 // FIXTURE: the previous release's join, copied verbatim from main at cddb663
 // (src/family/store.ts: lockUser, addAdult, familyOfUser, joinByInvite). Do not "fix" it: it is
@@ -104,7 +103,7 @@ describe.skipIf(!serverUrl)("the last adult leaving vs a join on the previous re
   /** Ann alone in the Whitfield family, with its invite link; Cleo about to join through it. */
   async function setup() {
     const [ann, cleo] = [await user("Ann"), await user("Cleo")];
-    const { family } = await admitted(createFamilyWithOwner(db, ann, FAMILY));
+    const { family } = await uncappedFamily(db, ann, FAMILY);
     const [annMember] = await db
       .select({ id: members.id })
       .from(members)

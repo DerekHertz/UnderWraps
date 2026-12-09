@@ -11,7 +11,7 @@ import { activeInviteToken, createFamilyWithOwner, joinByInvite } from "@/family
 import { addKid } from "@/kids/store";
 import { DEMO_ADULTS, DEMO_FAMILY_ID, DEMO_KIDS } from "./data";
 import { SeedConflictError, seedDemoFamily } from "./seed";
-import { admitted } from "@/family/test-create";
+import { uncappedFamily } from "@/family/test-create";
 
 const serverUrl = process.env.TEST_POSTGRES_URL;
 if (!serverUrl && process.env.GITHUB_ACTIONS) {
@@ -181,7 +181,7 @@ describe.skipIf(!serverUrl)("demo seed on a real Postgres server", () => {
 
   it("refuses, without deadlocking, when Basil first signs in and joins during the seed", async () => {
     const opal = await signIn(db, OPAL);
-    const { family } = await admitted(createFamilyWithOwner(db, opal, "Opal's own"));
+    const { family } = await uncappedFamily(db, opal, "Opal's own");
     const token = (await activeInviteToken(db, family.id))!;
     const release = await hold("lock table families in access exclusive mode");
     const { seeding } = await seedUntilBlocked();

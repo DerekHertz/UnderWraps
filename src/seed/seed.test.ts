@@ -7,7 +7,7 @@ import { DEMO_ADULTS, DEMO_CLAIMS, DEMO_FAMILY_ID, DEMO_KIDS, DEMO_FAMILY_NAME }
 import { createFamilyWithOwner } from "@/family/store";
 import { addKid } from "@/kids/store";
 import { SeedConflictError, SeedRefusedError, runSeed, seedDemoFamily } from "./seed";
-import { admitted } from "@/family/test-create";
+import { admitted, uncappedFamily } from "@/family/test-create";
 
 let db: PgliteDb;
 beforeEach(async () => {
@@ -93,7 +93,7 @@ describe("demo seed", () => {
       .insert(users)
       .values({ name: "Basil", email: DEMO_ADULTS[1].email })
       .returning();
-    const { family } = await admitted(createFamilyWithOwner(db, basil, "Basil's own"));
+    const { family } = await uncappedFamily(db, basil, "Basil's own");
     const [manager] = await db.select({ id: members.id }).from(members);
     await addKid(db, { id: manager.id, familyId: family.id, kind: "adult" }, "Pip");
     const before = await snapshot();
