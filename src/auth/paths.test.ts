@@ -59,7 +59,8 @@ describe("sign-in guard paths", () => {
       "evil.example",
       "//evil.example",
       "///evil.example",
-      // The validator's own stand-in host: only the raw leading "//" gives these away.
+      // The validator's own stand-in host: these resolve to its origin, so only the raw input gives
+      // them away (a leading "//", or "/" followed by a backslash).
       "//app.invalid/join/review",
       "//app.invalid",
       "/\\app.invalid/join/review",
@@ -84,9 +85,8 @@ describe("sign-in guard paths", () => {
     }
   });
 
-  // The guarantee, checked on every output instead of on hand-picked cases: the result is "/" or a
-  // path on this site that starts with exactly one "/", whatever origin the app runs on, and it
-  // passes validation again unchanged.
+  // The result is "/" or a path on this site that starts with exactly one "/", whatever origin the
+  // app runs on, and it passes validation again unchanged.
   it("only ever returns a same-site path, for any mix of hostile pieces", () => {
     const C = String.fromCharCode;
     const pieces = [
@@ -148,7 +148,6 @@ describe("a share to /add, signed out (#59)", () => {
     const callback = new URL(signIn, "http://app.invalid").searchParams.get("callbackUrl");
     expect(callback).toBe(shared);
     expect(safeCallbackPath(callback)).toBe(shared);
-    // Whatever the shared link names, the callback stays a path here.
     const back = new URL(safeCallbackPath(callback), "https://gifts.example");
     expect(back.origin).toBe("https://gifts.example");
     expect(back.pathname).toBe("/add");
