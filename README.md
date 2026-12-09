@@ -151,6 +151,7 @@ Stop `pnpm dev` before running `pnpm db:seed` again: two processes on one PGlite
 | `pnpm check`            | Lint, format check, typecheck and unit tests                          |
 | `pnpm test:e2e`         | Playwright suite (first run: `pnpm exec playwright install chromium`) |
 | `pnpm verify`           | The 28-step journey in a real browser                                 |
+| `pnpm gate <ref>`       | CI's checks on one commit, in a worktree under `F:\gate\UnderWraps`   |
 | `pnpm db:generate`      | Generate a migration in `drizzle/` from `src/db/schema.ts`            |
 | `pnpm db:migrate`       | Apply migrations (Neon when `DATABASE_URL` is set, else PGlite)       |
 | `pnpm smoke:prod <url>` | Read-only checks that a deployed URL is a production build            |

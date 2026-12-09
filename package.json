@@ -24,6 +24,7 @@
     "smoke:prod": "node scripts/smoke-prod.mjs",
     "smoke:local": "node scripts/smoke-local.mjs",
     "verify": "node scripts/verify.mjs",
+    "gate": "node scripts/merge-gate.mjs",
     "brand:icons": "tsx scripts/brand-icons.ts"
   },
   "packageManager": "pnpm@12.23.0",
@@ -60,6 +61,7 @@
     "eslint": "^9.39.5",
     "eslint-config-next": "16.4.6",
     "eslint-config-prettier": "^10.1.8",
+    "js-yaml": "4.3.2",
     "jsdom": "31.0.1",
     "prettier": "^3.10.1",
     "tailwindcss": "4.3.3",
