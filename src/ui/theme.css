@@ -124,7 +124,6 @@
   --drop-shadow-fold: 0 4px 4px rgb(0 0 0 / 0.42);
   --drop-shadow-tag: 0 2px 7px rgb(0 0 0 / 0.3);
 
-  /* Motion */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); /* the untie, presses, the sheet */
   --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
   --duration-untie: 500ms; /* the knot lifts and the flaps fold away (clip-path) */
