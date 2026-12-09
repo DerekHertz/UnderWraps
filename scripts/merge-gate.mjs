@@ -16,7 +16,7 @@
 // installing anything. After a pass it removes the worktree's build output; after a failure it keeps
 // it for a look unless --clean is given. Logs stay in <work root>\logs. It kills every process its
 // steps started (descendants included), and fails if one survives or something still holds an e2e
-// port (3100-3102). Exit 0 every step passed, 1 a step failed or cleanup failed, 2 the gate refused to
+// port (3100-3103). Exit 0 every step passed, 1 a step failed or cleanup failed, 2 the gate refused to
 // start (a work root outside F:\gate\UnderWraps, a junction in it, an unknown ref, another gate
 // running), 130 interrupted.
 
