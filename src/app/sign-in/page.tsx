@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { signInAsTestUser, signInWithGoogle } from "@/auth/actions";
 import { getCurrentUser } from "@/auth/current";
@@ -8,6 +9,7 @@ import { buttonClasses } from "@/ui/Button";
 import { cx } from "@/ui/cx";
 import { FIELD, LABEL } from "@/ui/Field";
 import { GoogleMark } from "@/ui/GoogleMark";
+import { Icon } from "@/ui/icons";
 import { SessionKey } from "@/ui/shell/SessionKey";
 import { BrandLockup, WELCOME_TITLE, WelcomeLayout } from "@/ui/WelcomeLayout";
 
@@ -44,6 +46,13 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
         We only keep your name, email and Google profile photo. Kids don&rsquo;t need an account; a
         parent adds them.
       </p>
+      <Link
+        href="/demo"
+        className="mt-2 inline-flex min-h-11 items-center gap-1 self-start font-semibold underline underline-offset-4"
+      >
+        See how it works with a made-up family
+        <Icon name="forward" size={18} />
+      </Link>
     </WelcomeLayout>
   );
 }

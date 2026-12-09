@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { SHOPPING_PATH } from "@/claims/paths";
 import { Button } from "./Button";
 import { GroupBlock } from "./bundle/GroupBlock";
@@ -26,7 +27,8 @@ export type ClaimHandlers = {
  * wish; on yours, the organizer's switches (bought, open to chip-in, unclaim); on someone else's,
  * who has it, and Chip in or Leave on a group gift. A group gift you're in shows who else is (its
  * group block); `people` is only ever given to the people in it. Without handlers (the /dev gallery)
- * the buttons do nothing.
+ * the buttons do nothing. `shoppingLink` stands in for the link to My shopping list (the /demo
+ * page keeps its shopping list on the same page).
  */
 export function ClaimSlot({
   claim,
@@ -35,6 +37,7 @@ export function ClaimSlot({
   pending = false,
   notice,
   confirm,
+  shoppingLink = <ShoppingLink />,
   ...on
 }: {
   claim: Claim;
@@ -46,6 +49,7 @@ export function ClaimSlot({
   notice?: string;
   /** Unclaim was pressed on a bought or group gift: ask before it goes. */
   confirm?: UnclaimConfirm | null;
+  shoppingLink?: ReactNode;
 } & ClaimHandlers) {
   const fine = "text-center text-label text-ink-soft";
   const status = notice ? (
@@ -96,7 +100,7 @@ export function ClaimSlot({
             </>
           )}
           {status}
-          <ShoppingLink />
+          {shoppingLink}
         </>
       );
     case "other": {
@@ -116,7 +120,7 @@ export function ClaimSlot({
                 Leave group gift
               </Button>
               {status}
-              <ShoppingLink />
+              {shoppingLink}
             </>
           ) : group?.open ? (
             <>
