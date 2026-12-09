@@ -142,6 +142,178 @@ test("a gift off the list is seen by the family, never by its recipient", async 
   await cal.context().close();
 });
 
+/** Opens `name`'s list and claims `title` on it, as its detail sheet does. */
+async function claimOn(page: Page, name: string, title: string) {
+  const id = await openList(page, name);
+  await bundleOf(page, title).click();
+  const detail = page.getByRole("dialog");
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  await expect(detail.getByText("Claimed by you")).toBeVisible();
+  await detail.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(detail).toBeHidden();
+  return id;
+}
+
+/** `page`'s shopping list, opened from the tab bar; returns the section for `name`, if any. */
+async function openShopping(page: Page, name: string) {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Shopping" }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "My shopping list" })).toBeVisible();
+  return page.locator("main:visible").getByRole("region", { name: `For ${name}` });
+}
+
+/** mainText() for the shopping list, once it has loaded: its band shows before the list does. */
+async function shoppingText(page: Page) {
+  await page.goto("/shopping");
+  await expect(page.getByRole("heading", { level: 1, name: "My shopping list" })).toBeVisible();
+  await shoppingLoaded(page);
+  return page.locator("main:visible").innerText();
+}
+
+/** Waits for the shopping list itself, or its empty state, in place of its skeleton. */
+async function shoppingLoaded(page: Page) {
+  const main = page.locator("main:visible");
+  await expect(
+    main.getByRole("region", { name: "Totals" }).or(main.getByText("Nothing to buy yet")),
+  ).toBeVisible();
+  await expect(main.getByText("Loading your shopping list")).toHaveCount(0);
+}
+
+test("a gift off the list, added from Shopping, stays the giver's there and hidden from its recipient", async ({
+  page: ann,
+  browser,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const [annSeed, benSeed, calSeed] = await seedFamily(testInfo, "Whitfield", [
+    { name: "Ann Whitfield", items: ANN_WISHES },
+    { name: "Ben Okafor" },
+    { name: "Cal Whitfield" },
+  ]);
+  await signInAs(ann.context(), annSeed);
+  const ben = await personPage(browser, testInfo, benSeed);
+  const cal = await personPage(browser, testInfo, calSeed);
+
+  const homeBefore = await mainText(ann, "/", / family$/);
+  const listBefore = await mainText(ann, "/my-list", "My list");
+  const shoppingBefore = await shoppingText(ann);
+
+  // Ben and Cal each claim one of Ann's wishes, so she is on both their shopping lists.
+  const annId = await claimOn(ben, "Ann Whitfield", ANN_WISHES[0].title);
+  await claimOn(cal, "Ann Whitfield", ANN_WISHES[1].title);
+
+  // Ben records the gift from his shopping list, under Ann.
+  const forAnn = await openShopping(ben, "Ann Whitfield");
+  await expect(forAnn.getByRole("link", { name: ANN_WISHES[0].title })).toBeVisible();
+  await expect(forAnn.locator("[data-off-list-gift]")).toHaveCount(0);
+  await forAnn.getByRole("button", { name: "I bought something that isn’t on the list" }).click();
+  const sheet = ben.getByRole("dialog", { name: "Something for Ann" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByLabel("What did you get?").fill(GIFT.title);
+  await sheet.getByLabel(/^Link/).fill(GIFT.url);
+  await sheet.getByLabel(/^Note/).fill("In the car");
+  await shoot(ben, testInfo, "shopping-off-list-form");
+  // The same form and checks as on her list.
+  await sheet.getByLabel("What did you get?").fill("");
+  await sheet.getByRole("button", { name: "Add gift" }).click();
+  await expect(sheet.getByText("Say what you got.")).toBeVisible();
+  await sheet.getByLabel("What did you get?").fill(GIFT.title);
+  await sheet.getByRole("button", { name: "Add gift" }).click();
+  await expect(sheet).toBeHidden();
+  const benEntry = forAnn.locator("[data-off-list-gift]");
+  await expect(benEntry).toHaveCount(1);
+  await expect(
+    forAnn.getByRole("list", { name: "Not on the list, for Ann Whitfield" }).getByRole("listitem"),
+  ).toHaveCount(1);
+  await expect(benEntry.getByRole("link", { name: GIFT.title })).toBeVisible();
+  await expect(benEntry.getByText("Not on the list")).toBeVisible();
+  await expect(benEntry.getByText("In the car")).toBeVisible();
+  // His claim is still there, and the totals are the claims' own.
+  await expect(forAnn.getByRole("link", { name: ANN_WISHES[0].title })).toBeVisible();
+  const totals = ben.locator("main:visible").getByRole("region", { name: "Totals" });
+  await expect(totals.getByRole("heading", { name: "You're getting 1 gift" })).toBeVisible();
+  await expect(
+    totals.getByText("Plus 1 gift not on the list, with no price to count."),
+  ).toBeVisible();
+
+  // He edits it there, with the same sheet.
+  await benEntry.getByRole("button", { name: `Edit ${GIFT.title}` }).click();
+  const edit = ben.getByRole("dialog", { name: "Edit gift" });
+  await edit.getByLabel(/^Note/).fill(GIFT.note);
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(edit).toBeHidden();
+  await expect(benEntry.getByText(GIFT.note)).toBeVisible();
+  await expect(benEntry.getByText("In the car")).toHaveCount(0);
+  await shoot(ben, testInfo, "shopping-off-list");
+
+  // And it's on Ann's list for him, as his.
+  await openList(ben, "Ann Whitfield");
+  const onList = ben.getByRole("list", { name: "Also bought for Ann Whitfield" });
+  await expect(onList.getByRole("listitem")).toHaveCount(1);
+  await expect(onList.getByRole("link", { name: GIFT.title })).toBeVisible();
+  await expect(onList.getByText("Bought by you")).toBeVisible();
+  await expect(onList.getByText(GIFT.note)).toBeVisible();
+
+  // Cal sees it on Ann's list, as Ben's; his own shopping list has only his own gift for Ann.
+  await openList(cal, "Ann Whitfield");
+  const calList = cal.getByRole("list", { name: "Also bought for Ann Whitfield" });
+  await expect(calList.getByRole("listitem")).toHaveCount(1);
+  await expect(calList.getByText(/^Ben\b.* bought it$/)).toBeVisible();
+  await expect(calList.getByRole("button", { name: /^Edit/ })).toHaveCount(0);
+  const calForAnn = await openShopping(cal, "Ann Whitfield");
+  await expect(calForAnn.getByRole("link", { name: ANN_WISHES[1].title })).toBeVisible();
+  await expect(cal.locator("[data-off-list-gift]")).toHaveCount(0);
+  for (const hint of [GIFT.title, GIFT.note, GIFT.url]) {
+    expect(await cal.locator("main:visible").innerText()).not.toContain(hint);
+    expect(await cal.content()).not.toContain(hint);
+  }
+
+  // Ann: every page, navigation and action response, from here on.
+  const responses = recordResponses(ann);
+  expect(await mainText(ann, "/", / family$/)).toBe(homeBefore);
+  expect(await mainText(ann, "/my-list", "My list")).toBe(listBefore);
+  expect(await shoppingText(ann)).toBe(shoppingBefore);
+  await ann.goto(`/members/${annId}`);
+  await expect(ann).toHaveURL(`${TEST_AUTH_URL}/my-list`);
+  // Her own shopping list, from the tab bar.
+  await openShopping(ann, "Ann Whitfield");
+  await shoppingLoaded(ann);
+  expect(await ann.locator("main:visible").innerText()).toBe(shoppingBefore);
+  await expect(ann.locator("[data-off-list], [data-off-list-gift]")).toHaveCount(0);
+  await expect(
+    ann.locator("main:visible").getByRole("region", { name: "For Ann Whitfield" }),
+  ).toHaveCount(0);
+  await shoot(ann, testInfo, "shopping-recipient");
+  const source = await ann.content();
+
+  const all = await responses();
+  const kinds = new Set(all.map((r) => `${r.method} ${r.kind}`));
+  expect([...kinds]).toEqual(expect.arrayContaining(["GET html", "GET rsc"]));
+  for (const r of [...all, { method: "DOM", kind: "html", url: ann.url(), body: source }]) {
+    const where = `${r.method} ${r.kind} ${r.url}`;
+    for (const hint of [...HINTS, "Not on the list", "In the car"]) {
+      expect(r.body, where).not.toContain(hint);
+    }
+    expect(r.body.match(/.{0,60}off.?list.{0,60}/gi) ?? [], where).toEqual([]);
+  }
+
+  // Ben removes it from his shopping list: gone there, and from Ann's list for Cal.
+  const benForAnn = await openShopping(ben, "Ann Whitfield");
+  await benForAnn.getByRole("button", { name: `Edit ${GIFT.title}` }).click();
+  const removing = ben.getByRole("dialog", { name: "Edit gift" });
+  await removing.getByRole("button", { name: `Remove ${GIFT.title}` }).click();
+  await ben
+    .getByRole("dialog", { name: `Remove ${GIFT.title}?` })
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(benForAnn.locator("[data-off-list-gift]")).toHaveCount(0);
+  await expect(benForAnn.getByRole("link", { name: ANN_WISHES[0].title })).toBeVisible();
+  await cal.goto(`/members/${annId}`);
+  await expect(cal.locator("[data-off-list]")).toBeVisible();
+  await expect(cal.locator("[data-off-list-gift]")).toHaveCount(0);
+  await ben.context().close();
+  await cal.context().close();
+});
+
 /** Blocks the page's storage, as a strict privacy setting does: any use of it throws. */
 function blockStorage() {
   Object.defineProperty(window, "localStorage", {
