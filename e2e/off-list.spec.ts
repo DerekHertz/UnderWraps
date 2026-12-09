@@ -1,5 +1,5 @@
 import { expect as baseExpect, test, type Page, type TestInfo } from "@playwright/test";
-import { openToEdit } from "./bundles";
+import { bundleOf, chipOf, openToEdit, wrapSignals } from "./bundles";
 import { recordResponses } from "./responses";
 import { personPage, seedFamily, signInAs, type Wish } from "./seed";
 import { TEST_AUTH_URL } from "./servers";
@@ -140,4 +140,87 @@ test("a gift off the list is seen by the family, never by its recipient", async 
   await expect(calList.getByRole("listitem")).toHaveCount(1);
   await ben.context().close();
   await cal.context().close();
+});
+
+/** Blocks the page's storage, as a strict privacy setting does: any use of it throws. */
+function blockStorage() {
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    get() {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    },
+  });
+}
+
+/** `tab` goes into the background and comes back, as when its person switches to it again. */
+async function leaveAndReturn(tab: Page) {
+  await tab.evaluate(async () => {
+    const goes = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    goes("hidden");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    goes("visible");
+  });
+}
+
+test("a tab left open for someone else never shows the gift, or a claim, to its recipient", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const [annSeed, benSeed] = await seedFamily(testInfo, "Whitfield", [
+    { name: "Ann Whitfield", items: ANN_WISHES },
+    { name: "Ben Okafor" },
+  ]);
+  // One browser for both of them, with its storage blocked: no tab can tell another who it is for.
+  const here = await personPage(browser, testInfo, benSeed);
+  const context = here.context();
+  await context.addInitScript(blockStorage);
+
+  // Tab 1: Ben, on Ann's list, records a gift off it and claims one on it.
+  const annId = await openList(here, "Ann Whitfield");
+  const storage = await here.evaluate(() => {
+    try {
+      return typeof window.localStorage.getItem("underwraps:viewer");
+    } catch {
+      return "blocked";
+    }
+  });
+  expect(storage).toBe("blocked");
+  const section = here.locator("[data-off-list]");
+  await section.getByRole("button", { name: "I bought something that isn’t on the list" }).click();
+  const sheet = here.getByRole("dialog", { name: "Something for Ann" });
+  await sheet.getByLabel("What did you get?").fill(GIFT.title);
+  await sheet.getByRole("button", { name: "Add gift" }).click();
+  await expect(sheet).toBeHidden();
+  await bundleOf(here, ANN_WISHES[0].title).click();
+  const detail = here.getByRole("dialog");
+  await detail.getByRole("button", { name: "I'll get this" }).click();
+  await expect(detail.getByText("Claimed by you")).toBeVisible();
+  await detail.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(detail).toBeHidden();
+  await expect(here.locator("[data-off-list-gift]")).toHaveCount(1);
+  await expect(chipOf(here, ANN_WISHES[0].title)).toHaveText("Yours");
+
+  // Tab 2: Ben signs out, and Ann signs in.
+  const there = await context.newPage();
+  await there.goto("/account");
+  await there.getByRole("button", { name: "Sign out" }).click();
+  await expect(there).toHaveURL(/\/sign-in/);
+  await signInAs(context, annSeed);
+  await there.goto("/");
+  await expect(there.getByRole("heading", { level: 1, name: / family$/ })).toBeVisible();
+
+  // Ann goes back to tab 1: it is hers now, and the gift and Ben's claim are gone from it.
+  await here.bringToFront();
+  await leaveAndReturn(here);
+  await expect(here).toHaveURL(`${TEST_AUTH_URL}/my-list`);
+  await expect(here.getByRole("heading", { level: 1, name: "My list" })).toBeVisible();
+  await expect(here.locator("[data-off-list], [data-off-list-gift]")).toHaveCount(0);
+  await expect(wrapSignals(here)).toHaveCount(0);
+  const source = await here.content();
+  for (const hint of HINTS) expect(source).not.toContain(hint);
+  expect(here.url()).not.toContain(annId);
+  await context.close();
 });
