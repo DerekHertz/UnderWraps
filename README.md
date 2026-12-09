@@ -121,7 +121,17 @@ Hiding a claim in the UI (a CSS class, a conditional in a client component) stil
 ## How verification works
 
 - **Unit and integration tests (Vitest).** `pnpm test` runs `src/**/*.test.ts(x)`, `scripts/**/*.test.ts`, `e2e/**/*.test.ts`, `verify/**/*.test.ts` and `next.config.test.ts`. Database tests use a fresh in-memory PGlite with the real migrations. Multi-connection races live in `*.postgres.test.ts` files, which run when `TEST_POSTGRES_URL` names a Postgres server where the role may create databases, and skip otherwise.
+
+<!-- rule: e2e-ports = 3100-3103 -->
+
 - **End-to-end tests (Playwright).** `pnpm test:e2e` builds the app and runs `next start` on port 3100, a second `next start` of the same build on port 3102 with seeded signed-in families, a third on port 3103 seeded to the family cap, and a `next dev` server on port 3101 with the test-only sign-in (which can never exist in a production build). `E2E_PORT` sets the first; the others default to `E2E_PORT` +1, +2 and +3 unless `E2E_TEST_AUTH_PORT`, `E2E_PROD_SESSIONS_PORT` or `E2E_CAP_PORT` sets them. Every spec runs at phone (390×844) and laptop (1440×900) sizes against a fresh PGlite database.
+
+<!-- rule: ui-verify-surface = local -->
+
+<!-- rule: verify-port = 3200 -->
+
+<!-- rule: checks-use-disposable-data = local -->
+
 - **`pnpm verify`.** Drives the main journey (28 steps, listed in `verify/manifest.ts`) as fake users in a real Chromium at both sizes, on its own `next dev` (`VERIFY_PORT`, default 3200) and a disposable database. It writes a screenshot per step to `verification-artifacts/<timestamp>/` and exits non-zero naming the failing step.
 - **CI.** GitHub Actions runs Lint, Typecheck, Unit tests (with a `postgres:17` service, so the real-Postgres tests run) and E2E on every pull request and push to `main`; all four are required. `pnpm verify` runs on pushes to `main` as an advisory job.
 
@@ -165,5 +175,9 @@ Stop `pnpm dev` before running `pnpm db:seed` again: two processes on one PGlite
 - It refuses to run with `NODE_ENV=production` unless `SEED_DEMO=1` is set.
 
 ## Deploy your own
+
+<!-- rule: preview-migrations = never -->
+
+<!-- rule: preview-database = production-url-never -->
 
 Production runs on Vercel and Neon. [docs/deploy.md](docs/deploy.md) walks through the database, the Google OAuth client, secrets, environment variables, the first deploy, live checks and rollback. Every production deploy applies pending migrations before the new code goes live; preview deploys never migrate and never receive the production database.
