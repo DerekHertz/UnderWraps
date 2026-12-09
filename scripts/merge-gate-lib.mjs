@@ -1863,6 +1863,8 @@ export const STATUS_DESCRIPTION_MAX = 140;
 /** The description of the error status for a run that was interrupted or crashed. */
 export const DID_NOT_FINISH = "gate did not finish";
 const GH_DEADLINE_MS = 30_000;
+/** Every gh call names the host, so a GH_HOST or enterprise sign-in never redirects it. */
+const GH_HOST = ["--hostname", "github.com"];
 
 /** `owner/repo` of a github.com remote URL (https or ssh), or null. */
 export function githubRepo(url) {
@@ -1873,7 +1875,8 @@ export function githubRepo(url) {
   return m ? m[1] : null;
 }
 
-const TOKENISH = /\b(?:gh[opusr]_[A-Za-z0-9]{16,}|github_pat_\w{20,})/g;
+// No leading \b: a token right after "_" or another word character is still a token.
+const TOKENISH = /gh[opusr]_[A-Za-z0-9]{16,}|github_pat_\w{20,}/g;
 
 /** `text` with anything shaped like a GitHub token replaced, for a description or a log line. */
 export const redact = (text) => String(text).replace(TOKENISH, "[redacted]");
@@ -1905,14 +1908,18 @@ export function ghRunner(env, { command = ["gh"], deadlineMs = GH_DEADLINE_MS } 
     });
 }
 
-/** Why a gh call failed, from its exit status and GitHub's error message, redacted. */
+/**
+ * Why a gh call failed, from its exit status and GitHub's error message. The message is redacted
+ * before it is cut to 200 characters, so a token cut at that point cannot slip past redaction.
+ */
 function ghProblem(r) {
   if (r.status === null) return r.timedOut ? "gh did not answer in time" : "gh could not run";
   let message = "";
   try {
     message = String(JSON.parse(r.stdout).message ?? "");
   } catch {}
-  return redact(`gh exited ${r.status}${message ? `: ${message.slice(0, 200)}` : ""}`);
+  message = redact(message).slice(0, 200);
+  return redact(`gh exited ${r.status}${message ? `: ${message}` : ""}`);
 }
 
 /**
@@ -1978,7 +1985,7 @@ export class CommitStatus {
   /** A Refusal unless gh runs and is signed in to github.com. Its output is discarded. */
   async check() {
     if (!this.#enabled) return;
-    const r = await this.#gh(["auth", "status", "--hostname", "github.com"], { quiet: true });
+    const r = await this.#gh(["auth", "status", ...GH_HOST], { quiet: true });
     if (r.status === null) {
       throw new Refusal(
         `--post-status needs the GitHub CLI (gh), which ${r.timedOut ? "did not answer" : "could not run"}; install it or leave out --post-status`,
@@ -2012,6 +2019,7 @@ export class CommitStatus {
       `context=${STATUS_CONTEXT}`,
       "-f",
       `description=${statusDescription(description)}`,
+      ...GH_HOST,
     ]);
     let posted = null;
     try {
@@ -2029,7 +2037,13 @@ export class CommitStatus {
     if (this.#phase !== "idle") throw new Error("the commit status was already started");
     if (!/^[0-9a-f]{40}$/.test(sha))
       throw new Refusal(`--post-status needs a full SHA, not ${sha}`);
-    const found = await this.#gh(["api", `repos/${this.#repo}/commits/${sha}`, "--jq", ".sha"]);
+    const found = await this.#gh([
+      "api",
+      `repos/${this.#repo}/commits/${sha}`,
+      "--jq",
+      ".sha",
+      ...GH_HOST,
+    ]);
     if (found.status !== 0 || found.stdout.trim() !== sha) {
       throw new Refusal(
         `--post-status: github.com/${this.#repo} has no commit ${sha} (${ghProblem(found)}); push it first`,

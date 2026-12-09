@@ -16,6 +16,7 @@ import {
   ProcessTree,
   Processes,
   Refusal,
+  STATUS_CONTEXT,
   ThrowawayPostgres,
   acquireLock,
   addCheckout,
@@ -2053,7 +2054,14 @@ describe("merge gate: commit status (DER-89)", () => {
     const { status } = reporter(fake);
     await status.start(sha);
     const [lookup, post] = fake.calls.map((c) => c.args);
-    expect(lookup).toEqual(["api", `repos/DerekHertz/UnderWraps/commits/${sha}`, "--jq", ".sha"]);
+    expect(lookup).toEqual([
+      "api",
+      `repos/DerekHertz/UnderWraps/commits/${sha}`,
+      "--jq",
+      ".sha",
+      "--hostname",
+      "github.com",
+    ]);
     expect(post.slice(0, 4)).toEqual([
       "api",
       "--method",
@@ -2237,6 +2245,86 @@ describe("merge gate: commit status (DER-89)", () => {
     }
     expect(failing.lines.at(-1)).toContain("[redacted]");
     expect(redact(`a ${token} b github_pat_${"y".repeat(30)}`)).toBe("a [redacted] b [redacted]");
+  });
+
+  it("redacts a token at the 200-character clip point or right after an underscore", async () => {
+    // Obviously fake tokens, built here; none is a real credential.
+    const atClip = `ghp_${"FakeTokenAtClip0".repeat(3)}`;
+    const afterUnderscore = `ghs_${"FakeTokenAfterUs".repeat(3)}`;
+    const patAfterUnderscore = `github_pat_${"FakePatAfterUs_0".repeat(3)}`;
+    const fakes = [atClip, afterUnderscore, patAfterUnderscore];
+    const messages = [
+      `${"m".repeat(192)}${atClip} and more`,
+      `step_${afterUnderscore} failed`,
+      `run_${patAfterUnderscore} failed`,
+    ];
+    expect(messages[0].indexOf(atClip)).toBe(192);
+    const texts: string[] = [];
+    for (const message of messages) {
+      const body = JSON.stringify({ message });
+      const calls: string[][] = [];
+      // GitHub has no such commit: the refusal carries GitHub's message.
+      const missing = async (args: string[]) => {
+        calls.push(args);
+        return { status: 1, stdout: body };
+      };
+      const lines: string[] = [];
+      const refusing = new CommitStatus({
+        enabled: true,
+        gh: missing as never,
+        log: (l) => lines.push(l),
+      });
+      const err = await refusing.start(sha).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Refusal);
+      texts.push((err as Error).message);
+      // GitHub has the commit and takes pending, then rejects the final post with the message.
+      const rejecting = async (args: string[]) => {
+        calls.push(args);
+        if (args.some((a) => a.includes("/commits/"))) return { status: 0, stdout: `${sha}\n` };
+        if (args.includes("state=pending")) {
+          return {
+            status: 0,
+            stdout: JSON.stringify({ state: "pending", context: STATUS_CONTEXT }),
+          };
+        }
+        return { status: 1, stdout: body };
+      };
+      const posting = new CommitStatus({
+        enabled: true,
+        gh: rejecting as never,
+        log: (l) => lines.push(l),
+      });
+      await posting.start(sha);
+      expect(await posting.finish({ code: 0, head: sha, results: passed, ms: 0 })).toBe(1);
+      expect(lines.at(-1)).toMatch(/NOT posted/);
+      texts.push(...lines, ...calls.flat());
+    }
+    for (const text of texts) {
+      for (const fake of fakes) {
+        expect(text).not.toContain(fake.slice(0, 8));
+      }
+    }
+    expect(texts.some((t) => t.includes("[redact"))).toBe(true);
+    expect(redact(`x_${afterUnderscore}`)).toBe("x_[redacted]");
+  });
+
+  it("pins every gh call, the sign-in check, lookup and posts, to github.com", async () => {
+    const fake = fakeGh();
+    const { status } = reporter(fake);
+    await status.check();
+    await status.start(sha);
+    await status.finish({ code: 0, head: sha, results: passed, ms: 0 });
+    const interrupted = fakeGh();
+    const second = reporter(interrupted);
+    await second.status.start(sha);
+    await second.status.abandon();
+    const calls = [...fake.calls, ...interrupted.calls].map((c) => c.args);
+    expect(calls.map((a) => a[0])).toEqual(["auth", "api", "api", "api", "api", "api", "api"]);
+    for (const args of calls) {
+      const at = args.indexOf("--hostname");
+      expect(at, args.join(" ")).toBeGreaterThan(0);
+      expect(args[at + 1]).toBe("github.com");
+    }
   });
 
   it("runs gh through the bounded helper with no token variable in its env", async () => {
