@@ -14,9 +14,9 @@ const KID_PAGE = /^\/members\/([^/]+)\/(edit|import)$/;
 const NOT_FOUND_PATH = "/_not-found";
 
 /**
- * Optimistic guard: the first check only looks for a session cookie. A member or kid page with a
- * well-formed id then checks the session against the database here (memberPage, kidListPage); on
- * other protected routes a stale cookie gets through and getCurrentUser() on the page catches it.
+ * First, any path that isn't public needs a session cookie, which is only checked for. A member or
+ * kid page then turns away a malformed id and checks the session in memberPage() or kidListPage().
+ * Other routes get no further check here: any they need, they make themselves.
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

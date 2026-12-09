@@ -22,8 +22,8 @@ export function buildAuthConfig({ db, env }: { db: Db; env: AuthEnv }): NextAuth
     jwt: test?.jwt,
     callbacks: {
       ...test?.callbacks,
-      // Auth.js's default omits user.id, which getCurrentUser() needs. Never spread `session`: it
-      // is the database row, and its sessionToken must not reach /api/auth/session.
+      // Keeps user.id for getCurrentUser(). Only these fields are returned, so the database row's
+      // sessionToken, which `session` carries, stays out of /api/auth/session.
       session: ({ session, user }) => ({
         user: { id: user.id, name: user.name, email: user.email, image: user.image },
         expires: session.expires,

@@ -77,9 +77,9 @@ export function testAuthConfig(
             typeof input.name === "string" && input.name.trim()
               ? input.name.trim()
               : email.split("@")[0];
-          // Inserts, or updates the name only while the user has no linked account (else no row).
-          // An account can still link after authorize() returns, so createTestSession() checks
-          // again under the user-row lock.
+          // One upsert inserts the user, or updates the name if its linked-account check passes; a
+          // skipped update returns no row. createTestSession() checks again under the user-row
+          // lock before it opens a session.
           const [user] = await db
             .insert(users)
             .values({ email, name })
