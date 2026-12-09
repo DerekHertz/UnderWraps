@@ -34,3 +34,7 @@ blob-report/
 # pnpm verify output (screenshots, results)
 verification-artifacts/
 .neon
+
+# agent working files
+.agents/
+HANDOFF.md
