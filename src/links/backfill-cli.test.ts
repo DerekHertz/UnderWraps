@@ -572,7 +572,7 @@ describe("the database is opened as it is, never migrated", { timeout: 60_000 },
 
     const { code, out } = await cliClosing([], dataDir);
     expect(code).toBe(0);
-    expect(out).toContain("Schema: 0009_items_url_optional");
+    expect(out).toContain("Schema: 0010_off_list_gifts");
     expect(out).toContain("would set title, price, picture");
 
     expect(await inspect(dataDir, snapshot)).toEqual(before);
