@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
 import { eq } from "drizzle-orm";
+import ts from "typescript";
 import {
   getAccessFallbackHTTPStatus,
   isHTTPAccessFallbackError,
@@ -10,22 +20,49 @@ import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdultMember } from "@/auth/current";
+import { renameSelfAction } from "@/account/actions";
 import { getAccount } from "@/account/queries";
 import { accountTab, familyTab, myListTab, readMyList, shoppingTab } from "@/app/tabData";
 import { GET as health } from "@/app/api/health/route";
-import { claimItem } from "@/claims/actions";
+import { GET as viewer } from "@/app/api/viewer/route";
+import {
+  chipIn,
+  claimItem,
+  leaveChipIn,
+  setBought,
+  setChipIn,
+  unclaimItem,
+} from "@/claims/actions";
 import { getMyShoppingList } from "@/claims/queries";
 import { getShoppingList } from "@/claims/shopping";
 import { getDb } from "@/db";
 import { offListGiftsVisibleTo } from "@/db/off-list-gifts";
+import type { FamilyId } from "@/db/ids";
 import type { PgliteDb } from "@/db/pglite";
 import { members, sessions } from "@/db/schema";
 import { addAdult, addItem, addKid, createFamily, type TestMember } from "@/db/test-fixtures";
+import {
+  approveAllDrafts,
+  approveDraft,
+  discardDraft,
+  importLinks,
+  lookUpDrafts,
+} from "@/drafts/actions";
 import { getImportScreen } from "@/drafts/queries";
-import { getInviteSettings, getMyFamily } from "@/family/queries";
-import { saveItem } from "@/items/actions";
+import {
+  createFamily as createFamilyAction,
+  joinFamily,
+  leaveFamilyAction,
+  removeMemberAction,
+  resetInvite,
+} from "@/family/actions";
+import { getInviteSettings, getJoinDecision, getMyFamily, getMyMember } from "@/family/queries";
+import { rotateInvite } from "@/family/store";
+import { removeItem, saveItem } from "@/items/actions";
 import { getKidListEditor, getMyListEditor, getMyListPage } from "@/items/editor";
+import { addKidAction, removeKidAction, renameKidAction } from "@/kids/actions";
 import { getKidsIManage } from "@/kids/queries";
+import { previewLink } from "@/links/actions";
 import { getFamilyHomeView, getGiverList, getListView } from "@/lists/listView";
 import { getHome, getMemberList, memberPage } from "@/lists/queries";
 import { removeOffListGift, saveOffListGift } from "./actions";
@@ -36,7 +73,9 @@ import { addOffListGift } from "./store";
 // loader, tab cache, server action and route handler that runs for the signed-in recipient is
 // called here, once before and once after the family records gifts for them, and the two answers
 // must serialize to exactly the same JSON: no title, note, link or id, and no count that moved.
-// A source scan below pins the only path to the gifts, so a new loader can't reach them unseen.
+// Every page, layout, route handler and server action is listed below (CODE), with the calls here
+// that run its data or why it is exempt, and a new one fails the test until it is added. A source
+// scan pins the only path to the gifts, so a new loader can't reach them unseen.
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();
@@ -89,12 +128,23 @@ async function signInAs(who: TestMember) {
   requestCookie = `authjs.session-token=${sessionToken}`;
 }
 
-type Outcome = { redirect: string } | { status: number } | { value: unknown };
+type Outcome =
+  | { redirect: string }
+  | { status: number }
+  | { value: unknown }
+  | { response: { status: number; headers: Record<string, string>; bytes: number; body: string } };
 
 async function outcome(run: () => Promise<unknown>): Promise<Outcome> {
   try {
     const value = await run();
-    return { value: value instanceof Response ? await value.json() : value };
+    if (value instanceof Response) {
+      // Its headers and length too: an ETag or a Content-Length that moved would tell.
+      const body = await value.text();
+      const headers = Object.fromEntries(value.headers);
+      const bytes = Buffer.byteLength(body);
+      return { response: { status: value.status, headers, bytes, body } };
+    }
+    return { value };
   } catch (error) {
     if (isRedirectError(error)) return { redirect: getURLFromRedirectError(error) };
     if (isHTTPAccessFallbackError(error)) return { status: getAccessFallbackHTTPStatus(error) };
@@ -114,17 +164,18 @@ const SECRETS = {
   url: "https://knits.example.test/fair-isle",
 };
 
-/**
- * What the signed-in recipient `ann` gets from each surface. `guess` is a gift id she might send:
- * a made-up one before any gift exists, the real one after.
- */
-async function recipientSurfaces(
-  ann: TestMember,
-  maya: TestMember,
-  wish: string,
-  guess: string,
-): Promise<Record<string, Outcome>> {
-  const familyId = (await getMyFamily())!.id;
+type Probe = {
+  ann: TestMember;
+  maya: TestMember;
+  wish: string;
+  /** A gift id she might send: a made-up one before any gift exists, the real one after. */
+  guess: string;
+  familyId: FamilyId;
+  invite: string;
+};
+
+/** Everything the signed-in recipient `ann` can call, by name; CODE says what each one covers. */
+function surfaceTable({ ann, maya, wish, guess, familyId, invite }: Probe) {
   const surfaces: Record<string, () => Promise<unknown>> = {
     familyTab,
     myListTab,
@@ -136,10 +187,13 @@ async function recipientSurfaces(
     getMyListEditor: () => getMyListEditor(),
     getMyShoppingList,
     getAccount,
+    getMyMember,
     getInviteSettings: () => getInviteSettings(familyId),
+    "getJoinDecision(own invite)": () => getJoinDecision(invite),
     getKidsIManage,
     "getKidListEditor(maya)": () => getKidListEditor(maya.id),
     "getImportScreen(own)": () => getImportScreen(null),
+    "getImportScreen(maya)": () => getImportScreen(maya.id),
     "memberPage(own id)": () => memberPage(ann.id),
     "getMemberList(own id)": () => getMemberList(ann.id),
     "getListView(own)": () => getListView(db, ann, ann.id),
@@ -148,12 +202,51 @@ async function recipientSurfaces(
     getShoppingList: () => getShoppingList(db, ann),
     "offListGiftsVisibleTo(own)": () => offListGiftsVisibleTo(db, ann.id, ann.id),
     "GET /api/health": health,
+    "GET /api/viewer": viewer,
+    // Writes she can make, with what changes nothing (her own name, a guessed id): what comes back
+    // must not depend on the gifts either.
+    "renameSelfAction(same name)": () =>
+      renameSelfAction({ status: "idle" }, form({ memberId: ann.id, name: "Ann Whitfield" })),
     "claimItem(own wish)": () => claimItem(wish),
+    "unclaimItem(own wish, guess)": () => unclaimItem(wish, guess, true),
+    "setBought(own wish, guess)": () => setBought(wish, guess, true),
+    "setChipIn(own wish, guess)": () => setChipIn(wish, guess, true),
+    "chipIn(own wish, guess)": () => chipIn(wish, guess),
+    "leaveChipIn(own wish, guess)": () => leaveChipIn(wish, guess),
+    "importLinks(no links)": () => importLinks({ text: "nothing to import" }),
+    "lookUpDrafts(guess)": () => lookUpDrafts({ ids: [guess] }),
+    "approveDraft(guess)": () =>
+      approveDraft(
+        { status: "idle" },
+        form({
+          draftId: guess,
+          title: "Mine now",
+          url: "https://shop.example.test/mine",
+          price: "",
+          note: "",
+          image: "",
+        }),
+      ),
+    "discardDraft(guess)": () => discardDraft({ draftId: guess }),
+    "approveAllDrafts(guess)": () => approveAllDrafts({ drafts: [{ id: guess, title: "Mine" }] }),
+    "createFamily(no name)": () => createFamilyAction({}, form({ name: "" })),
+    "joinFamily(own invite)": () => joinFamily(form({ token: invite })),
+    "resetInvite(guess)": () => resetInvite(form({ familyId: guess })),
+    "leaveFamilyAction(guess)": () =>
+      leaveFamilyAction({ status: "idle" }, form({ memberId: guess })),
+    "removeMemberAction(guess)": () =>
+      removeMemberAction({ status: "idle" }, form({ memberId: guess })),
     "saveItem(own wish)": () =>
       saveItem(
         { status: "idle" },
         form({ itemId: wish, title: "Merino socks", url: "", price: "", note: "", image: "" }),
       ),
+    "removeItem(guess)": () => removeItem(form({ itemId: guess })),
+    "addKidAction(no name)": () => addKidAction({ status: "idle" }, form({ name: "" })),
+    "renameKidAction(maya, same name)": () =>
+      renameKidAction({ status: "idle" }, form({ kidId: maya.id, name: "Maya" })),
+    "removeKidAction(guess)": () => removeKidAction(form({ kidId: guess })),
+    "previewLink(loopback)": () => previewLink("http://127.0.0.1/"),
     "saveOffListGift(edit guess)": () =>
       saveOffListGift(
         { status: "idle" },
@@ -166,9 +259,22 @@ async function recipientSurfaces(
       ),
     "removeOffListGift(guess)": () => removeOffListGift(form({ giftId: guess })),
   };
+  return surfaces;
+}
+
+/** What `ann` gets from each surface, and how many times each one refreshed the tabs. */
+async function recipientSurfaces(ann: TestMember, maya: TestMember, wish: string, guess: string) {
+  const familyId = (await getMyFamily())!.id;
+  const { token } = await getInviteSettings(familyId);
+  const table = surfaceTable({ ann, maya, wish, guess, familyId, invite: token! });
   const answers: Record<string, Outcome> = {};
-  for (const [name, run] of Object.entries(surfaces)) answers[name] = await outcome(run);
-  return answers;
+  const refreshes: Record<string, number> = {};
+  for (const [name, run] of Object.entries(table)) {
+    const calls = updateTag.mock.calls.length;
+    answers[name] = await outcome(run);
+    refreshes[name] = updateTag.mock.calls.length - calls;
+  }
+  return { answers, refreshes };
 }
 
 describe("everything the recipient can call", () => {
@@ -180,9 +286,11 @@ describe("everything the recipient can call", () => {
     const maya = await addKid(db, familyId, [ann.id], "Maya");
     const wish = await addItem(db, ann, { title: "Merino socks", url: null, priceCents: null });
     await addItem(db, maya, { title: "Kite" });
+    // An invite she can open and join through, as a member already.
+    await rotateInvite(db, familyId, ann.id);
     await signInAs(ann);
 
-    const before = await recipientSurfaces(ann, maya, wish, randomUUID());
+    const { answers: before } = await recipientSurfaces(ann, maya, wish, randomUUID());
 
     await addOffListGift(db, adult(ben), ann.id, offListInput.parse(SECRETS));
     await addOffListGift(
@@ -195,7 +303,7 @@ describe("everything the recipient can call", () => {
     expect(gifts.map((g) => g.title)).toEqual([SECRETS.title, "Bird feeder"]);
     updateTag.mockClear();
 
-    const after = await recipientSurfaces(ann, maya, wish, gifts[0].id);
+    const { answers: after, refreshes } = await recipientSurfaces(ann, maya, wish, gifts[0].id);
 
     expect(after).toEqual(before);
     const json = JSON.stringify(after);
@@ -221,8 +329,25 @@ describe("everything the recipient can call", () => {
     expect(after["saveOffListGift(edit guess)"]).toEqual({ status: 404 });
     expect(after["saveOffListGift(for self)"]).toEqual({ status: 404 });
     expect(after["removeOffListGift(guess)"]).toEqual({ status: 404 });
-    // Only the wish edit wrote anything; no gift action refreshed her page.
-    expect(updateTag).toHaveBeenCalledTimes(1);
+    expect(after["getJoinDecision(own invite)"]).toEqual({
+      value: expect.objectContaining({ status: "member" }),
+    });
+    expect(after["joinFamily(own invite)"]).toEqual({ redirect: "/" });
+    expect(after["approveDraft(guess)"]).toEqual({ status: 404 });
+    expect(after["getImportScreen(maya)"]).toEqual({
+      value: expect.objectContaining({ kid: expect.objectContaining({ displayName: "Maya" }) }),
+    });
+    // Her routes answered with the same status, headers and length, an ETag or Content-Length
+    // included wherever one is set.
+    for (const route of ["GET /api/health", "GET /api/viewer"]) {
+      expect(after[route], route).toEqual({ response: expect.objectContaining({ status: 200 }) });
+      expect(after[route], route).toEqual(before[route]);
+    }
+    // The wish edit wrote; no gift action refreshed her page.
+    expect(refreshes["saveItem(own wish)"]).toBe(1);
+    for (const name of Object.keys(refreshes).filter((n) => n.includes("OffList"))) {
+      expect(refreshes[name], name).toBe(0);
+    }
 
     // The same gifts reach everyone else: the sweep would have seen them had they leaked.
     await signInAs(cal);
@@ -241,6 +366,160 @@ describe("everything the recipient can call", () => {
     ]);
     // Never the giver's id.
     expect(JSON.stringify(asCal.list.offList)).not.toContain(ben.id);
+  });
+});
+
+const TEST_ONLY = "Test builds only (isSeedEnabled): a 404 in production, never the family's data.";
+const DEV_UI = "Design gallery (src/app/dev/gate.ts): a 404 in production, drawn from fixtures.";
+const AUTH = "Auth.js sign-in and sign-out: a redirect and a session cookie, from the auth tables.";
+
+/**
+ * Every page, layout and route handler under src/app, and every exported server action, with the
+ * recipient calls above that run its data (`by`), or why nothing of hers can come from it.
+ */
+const CODE: Record<string, { by: string[] } | { exempt: string }> = {
+  "src/app/layout.tsx": { exempt: "Fonts, metadata and inline scripts; reads no session or data." },
+  "src/app/page.tsx": { by: ["familyTab"] },
+  "src/app/account/page.tsx": { by: ["accountTab"] },
+  "src/app/add/page.tsx": { by: ["readMyList(/add)"] },
+  "src/app/help/share/page.tsx": { by: ["getMyMember"] },
+  "src/app/join/[token]/page.tsx": { by: ["getJoinDecision(own invite)"] },
+  "src/app/kids/page.tsx": { by: ["getKidsIManage"] },
+  "src/app/members/[memberId]/page.tsx": { by: ["getMemberList(own id)"] },
+  "src/app/members/[memberId]/edit/page.tsx": { by: ["getKidListEditor(maya)"] },
+  "src/app/members/[memberId]/import/page.tsx": { by: ["getImportScreen(maya)"] },
+  "src/app/my-list/page.tsx": { by: ["myListTab"] },
+  "src/app/my-list/import/page.tsx": { by: ["getImportScreen(own)"] },
+  "src/app/settings/page.tsx": { by: ["getInviteSettings"] },
+  "src/app/shopping/page.tsx": { by: ["shoppingTab"] },
+  // Signed in, it redirects before rendering anything; signed out there is no recipient.
+  "src/app/sign-in/page.tsx": { exempt: "Signed-out only: a signed-in viewer is redirected away." },
+  "src/app/api/auth/[...nextauth]/route.ts": { exempt: AUTH },
+  "src/app/api/health/route.ts": { by: ["GET /api/health"] },
+  "src/app/api/viewer/route.ts": { by: ["GET /api/viewer"] },
+  "src/app/dev/layout.tsx": { exempt: DEV_UI },
+  "src/app/dev/img/[name]/route.ts": { exempt: DEV_UI },
+  "src/app/dev/ui/page.tsx": { exempt: DEV_UI },
+  "src/app/dev/ui/import/page.tsx": { exempt: DEV_UI },
+  "src/app/dev/ui/list/page.tsx": { exempt: DEV_UI },
+  "src/app/dev/ui/owner/page.tsx": { exempt: DEV_UI },
+  "src/app/test/my-claims/page.tsx": { exempt: TEST_ONLY },
+  "src/app/test/seed-family/route.ts": { exempt: TEST_ONLY },
+  "src/app/test/seed-list/page.tsx": { exempt: TEST_ONLY },
+  "src/account/actions.ts#renameSelfAction": { by: ["renameSelfAction(same name)"] },
+  "src/auth/actions.ts#signInWithGoogle": { exempt: AUTH },
+  "src/auth/actions.ts#signInAsTestUser": { exempt: AUTH },
+  "src/auth/actions.ts#signOutToSignIn": { exempt: AUTH },
+  "src/claims/actions.ts#claimItem": { by: ["claimItem(own wish)"] },
+  "src/claims/actions.ts#unclaimItem": { by: ["unclaimItem(own wish, guess)"] },
+  "src/claims/actions.ts#setBought": { by: ["setBought(own wish, guess)"] },
+  "src/claims/actions.ts#setChipIn": { by: ["setChipIn(own wish, guess)"] },
+  "src/claims/actions.ts#chipIn": { by: ["chipIn(own wish, guess)"] },
+  "src/claims/actions.ts#leaveChipIn": { by: ["leaveChipIn(own wish, guess)"] },
+  "src/drafts/actions.ts#importLinks": { by: ["importLinks(no links)"] },
+  "src/drafts/actions.ts#lookUpDrafts": { by: ["lookUpDrafts(guess)"] },
+  "src/drafts/actions.ts#approveDraft": { by: ["approveDraft(guess)"] },
+  "src/drafts/actions.ts#discardDraft": { by: ["discardDraft(guess)"] },
+  "src/drafts/actions.ts#approveAllDrafts": { by: ["approveAllDrafts(guess)"] },
+  "src/family/actions.ts#createFamily": { by: ["createFamily(no name)"] },
+  "src/family/actions.ts#joinFamily": { by: ["joinFamily(own invite)"] },
+  "src/family/actions.ts#resetInvite": { by: ["resetInvite(guess)"] },
+  "src/family/actions.ts#leaveFamilyAction": { by: ["leaveFamilyAction(guess)"] },
+  "src/family/actions.ts#removeMemberAction": { by: ["removeMemberAction(guess)"] },
+  "src/items/actions.ts#saveItem": { by: ["saveItem(own wish)"] },
+  "src/items/actions.ts#removeItem": { by: ["removeItem(guess)"] },
+  "src/kids/actions.ts#addKidAction": { by: ["addKidAction(no name)"] },
+  "src/kids/actions.ts#renameKidAction": { by: ["renameKidAction(maya, same name)"] },
+  "src/kids/actions.ts#removeKidAction": { by: ["removeKidAction(guess)"] },
+  "src/links/actions.ts#previewLink": { by: ["previewLink(loopback)"] },
+  "src/lists/testSeedAction.ts#seedListAction": { exempt: TEST_ONLY },
+  "src/off-list/actions.ts#saveOffListGift": {
+    by: ["saveOffListGift(edit guess)", "saveOffListGift(for self)"],
+  },
+  "src/off-list/actions.ts#removeOffListGift": { by: ["removeOffListGift(guess)"] },
+};
+
+describe("every page, route and server action", () => {
+  const ROOT = join(import.meta.dirname, "..", "..");
+  const rel = (path: string) => relative(ROOT, path).replaceAll("\\", "/");
+
+  function files(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      return statSync(path).isDirectory() ? files(path) : [path];
+    });
+  }
+
+  const SRC = files(join(ROOT, "src")).filter(
+    (path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path),
+  );
+  const ACTION_FILE = /^\s*["']use server["']/;
+
+  function enumerated(): string[] {
+    const routes = SRC.filter((path) => /[\\/]src[\\/]app[\\/]/.test(path))
+      .filter((path) => /^(page\.tsx|layout\.tsx|route\.ts)$/.test(path.split(/[\\/]/).pop()!))
+      .map(rel);
+    const actions = SRC.filter((path) => ACTION_FILE.test(readFileSync(path, "utf8"))).flatMap(
+      (path) =>
+        [
+          ...readFileSync(path, "utf8").matchAll(
+            /^export (?:async function|const|function) (\w+)/gm,
+          ),
+        ].map(([, name]) => `${rel(path)}#${name}`),
+    );
+    return [...routes, ...actions].sort();
+  }
+
+  /** `file`'s source and that of every module it imports by a relative path, transitively. */
+  function reached(file: string, seen = new Set<string>()): string {
+    if (seen.has(file)) return "";
+    seen.add(file);
+    const source = readFileSync(file, "utf8");
+    const imports = [...source.matchAll(/from "(\.{1,2}\/[^"]+)"/g)]
+      .map(([, spec]) => resolve(dirname(file), spec))
+      .map((base) => [`${base}.tsx`, `${base}.ts`].find(existsSync))
+      .filter((path): path is string => path !== undefined);
+    return [source, ...imports.map((path) => reached(path, seen))].join("\n");
+  }
+
+  const probe = { ann: {}, maya: {}, wish: "", guess: "", invite: "" } as Probe;
+  const called = Object.keys(surfaceTable(probe));
+
+  it("lists each one, so a new one fails here until it is compared or exempted", () => {
+    expect(Object.keys(CODE).sort()).toEqual(enumerated());
+  });
+
+  it("declares server actions only at the top of a file", () => {
+    const inline = SRC.filter((path) => {
+      const source = readFileSync(path, "utf8");
+      return /["']use server["']/.test(source) && !ACTION_FILE.test(source);
+    });
+    expect(inline.map(rel)).toEqual([]);
+  });
+
+  it.each(Object.entries(CODE))("%s is compared for the recipient, or exempt", (unit, entry) => {
+    if ("exempt" in entry) {
+      expect(entry.exempt.length).toBeGreaterThan(20);
+      return;
+    }
+    expect(entry.by.length).toBeGreaterThan(0);
+    for (const name of entry.by) {
+      expect(called, name).toContain(name);
+      const [file, action] = unit.split("#");
+      if (action) {
+        // The call is the action itself.
+        expect(name.match(/^\w+/)?.[0], name).toBe(action);
+      } else if (file.endsWith("/route.ts")) {
+        const path = file.replace(/^src\/app/, "").replace(/\/route\.ts$/, "");
+        expect(name).toBe(`GET ${path}`);
+      } else {
+        // The page, or a module it imports, calls the loader.
+        const loader = name.match(/^\w+/)![0];
+        expect(reached(join(ROOT, file)), `${file} → ${loader}`).toMatch(
+          new RegExp(`\\b${loader}\\(`),
+        );
+      }
+    }
   });
 });
 
@@ -274,5 +553,88 @@ describe("the only path to off-list gifts", () => {
       "src/app/members/[memberId]/page.tsx",
       "src/lists/listView.ts",
     ]);
+  });
+
+  // The ESLint ban sees imports of the table, not raw SQL. So no code outside these may name the
+  // table, in SQL (`off_list_gifts`) or as the schema's export (`offListGifts`).
+  const MAY_NAME_THE_TABLE = /^(src\/db\/|src\/off-list\/|drizzle\/)|\.test\.[cm]?[jt]sx?$|^e2e\//;
+  // Names the export only to ban importing it.
+  const EXEMPT = ["eslint.config.mjs"];
+  const SKIP = new Set(["node_modules", "docs", "mockups", "public", "test-results"]);
+
+  function codeFiles(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) {
+        return name.startsWith(".") || SKIP.has(name) ? [] : codeFiles(path);
+      }
+      return /\.([cm]?[jt]sx?|sql)$/.test(name) ? [path] : [];
+    });
+  }
+
+  /** What a file runs, not what its comments say: its identifiers, strings and templates. */
+  function words(path: string): string[] {
+    const source = readFileSync(path, "utf8");
+    if (path.endsWith(".sql")) return [source];
+    const kind = /x$/.test(path)
+      ? ts.ScriptKind.TSX
+      : /\.[cm]?js$/.test(path)
+        ? ts.ScriptKind.JS
+        : ts.ScriptKind.TS;
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, false, kind);
+    const out: string[] = [];
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isIdentifier(node) ||
+        ts.isPrivateIdentifier(node) ||
+        ts.isStringLiteralLike(node) ||
+        ts.isTemplateLiteralToken(node) ||
+        ts.isRegularExpressionLiteral(node) ||
+        ts.isJsxText(node)
+      ) {
+        out.push(node.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+    return out;
+  }
+
+  function namesTheTable(path: string): boolean {
+    return words(path).some(
+      (word) => word.includes("off_list_gifts") || /\boffListGifts\b/.test(word),
+    );
+  }
+
+  it("names the table only in src/db, src/off-list, drizzle/ and tests", () => {
+    const naming = codeFiles(ROOT)
+      .map((path) => relative(ROOT, path).replaceAll("\\", "/"))
+      .filter((path) => !MAY_NAME_THE_TABLE.test(path) && !EXEMPT.includes(path))
+      .filter((path) => namesTheTable(join(ROOT, path)));
+    expect(naming).toEqual([]);
+  });
+
+  it("finds the table however code names it, and never in a comment", () => {
+    const probe = (code: string, ext = "ts") => {
+      const dir = mkdtempSync(join(tmpdir(), "off-list-scan-"));
+      const path = join(dir, `probe.${ext}`);
+      writeFileSync(path, code);
+      try {
+        return namesTheTable(path);
+      } finally {
+        rmSync(dir, { recursive: true });
+      }
+    };
+    expect(probe("db.execute(sql`select * from off_list_gifts`);")).toBe(true);
+    expect(probe("const t = `delete from ${schema}.off_list_gifts where id = ${id}`;")).toBe(true);
+    expect(probe('await client.query("SELECT title FROM off_list_gifts");', "mjs")).toBe(true);
+    expect(probe("const { offListGifts } = schema;")).toBe(true);
+    expect(probe('const rows = schema["offListGifts"];')).toBe(true);
+    expect(probe("export const x = <p>{schema.offListGifts.title}</p>;", "tsx")).toBe(true);
+    expect(probe("// off_list_gifts\n/* offListGifts */ const offListGiftsVisibleTo = 1;")).toBe(
+      false,
+    );
+    // The ESLint rule itself is the one exemption, and it does name the export.
+    expect(namesTheTable(join(ROOT, "eslint.config.mjs"))).toBe(true);
   });
 });
