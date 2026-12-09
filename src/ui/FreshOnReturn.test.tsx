@@ -23,7 +23,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Lets anything the component deferred run. */
 function settle(ms = 0) {
   act(() => {
     vi.advanceTimersByTime(ms);

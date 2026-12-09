@@ -41,7 +41,6 @@ export function ClaimSlot({
   /** Everyone in this group gift, when you are one of them (redaction.ts `groupPeopleFor`). */
   people?: GroupPerson[] | null;
   ownerName: string;
-  /** A change is on its way: the buttons wait. */
   pending?: boolean;
   /** Why the last attempt didn't go through, read out when it changes. */
   notice?: string;

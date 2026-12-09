@@ -11,7 +11,6 @@ function absolute(url: string): string {
   return new URL(url, window.location.href).href;
 }
 
-/** A router navigation starting: Back or Forward ("traverse"), or a tap, push or replace. */
 export function noteNavigation(url: string, type: RouterTransitionType): void {
   traversedTo = type === "traverse" ? absolute(url) : null;
 }

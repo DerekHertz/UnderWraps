@@ -55,5 +55,4 @@ export function installNavGuard(win: Window, giveUpMs: number) {
   );
 }
 
-/** The guard as an inline script, for the root layout's <head>. */
 export const NAV_GUARD_SCRIPT = `(${installNavGuard.toString()})(window,${NAV_GUARD_GIVE_UP_MS})`;

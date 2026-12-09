@@ -2,11 +2,6 @@
 
 import { cx } from "./cx";
 
-/**
- * A segmented control: a sunk 12px track, the chosen option raised on the
- * surface in 700. Toggle buttons with aria-pressed, one pressed at a time; each at least 44px tall
- * with the track.
- */
 export function Segmented<T extends string>({
   label,
   options,

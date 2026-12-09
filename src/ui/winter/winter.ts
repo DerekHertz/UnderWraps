@@ -19,7 +19,6 @@ export function daysToChristmas(today: { year: number; month: number; day: numbe
   return Math.round((christmas - start) / DAY_MS);
 }
 
-/** "27 days to Christmas", "1 day to Christmas", "Merry Christmas". */
 export function daysToChristmasLine(days: number): string {
   if (days === 0) return "Merry Christmas";
   return days === 1 ? "1 day to Christmas" : `${days} days to Christmas`;
