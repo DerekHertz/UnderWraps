@@ -100,8 +100,9 @@ export default defineConfig({
     },
     {
       // The same production build at the family cap (DER-89): e2e/cap-seed.ts fills its own
-      // database to FAMILY_CAP and seeds the cap spec's sessions. E2E_FAMILY_CAP is set only to show
-      // a production build ignores it (e2e/family-cap.spec.ts).
+      // database to FAMILY_CAP and seeds the cap spec's sessions. E2E_FAMILY_CAP is set so the spec
+      // shows this server, with test sign-in off, still applies FAMILY_CAP; the production-build
+      // rule itself is proven in src/family/cap.test.ts (familyCap).
       command: `node --conditions=react-server --import tsx e2e/cap-seed.ts && pnpm start --port ${CAP_PORT}`,
       url: `${CAP_URL}/sign-in`,
       reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",

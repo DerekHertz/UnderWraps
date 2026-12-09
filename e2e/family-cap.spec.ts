@@ -2,8 +2,10 @@ import { expect, test } from "@playwright/test";
 import { capPeople, capPerson } from "./cap-sessions";
 
 // The family cap (DER-89) on the production build, seeded to FAMILY_CAP families
-// (e2e/cap-seed.ts). That server runs with E2E_FAMILY_CAP far above the cap: the late user still
-// waits, so a production build ignores it.
+// (e2e/cap-seed.ts): the Create family form waitlists a late user and admits an approved one. That
+// server also sets E2E_FAMILY_CAP far above the cap, and the late user still waits. That shows only
+// that this build, with test sign-in off, applies FAMILY_CAP; the rule that a production build
+// ignores the variable is proven by familyCap's tests in src/family/cap.test.ts.
 
 const WAITLIST = { level: 1, name: "You're on the waitlist" } as const;
 const START = { level: 1, name: "Start your family" } as const;

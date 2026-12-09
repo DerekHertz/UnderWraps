@@ -192,6 +192,49 @@ describe("--production reads only .env.production.local, or refuses", () => {
   });
 });
 
+describe("without --production, only a database on this computer", () => {
+  it("refuses a DATABASE_URL on another host, before opening anything", async () => {
+    for (const argv of [["--list"], ["--approve", "ann@example.test"]]) {
+      const fromFile = await cli(argv, {
+        files: [{ name: ".env.local", env: { DATABASE_URL: FILE_URL } }],
+      });
+      expect(fromFile.code).toBe(2);
+      expect(fromFile.out).toContain("isn't on this computer");
+      expect(fromFile.out).toContain("--production");
+      expect(fromFile.openDb).not.toHaveBeenCalled();
+      expect(fromFile.out).not.toMatch(/file-secret|ep-file/);
+
+      const fromShell = await cli(argv, { env: { DATABASE_URL: SHELL_URL } });
+      expect(fromShell.code).toBe(2);
+      expect(fromShell.openDb).not.toHaveBeenCalled();
+      expect(fromShell.out).not.toMatch(/shell-secret|ep-shell/);
+    }
+  });
+
+  it("opens a local Postgres URL", async () => {
+    const opened: unknown[] = [];
+    const code = await runWaitlistCli({
+      argv: ["--list"],
+      env: {},
+      loadEnv: () => ({
+        files: [],
+        env: { DATABASE_URL: "postgres://owner@127.0.0.1:1/app" },
+      }),
+      openDb: async (target) => {
+        opened.push(target);
+        throw new Error("not opened");
+      },
+      closeDb,
+      log: () => {},
+      root: scratch,
+    });
+    expect(code).toBe(1);
+    expect(opened).toEqual([
+      { driver: "postgres", source: "DATABASE_URL", url: "postgres://owner@127.0.0.1:1/app" },
+    ]);
+  });
+});
+
 describe("tests and CI never open an app database", () => {
   for (const env of [
     { CI: "1" },

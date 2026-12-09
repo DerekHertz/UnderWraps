@@ -2,6 +2,7 @@
 // Postgres server: set TEST_POSTGRES_URL to a role that may CREATE DATABASE (CI runs one; see
 // README). Each test migrates a throwaway database and drops it afterwards.
 import { count, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
 import { families, members, users, waitlistEntries } from "@/db/schema";
@@ -80,6 +81,43 @@ describe.skipIf(!serverUrl)("the family cap on a real Postgres server", { timeou
       expect(await rows(db, waitlistEntries)).toBe(PEOPLE - CAP);
     });
   }
+
+  it("counts at READ COMMITTED, even where the database defaults to REPEATABLE READ", async () => {
+    // At REPEATABLE READ the snapshot comes from the transaction's first statement, before the cap
+    // lock, so two creates could both count CAP - 1 families and both insert.
+    const db = await fresh();
+    const [ann] = await people(db, 1);
+    const [{ name }] = (
+      await testDb!.pool.query<{ name: string }>("select current_database() as name")
+    ).rows;
+    await testDb!.pool.query(
+      `alter database "${name}" set default_transaction_isolation = 'repeatable read'`,
+    );
+
+    const client = await testDb!.connect();
+    expect((await client.query("show transaction_isolation")).rows[0]).toEqual({
+      transaction_isolation: "repeatable read",
+    });
+    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+    let seen: string | undefined;
+    (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+      const result = await query(...args);
+      const text = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string }).text;
+      if (seen === undefined && text && /pg_advisory_xact_lock/.test(text)) {
+        const shown = (await query("show transaction_isolation")) as {
+          rows: { transaction_isolation: string }[];
+        };
+        seen = shown.rows[0].transaction_isolation;
+      }
+      return result;
+    };
+
+    const result = await createFamilyWithOwner(drizzle({ client }) as unknown as Db, ann, "Ann", {
+      cap: CAP,
+    });
+    expect(result).toMatchObject({ status: "admitted", created: true });
+    expect(seen).toBe("read committed");
+  });
 
   it("never makes a joiner wait on the cap lock", async () => {
     const db = await fresh();

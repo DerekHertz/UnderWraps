@@ -169,11 +169,13 @@ export type CreateFamilyOptions = {
  * family, so a double-submitted form creates exactly one.
  *
  * Only while fewer than `cap` families exist, or for a user whose waitlist entry is approved;
- * anyone else gets a waitlist entry (one per user) instead. The count and the insert happen under
- * one advisory lock (FAMILY_CAP_LOCK), so concurrent creates are admitted one at a time and never
- * past the cap: READ COMMITTED gives each statement a snapshot taken after the lock was granted,
- * which includes every family the previous holder committed. A single INSERT ... SELECT ... WHERE
- * count < cap would not do: two of them can count the same snapshot and both insert.
+ * anyone else gets a waitlist entry (one per user) instead. A create that admits the user removes
+ * their entry in the same transaction, so an approval lets in one family only. The count and the
+ * insert happen under one advisory lock (FAMILY_CAP_LOCK), so concurrent creates are admitted one
+ * at a time and never past the cap: READ COMMITTED, set here rather than left to the database's
+ * default, gives each statement a snapshot taken after the lock was granted, which includes every
+ * family the previous holder committed. A single INSERT ... SELECT ... WHERE count < cap would not
+ * do: two of them can count the same snapshot and both insert.
  */
 export function createFamilyWithOwner(
   db: Db,
@@ -181,26 +183,38 @@ export function createFamilyWithOwner(
   name: string,
   { cap = FAMILY_CAP, id }: CreateFamilyOptions = {},
 ): Promise<CreateFamilyResult> {
-  return db.transaction(async (tx) => {
-    await lockUser(tx, user.id);
-    const existing = await familyOfUser(tx, user.id);
-    if (existing) return { status: "admitted", family: existing, created: false };
-    await tx.execute(sql`select pg_advisory_xact_lock(${FAMILY_CAP_LOCK}::bigint)`);
-    if (!(await mayCreateFamily(tx, user.id, cap))) {
-      await tx.insert(waitlistEntries).values({ userId: user.id }).onConflictDoNothing();
-      return { status: "waitlisted" };
-    }
-    const [family] = await tx
-      .insert(families)
-      .values({ id, name })
-      .returning({ id: families.id, name: families.name });
-    // Nobody else can see the family yet; the lock is for the rule (./lock.ts).
-    await lockFamily(tx, family.id, "membership");
-    const ownerId = await addAdult(tx, family.id, user);
-    await tx.update(families).set({ createdByMemberId: ownerId }).where(eq(families.id, family.id));
-    await tx.insert(invites).values({ familyId: family.id, createdByMemberId: ownerId });
-    return { status: "admitted", family, created: true };
-  });
+  return db.transaction(
+    async (tx): Promise<CreateFamilyResult> => {
+      await lockUser(tx, user.id);
+      const existing = await familyOfUser(tx, user.id);
+      if (existing) return { status: "admitted", family: existing, created: false };
+      await tx.execute(sql`select pg_advisory_xact_lock(${FAMILY_CAP_LOCK}::bigint)`);
+      if (!(await mayCreateFamily(tx, user.id, cap))) {
+        await tx.insert(waitlistEntries).values({ userId: user.id }).onConflictDoNothing();
+        return { status: "waitlisted" };
+      }
+      const [family] = await tx
+        .insert(families)
+        .values({ id, name })
+        .returning({ id: families.id, name: families.name });
+      // Nobody else can see the family yet; the lock is for the rule (./lock.ts).
+      await lockFamily(tx, family.id, "membership");
+      const ownerId = await addAdult(tx, family.id, user);
+      await tx
+        .update(families)
+        .set({ createdByMemberId: ownerId })
+        .where(eq(families.id, family.id));
+      await tx.insert(invites).values({ familyId: family.id, createdByMemberId: ownerId });
+      await leaveWaitlist(tx, user.id);
+      return { status: "admitted", family, created: true };
+    },
+    { isolationLevel: "read committed" },
+  );
+}
+
+/** Removes the user's waitlist entry, approved or not, once they are in a family. */
+async function leaveWaitlist(tx: Db, userId: string) {
+  await tx.delete(waitlistEntries).where(eq(waitlistEntries.userId, userId));
 }
 
 async function mayCreateFamily(tx: Db, userId: string, cap: number): Promise<boolean> {
@@ -225,7 +239,7 @@ export async function waitlistStatus(db: Db, userId: string): Promise<WaitlistSt
  * Joins the family the token opens. Running it again, or twice at once, ends in the same single
  * membership. The token is read again under the family lock, which every change to the family's
  * invites holds too, so a "Reset link" or a deletion that lands mid-join either waits for the join
- * or makes it see the token revoked.
+ * or makes it see the token revoked. A joiner who was on the waitlist comes off it.
  */
 export function joinByInvite(db: Db, user: FamilyUser, token: InviteToken): Promise<JoinDecision> {
   return db.transaction(async (tx) => {
@@ -236,6 +250,7 @@ export function joinByInvite(db: Db, user: FamilyUser, token: InviteToken): Prom
     const decision = decideJoin(invited, await familyOfUser(tx, user.id));
     if (decision.status !== "open") return decision;
     await addAdult(tx, decision.family.id, user);
+    await leaveWaitlist(tx, user.id);
     return { status: "member", family: decision.family };
   });
 }

@@ -3,14 +3,18 @@ import type { Db } from "@/db";
 import { members, users, waitlistEntries } from "@/db/schema";
 
 // The waitlist as `pnpm waitlist` (src/family/waitlist-cli.ts) sees it. Entries are written only by
-// createFamilyWithOwner (./store.ts); this reads them and approves them.
+// createFamilyWithOwner (./store.ts), and removed there or by joinByInvite once their user is in a
+// family; this reads them and approves them.
 
 export type WaitlistRow = {
   email: string | null;
   name: string | null;
   createdAt: Date;
   approvedAt: Date | null;
-  /** In a family by now: approved and created one, or joined one by invite. */
+  /**
+   * In a family by now, with the entry still there: only the previous release (mid-deploy, or
+   * after a rollback) creates or joins one without removing the entry.
+   */
   inFamily: boolean;
 };
 

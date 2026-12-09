@@ -94,6 +94,47 @@ describe("the cap", () => {
     expect(await tableCount(families)).toBe(CAP + 1);
     expect(await create(late, "Second")).toMatchObject({ status: "admitted", created: false });
     expect(await tableCount(families)).toBe(CAP + 1);
+    // The create used the approval up: the entry is gone with it.
+    expect(await waitlistStatus(db as unknown as Db, late.id)).toBe("none");
+    expect(await tableCount(waitlistEntries)).toBe(0);
+  });
+
+  /** An approved Late, whose create over a full cap admits them, and the family it made. */
+  async function approvedAndCreated() {
+    await fillCap();
+    const late = await person("Late");
+    await create(late);
+    await approveWaitlisted(db as unknown as Db, late.email!);
+    const { family } = await admitted(create(late));
+    const membership = (await membershipOfUser(db as unknown as Db, late.id))!;
+    return { late, family, memberId: membership.member.id };
+  }
+
+  it("lets an approval admit one family only: leaving it and asking again waits", async () => {
+    const { late, family, memberId } = await approvedAndCreated();
+    const ann = await person("Ann");
+    const token = (await activeInviteToken(db as unknown as Db, family.id))!;
+    await joinByInvite(db as unknown as Db, ann, token);
+    expect(await leaveFamily(db as unknown as Db, late.id, memberId, null)).toEqual({
+      status: "left",
+    });
+    expect(await tableCount(families)).toBe(CAP + 1);
+
+    expect(await create(late, "Again")).toEqual({ status: "waitlisted" });
+    expect(await tableCount(families)).toBe(CAP + 1);
+    expect(await waitlistStatus(db as unknown as Db, late.id)).toBe("waiting");
+  });
+
+  it("lets an approval admit one family only: deleting it and asking again waits", async () => {
+    const { late, family, memberId } = await approvedAndCreated();
+    expect(await leaveFamily(db as unknown as Db, late.id, memberId, family.name)).toEqual({
+      status: "family_deleted",
+    });
+    expect(await tableCount(families)).toBe(CAP);
+
+    expect(await create(late, "Again")).toEqual({ status: "waitlisted" });
+    expect(await tableCount(families)).toBe(CAP);
+    expect(await waitlistStatus(db as unknown as Db, late.id)).toBe("waiting");
   });
 
   it("gives a user who has a family that family back, even with the cap full", async () => {
@@ -119,6 +160,8 @@ describe("the cap", () => {
       family,
     });
     expect(await tableCount(families)).toBe(CAP);
+    // In a family now: the join removed Ben's waitlist entry.
+    expect(await waitlistStatus(db as unknown as Db, ben.id)).toBe("none");
   });
 
   it("frees a place when a family is deleted", async () => {
@@ -139,6 +182,8 @@ describe("the cap", () => {
 
     expect(await create(late)).toMatchObject({ status: "admitted", created: true });
     expect(await tableCount(families)).toBe(CAP);
+    // Admitted under the cap: their entry from the full cap is gone too.
+    expect(await waitlistStatus(db as unknown as Db, late.id)).toBe("none");
   });
 
   it("defaults to FAMILY_CAP, 35", async () => {
@@ -188,7 +233,12 @@ describe("approving", () => {
     await create(ann);
     await create(ben);
     await approveWaitlisted(db as unknown as Db, ann.email!);
-    await create(ann);
+    // This release removes the entry of anyone it lets into a family; the previous release, still
+    // serving mid-deploy or after a rollback, adds the membership and leaves the entry.
+    const [filler] = await db.select({ id: families.id }).from(families).limit(1);
+    await db
+      .insert(members)
+      .values({ familyId: filler.id, kind: "adult", userId: ann.id, displayName: "Ann" });
 
     const rows = await listWaitlist(db as unknown as Db);
     expect(rows.map((r) => [r.email, r.approvedAt !== null, r.inFamily])).toEqual([

@@ -50,7 +50,9 @@ export async function seedFamily(
       .values({ email: adult.email, name: adult.name })
       .returning();
     if (familyId === null) {
-      const result = await createFamilyWithOwner(db, user, input.family);
+      // Uncapped: one e2e server's database takes every spec's families, far more than FAMILY_CAP.
+      // The cap's own e2e seeds the cap server's families here, then asks past it with the default.
+      const result = await createFamilyWithOwner(db, user, input.family, { cap: Infinity });
       if (result.status !== "admitted") throw new Error("The family cap is full.");
       if (!result.created) throw new Error("The new user already had a family.");
       familyId = result.family.id;
