@@ -4,6 +4,7 @@ export default defineConfig({
   auth: false,
   branch: (branch) => {
     if (branch.isDefault) {
+      // Default branch: no overrides, uses project defaults
       return {};
     }
     if (!branch.exists) {
