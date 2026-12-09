@@ -84,11 +84,31 @@ function watchStorage(mine: string) {
   };
 }
 
-/** Whose the browser's session cookie is now: "" when signed out or the server can't say. */
+/** How long a check waits for the server, request and body, before it counts as no answer. */
+export const VIEWER_DEADLINE_MS = 5_000;
+
+/** Whose the browser's session cookie is now: "" when signed out or the server can't say in time. */
 async function currentViewer(): Promise<string> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Raced, not only aborted: an answer that ignores the abort still can't hold the check open.
+  const deadline = new Promise<string>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve("");
+    }, VIEWER_DEADLINE_MS);
+  });
+  try {
+    return await Promise.race([askViewer(controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function askViewer(signal: AbortSignal): Promise<string> {
   try {
     // Signed out, the proxy redirects to sign-in; not following it keeps that page's HTML out.
-    const response = await fetch(VIEWER_PATH, { cache: "no-store", redirect: "manual" });
+    const response = await fetch(VIEWER_PATH, { cache: "no-store", redirect: "manual", signal });
     if (!response.ok) return "";
     const { viewer } = (await response.json()) as { viewer?: unknown };
     return typeof viewer === "string" ? viewer : "";
@@ -99,37 +119,50 @@ async function currentViewer(): Promise<string> {
 
 /**
  * The same check without storage: the page is covered as the tab leaves view (or the browser's
- * back-forward cache takes it), and when it comes back, or its window takes focus, the server says
- * whose the session is now. The same viewer uncovers it; anyone else, a sign-out, or no answer
- * reloads it. A tab that never left view has nothing covered, and checks on focus.
+ * back-forward cache takes it), and again before every check: when it comes back, or its window
+ * takes focus. Then the server says whose the session is now. Only the answer to the latest check
+ * counts: the same viewer uncovers it; anyone else, a sign-out, or no answer in time reloads it,
+ * and the cover stays until the reload. Leaving view, or the page going away, drops the answers
+ * still to come. A window that only loses focus stays shown: it may still be in view beside another.
  */
 function askServer(mine: string) {
-  let asking = false;
+  // Counts checks; an answer counts only while its check is still the latest one.
+  let latest = 0;
+  // Once a reload has started, nothing shows the page again before it lands.
+  let reloading = false;
   const check = () => {
-    if (asking) return;
-    asking = true;
+    cover();
+    const ask = ++latest;
     void currentViewer().then((now) => {
-      asking = false;
-      if (now !== mine) reloadHidden();
-      else if (document.visibilityState === "visible") uncover();
+      if (ask !== latest) return;
+      if (now !== mine) {
+        reloading = true;
+        reloadHidden();
+      } else if (!reloading && document.visibilityState === "visible") uncover();
     });
   };
+  const leave = () => {
+    latest += 1;
+    cover();
+  };
   const onVisibility = () => {
-    if (document.visibilityState === "hidden") cover();
+    if (document.visibilityState === "hidden") leave();
     else check();
   };
   const onPageShow = (event: PageTransitionEvent) => {
     if (event.persisted) check();
   };
+  if (document.visibilityState === "hidden") cover();
   document.addEventListener("visibilitychange", onVisibility);
-  window.addEventListener("pagehide", cover);
+  window.addEventListener("pagehide", leave);
   window.addEventListener("pageshow", onPageShow);
   window.addEventListener("focus", check);
   return () => {
+    latest += 1;
     document.removeEventListener("visibilitychange", onVisibility);
-    window.removeEventListener("pagehide", cover);
+    window.removeEventListener("pagehide", leave);
     window.removeEventListener("pageshow", onPageShow);
     window.removeEventListener("focus", check);
-    uncover();
+    if (!reloading) uncover();
   };
 }

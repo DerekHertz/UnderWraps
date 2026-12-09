@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -370,8 +371,12 @@ describe("everything the recipient can call", () => {
 });
 
 const TEST_ONLY = "Test builds only (isSeedEnabled): a 404 in production, never the family's data.";
-const DEV_UI = "Design gallery (src/app/dev/gate.ts): a 404 in production, drawn from fixtures.";
-const AUTH = "Auth.js sign-in and sign-out: a redirect and a session cookie, from the auth tables.";
+const DEV_UI =
+  "Design gallery (src/app/dev/gate.ts): a 404 in a production build unless GIFT_DEV_UI=1 was " +
+  "set when it was built (the e2e suite only), drawn from fixtures.";
+const AUTH =
+  "Auth.js sign-in, sign-out and session JSON (/api/auth/session: her own id, name, email and " +
+  "image, src/auth/config.ts): a redirect, a session cookie, or her own account, from the auth tables.";
 
 /**
  * Every page, layout and route handler under src/app, and every exported server action, with the
@@ -394,17 +399,19 @@ const CODE: Record<string, { by: string[] } | { exempt: string }> = {
   "src/app/shopping/page.tsx": { by: ["shoppingTab"] },
   // Signed in, it redirects before rendering anything; signed out there is no recipient.
   "src/app/sign-in/page.tsx": { exempt: "Signed-out only: a signed-in viewer is redirected away." },
-  "src/app/api/auth/[...nextauth]/route.ts": { exempt: AUTH },
-  "src/app/api/health/route.ts": { by: ["GET /api/health"] },
-  "src/app/api/viewer/route.ts": { by: ["GET /api/viewer"] },
+  "src/app/api/auth/[...nextauth]/route.ts#GET": { exempt: AUTH },
+  "src/app/api/auth/[...nextauth]/route.ts#POST": { exempt: AUTH },
+  "src/app/api/health/route.ts#GET": { by: ["GET /api/health"] },
+  "src/app/api/viewer/route.ts#GET": { by: ["GET /api/viewer"] },
   "src/app/dev/layout.tsx": { exempt: DEV_UI },
-  "src/app/dev/img/[name]/route.ts": { exempt: DEV_UI },
+  "src/app/dev/img/[name]/route.ts#GET": { exempt: DEV_UI },
   "src/app/dev/ui/page.tsx": { exempt: DEV_UI },
   "src/app/dev/ui/import/page.tsx": { exempt: DEV_UI },
   "src/app/dev/ui/list/page.tsx": { exempt: DEV_UI },
   "src/app/dev/ui/owner/page.tsx": { exempt: DEV_UI },
   "src/app/test/my-claims/page.tsx": { exempt: TEST_ONLY },
-  "src/app/test/seed-family/route.ts": { exempt: TEST_ONLY },
+  "src/app/test/seed-family/route.ts#GET": { exempt: TEST_ONLY },
+  "src/app/test/seed-family/route.ts#POST": { exempt: TEST_ONLY },
   "src/app/test/seed-list/page.tsx": { exempt: TEST_ONLY },
   "src/account/actions.ts#renameSelfAction": { by: ["renameSelfAction(same name)"] },
   "src/auth/actions.ts#signInWithGoogle": { exempt: AUTH },
@@ -441,7 +448,6 @@ const CODE: Record<string, { by: string[] } | { exempt: string }> = {
 
 describe("every page, route and server action", () => {
   const ROOT = join(import.meta.dirname, "..", "..");
-  const rel = (path: string) => relative(ROOT, path).replaceAll("\\", "/");
 
   function files(dir: string): string[] {
     return readdirSync(dir).flatMap((name) => {
@@ -450,25 +456,98 @@ describe("every page, route and server action", () => {
     });
   }
 
-  const SRC = files(join(ROOT, "src")).filter(
-    (path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path),
-  );
   const ACTION_FILE = /^\s*["']use server["']/;
+  // Next serves page, layout and route files with any of its default page extensions.
+  const APP_FILE = /^(page|layout|route)\.[jt]sx?$/;
+  const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]);
 
-  function enumerated(): string[] {
-    const routes = SRC.filter((path) => /[\\/]src[\\/]app[\\/]/.test(path))
-      .filter((path) => /^(page\.tsx|layout\.tsx|route\.ts)$/.test(path.split(/[\\/]/).pop()!))
-      .map(rel);
-    const actions = SRC.filter((path) => ACTION_FILE.test(readFileSync(path, "utf8"))).flatMap(
-      (path) =>
-        [
-          ...readFileSync(path, "utf8").matchAll(
-            /^export (?:async function|const|function) (\w+)/gm,
-          ),
-        ].map(([, name]) => `${rel(path)}#${name}`),
+  /** Every source file under `root`/src that isn't a test. */
+  function sourcesUnder(root: string): string[] {
+    return files(join(root, "src")).filter(
+      (path) => /\.[jt]sx?$/.test(path) && !/\.test\.[jt]sx?$/.test(path),
     );
-    return [...routes, ...actions].sort();
   }
+
+  /**
+   * The names `path` exports at run time, as the TypeScript parser reads them: declarations,
+   * destructured consts, `export { a as b }`, re-exports and `export default`. `export *` is "*",
+   * since its names can't be listed from here. Types aren't exported at run time.
+   */
+  function exportsOf(path: string): string[] {
+    const kind = /x$/.test(path)
+      ? ts.ScriptKind.TSX
+      : /js$/.test(path)
+        ? ts.ScriptKind.JS
+        : ts.ScriptKind.TS;
+    const file = ts.createSourceFile(
+      path,
+      readFileSync(path, "utf8"),
+      ts.ScriptTarget.Latest,
+      false,
+      kind,
+    );
+    const names: string[] = [];
+    const bound = (name: ts.BindingName) => {
+      if (ts.isIdentifier(name)) names.push(name.text);
+      else
+        for (const element of name.elements)
+          if (!ts.isOmittedExpression(element)) bound(element.name);
+    };
+    for (const statement of file.statements) {
+      if (ts.isExportAssignment(statement)) names.push("default");
+      else if (ts.isExportDeclaration(statement)) {
+        if (statement.isTypeOnly) continue;
+        const clause = statement.exportClause;
+        if (!clause) names.push("*");
+        else if (ts.isNamespaceExport(clause)) names.push(clause.name.text);
+        else
+          for (const element of clause.elements)
+            if (!element.isTypeOnly) names.push(element.name.text);
+      } else if (ts.canHaveModifiers(statement)) {
+        const modifiers = ts.getModifiers(statement) ?? [];
+        if (!modifiers.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+        if (modifiers.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) continue;
+        if (modifiers.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)) names.push("default");
+        else if (ts.isVariableStatement(statement)) {
+          for (const declaration of statement.declarationList.declarations) bound(declaration.name);
+        } else if (
+          (ts.isFunctionDeclaration(statement) ||
+            ts.isClassDeclaration(statement) ||
+            ts.isEnumDeclaration(statement)) &&
+          statement.name
+        ) {
+          names.push(statement.name.text);
+        }
+      }
+    }
+    return names;
+  }
+
+  /**
+   * Every page and layout under `root`/src/app, each route handler by the HTTP methods its file
+   * exports (a new method on an old route is a new surface), and every server action.
+   */
+  function enumerated(root = ROOT): string[] {
+    const rel = (path: string) => relative(root, path).replaceAll("\\", "/");
+    const src = sourcesUnder(root);
+    const app = src
+      .filter((path) => /[\\/]src[\\/]app[\\/]/.test(path))
+      .filter((path) => APP_FILE.test(path.split(/[\\/]/).pop()!));
+    const pages = app.filter((path) => !/[\\/]route\.[jt]sx?$/.test(path)).map(rel);
+    const routes = app
+      .filter((path) => /[\\/]route\.[jt]sx?$/.test(path))
+      .flatMap((path) =>
+        exportsOf(path)
+          .filter((name) => HTTP_METHODS.has(name) || name === "*")
+          .map((method) => `${rel(path)}#${method}`),
+      );
+    const actions = src
+      .filter((path) => ACTION_FILE.test(readFileSync(path, "utf8")))
+      .flatMap((path) => exportsOf(path).map((name) => `${rel(path)}#${name}`));
+    return [...pages, ...routes, ...actions].sort();
+  }
+  const SRC = sourcesUnder(ROOT);
+  const rel = (path: string) => relative(ROOT, path).replaceAll("\\", "/");
 
   /** `file`'s source and that of every module it imports by a relative path, transitively. */
   function reached(file: string, seen = new Set<string>()): string {
@@ -477,7 +556,7 @@ describe("every page, route and server action", () => {
     const source = readFileSync(file, "utf8");
     const imports = [...source.matchAll(/from "(\.{1,2}\/[^"]+)"/g)]
       .map(([, spec]) => resolve(dirname(file), spec))
-      .map((base) => [`${base}.tsx`, `${base}.ts`].find(existsSync))
+      .map((base) => [".tsx", ".ts", ".jsx", ".js"].map((ext) => base + ext).find(existsSync))
       .filter((path): path is string => path !== undefined);
     return [source, ...imports.map((path) => reached(path, seen))].join("\n");
   }
@@ -487,6 +566,70 @@ describe("every page, route and server action", () => {
 
   it("lists each one, so a new one fails here until it is compared or exempted", () => {
     expect(Object.keys(CODE).sort()).toEqual(enumerated());
+  });
+
+  it("finds every way Next serves a page or a route, and every way a file exports an action", () => {
+    const root = mkdtempSync(join(tmpdir(), "surfaces-"));
+    const put = (path: string, code: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), code);
+    };
+    try {
+      put("src/app/a/page.jsx", "export default function A() { return null; }");
+      put("src/app/b/layout.js", "export default function B({ children }) { return children; }");
+      put("src/app/c/page.ts", "export default function C() { return null; }");
+      put("src/app/c/page.test.tsx", "export default function T() { return null; }");
+      put(
+        "src/app/api/x/route.ts",
+        'export async function GET() {}\nexport const POST = handler;\nexport const dynamic = "force-dynamic";',
+      );
+      put("src/app/api/y/route.js", "export const { GET, POST } = handlers;");
+      put(
+        "src/app/api/z/route.tsx",
+        "async function PUT() {}\nconst helper = PUT;\nexport { PUT, helper as DELETE };",
+      );
+      put(
+        "src/act/one.ts",
+        [
+          '"use server";',
+          "async function hidden() {}",
+          "export { hidden };",
+          'export { renamed as visible } from "./two";',
+          'export { other } from "./three";',
+          "export default async function main() {}",
+          "export type T = string;",
+        ].join("\n"),
+      );
+      put("src/act/star.js", '"use server";\nexport * from "./x";');
+      put(
+        "src/act/four.ts",
+        "'use server'\nexport const { a, b: c } = x;\nexport async function d() {}",
+      );
+      put("src/act/five.test.ts", '"use server";\nexport async function z() {}');
+      expect(enumerated(root)).toEqual(
+        [
+          "src/act/four.ts#a",
+          "src/act/four.ts#c",
+          "src/act/four.ts#d",
+          "src/act/one.ts#default",
+          "src/act/one.ts#hidden",
+          "src/act/one.ts#other",
+          "src/act/one.ts#visible",
+          "src/act/star.js#*",
+          "src/app/a/page.jsx",
+          "src/app/api/x/route.ts#GET",
+          "src/app/api/x/route.ts#POST",
+          "src/app/api/y/route.js#GET",
+          "src/app/api/y/route.js#POST",
+          "src/app/api/z/route.tsx#DELETE",
+          "src/app/api/z/route.tsx#PUT",
+          "src/app/b/layout.js",
+          "src/app/c/page.ts",
+        ].sort(),
+      );
+    } finally {
+      rmSync(root, { recursive: true });
+    }
   });
 
   it("declares server actions only at the top of a file", () => {
@@ -505,13 +648,14 @@ describe("every page, route and server action", () => {
     expect(entry.by.length).toBeGreaterThan(0);
     for (const name of entry.by) {
       expect(called, name).toContain(name);
-      const [file, action] = unit.split("#");
-      if (action) {
+      const [file, exported] = unit.split("#");
+      if (/\/route\.[jt]sx?$/.test(file)) {
+        // The call is that method of the route.
+        const path = file.replace(/^src\/app/, "").replace(/\/route\.[jt]sx?$/, "");
+        expect(name).toBe(`${exported} ${path}`);
+      } else if (exported) {
         // The call is the action itself.
-        expect(name.match(/^\w+/)?.[0], name).toBe(action);
-      } else if (file.endsWith("/route.ts")) {
-        const path = file.replace(/^src\/app/, "").replace(/\/route\.ts$/, "");
-        expect(name).toBe(`GET ${path}`);
+        expect(name.match(/^\w+/)?.[0], name).toBe(exported);
       } else {
         // The page, or a module it imports, calls the loader.
         const loader = name.match(/^\w+/)![0];
@@ -602,7 +746,7 @@ describe("the only path to off-list gifts", () => {
 
   function namesTheTable(path: string): boolean {
     return words(path).some(
-      (word) => word.includes("off_list_gifts") || /\boffListGifts\b/.test(word),
+      (word) => word.toLowerCase().includes("off_list_gifts") || /\boffListGifts\b/.test(word),
     );
   }
 
@@ -628,6 +772,9 @@ describe("the only path to off-list gifts", () => {
     expect(probe("db.execute(sql`select * from off_list_gifts`);")).toBe(true);
     expect(probe("const t = `delete from ${schema}.off_list_gifts where id = ${id}`;")).toBe(true);
     expect(probe('await client.query("SELECT title FROM off_list_gifts");', "mjs")).toBe(true);
+    // SQL doesn't care about case.
+    expect(probe('await client.query("SELECT title FROM OFF_LIST_GIFTS");', "mjs")).toBe(true);
+    expect(probe("db.execute(sql`delete from public.Off_List_Gifts`);")).toBe(true);
     expect(probe("const { offListGifts } = schema;")).toBe(true);
     expect(probe('const rows = schema["offListGifts"];')).toBe(true);
     expect(probe("export const x = <p>{schema.offListGifts.title}</p>;", "tsx")).toBe(true);

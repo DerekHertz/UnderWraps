@@ -154,15 +154,24 @@ function blockStorage() {
 
 /** `tab` goes into the background and comes back, as when its person switches to it again. */
 async function leaveAndReturn(tab: Page) {
-  await tab.evaluate(async () => {
-    const goes = (state: DocumentVisibilityState) => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
-      document.dispatchEvent(new Event("visibilitychange"));
-    };
-    goes("hidden");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    goes("visible");
-  });
+  try {
+    await tab.evaluate(async () => {
+      const goes = (state: DocumentVisibilityState) => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => state,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      };
+      goes("hidden");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      goes("visible");
+    });
+  } catch (error) {
+    // The guard may already be reloading the tab (its check on focus can answer first), which
+    // ends this script with the page. What the tab shows after is asserted by the caller.
+    if (!/Execution context was destroyed/.test(String(error))) throw error;
+  }
 }
 
 test("a tab left open for someone else never shows the gift, or a claim, to its recipient", async ({

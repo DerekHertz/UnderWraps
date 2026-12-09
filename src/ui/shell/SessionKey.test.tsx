@@ -244,3 +244,221 @@ describe("SessionKey with storage blocked (DER-90)", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 });
+
+/** A server answer the test hands back when it chooses, to order answers against tab changes. */
+function answerLater() {
+  let answer!: (viewer: string) => void;
+  const response = new Promise<Response>((resolve) => {
+    answer = (viewer) => resolve(Response.json({ viewer }));
+  });
+  return { response, answer };
+}
+
+/** The server answers each request with the next of `answers`, in the order they were asked. */
+function serverAnswersLater(count: number) {
+  const answers = Array.from({ length: count }, answerLater);
+  let asked = 0;
+  const fetchMock = vi.fn(async () => answers[asked++].response);
+  vi.stubGlobal("fetch", fetchMock);
+  return { fetchMock, answers };
+}
+
+/** Lets every settled answer run its callbacks. */
+async function settle() {
+  await act(async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  });
+}
+
+describe("SessionKey with storage blocked: answers that come late (DER-90 review 2)", () => {
+  beforeEach(() => {
+    blockStorage();
+  });
+
+  it("trusts only the answer to the latest check: an older one never uncovers the page", async () => {
+    // Ben's tab asks; it goes to the background before the answer, Ann signs in elsewhere, and
+    // the tab comes back. The first answer, for Ben, arrives last of all its checks' answers.
+    const { fetchMock, answers } = serverAnswersLater(2);
+    render(<SessionKey viewer="key-ben" />);
+    tabGoes("hidden");
+    tabGoes("visible");
+    tabGoes("hidden");
+    tabGoes("visible");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    answers[0].answer("key-ben");
+    await settle();
+    expect(covered()).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
+    answers[1].answer("key-ann");
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(covered()).toBe(true);
+  });
+
+  it("drops an answer that arrives after the tab left view again", async () => {
+    const { answers } = serverAnswersLater(1);
+    render(<SessionKey viewer="key-ann" />);
+    tabGoes("hidden");
+    tabGoes("visible");
+    tabGoes("hidden");
+    answers[0].answer("key-ben");
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(covered()).toBe(true);
+  });
+
+  it("does nothing with an answer that arrives after its page went away", async () => {
+    const { answers } = serverAnswersLater(2);
+    const { unmount } = render(<SessionKey viewer="key-ann" />);
+    tabGoes("hidden");
+    tabGoes("visible");
+    unmount();
+    expect(covered()).toBe(false);
+    answers[0].answer("key-ben");
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(covered()).toBe(false);
+  });
+
+  it("keeps the page covered once its reload has started", async () => {
+    const { answers } = serverAnswersLater(2);
+    const { unmount } = render(<SessionKey viewer="key-ann" />);
+    act(() => {
+      window.dispatchEvent(new FocusEvent("focus"));
+    });
+    answers[0].answer("key-ben");
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+    // A later check, or the page going away, never shows it again before the reload lands.
+    act(() => {
+      window.dispatchEvent(new FocusEvent("focus"));
+    });
+    answers[1].answer("key-ann");
+    await settle();
+    expect(covered()).toBe(true);
+    unmount();
+    expect(covered()).toBe(true);
+  });
+
+  it("covers the page before a check on focus, and uncovers it for the same viewer", async () => {
+    const { answers } = serverAnswersLater(1);
+    render(<SessionKey viewer="key-ann" />);
+    expect(covered()).toBe(false);
+    act(() => {
+      window.dispatchEvent(new FocusEvent("focus"));
+    });
+    expect(covered()).toBe(true);
+    answers[0].answer("key-ann");
+    await settle();
+    expect(covered()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("covers the page before a check on a return from the back-forward cache", () => {
+    serverAnswersLater(1);
+    render(<SessionKey viewer="key-ann" />);
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(covered()).toBe(true);
+  });
+
+  it("covers a page whose guard starts while the tab is in the background", () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    serverAnswersLater(1);
+    render(<SessionKey viewer="key-ann" />);
+    expect(covered()).toBe(true);
+  });
+
+  it("leaves the page shown when its window only loses focus", () => {
+    const fetchMock = serverSays("key-ann");
+    render(<SessionKey viewer="key-ann" />);
+    act(() => {
+      window.dispatchEvent(new FocusEvent("blur"));
+    });
+    expect(covered()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("SessionKey with storage blocked: a server that doesn't answer (DER-90 review 2)", () => {
+  beforeEach(() => {
+    blockStorage();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A request that never answers unless its signal aborts it, as fetch does. */
+  function serverHangs() {
+    const fetchMock = vi.fn(
+      (_path: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("gives up after its deadline and reloads the page, still covered", async () => {
+    const fetchMock = serverHangs();
+    render(<SessionKey viewer="key-ann" />);
+    tabGoes("hidden");
+    tabGoes("visible");
+    expect(fetchMock).toHaveBeenCalledWith(
+      VIEWER_PATH,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_900);
+    });
+    expect(reload).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(covered()).toBe(true);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  });
+
+  it("gives up on an answer whose body never arrives", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, json: () => new Promise(() => {}) }) as Response),
+    );
+    render(<SessionKey viewer="key-ann" />);
+    tabGoes("hidden");
+    tabGoes("visible");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_100);
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again on the next return while an earlier request still hangs", async () => {
+    const fetchMock = vi.fn(
+      (() => {
+        let calls = 0;
+        return async () => {
+          calls += 1;
+          if (calls === 1) return new Promise<Response>(() => {});
+          return Response.json({ viewer: "key-ann" });
+        };
+      })(),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SessionKey viewer="key-ann" />);
+    tabGoes("hidden");
+    tabGoes("visible");
+    tabGoes("hidden");
+    tabGoes("visible");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(covered()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
