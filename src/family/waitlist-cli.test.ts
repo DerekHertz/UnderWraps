@@ -66,10 +66,16 @@ async function cli(
     env = {},
     files = [],
     dataDir,
-  }: { env?: Record<string, string | undefined>; files?: EnvFile[]; dataDir?: string } = {},
+    open = openExistingDb,
+  }: {
+    env?: Record<string, string | undefined>;
+    files?: EnvFile[];
+    dataDir?: string;
+    open?: typeof openExistingDb;
+  } = {},
 ) {
   const lines: string[] = [];
-  const openDb = vi.fn(openExistingDb);
+  const openDb = vi.fn(open);
   const loadEnv = vi.fn(() => ({
     files,
     env: Object.assign(
@@ -151,6 +157,10 @@ describe("arguments", () => {
       ["--list", "--approve", "a@example.test"],
       ["--list", "--list"],
       ["--apply"],
+      ["--approve", "a@example.test", "--fingerprint"],
+      ["--approve", "a@example.test", "--fingerprint", "--production"],
+      ["--approve", "a@example.test", "--fingerprint", "abc", "--fingerprint", "abc"],
+      ["--list", "--fingerprint", "0123456789"],
     ]) {
       const { code, out, loadEnv } = await cli(argv);
       expect(code, argv.join(" ")).toBe(2);
@@ -189,6 +199,83 @@ describe("--production reads only .env.production.local, or refuses", () => {
     });
     expect(code).toBe(2);
     expect(openDb).not.toHaveBeenCalled();
+  });
+});
+
+describe("--production --approve needs the fingerprint --list printed (#118 review, round 2)", () => {
+  const PRODUCTION_FILE = { name: ".env.production.local", env: { DATABASE_URL: FILE_URL } };
+
+  /** A production run whose "Postgres" is the throwaway PGlite directory, as the server answers. */
+  const production = (argv: string[], dataDir: string) =>
+    cli(["--production", ...argv], {
+      files: [PRODUCTION_FILE],
+      open: async () => drizzle({ client: new PGlite(dataDir) }) as unknown as Db,
+    });
+
+  async function listedFingerprint(dataDir: string) {
+    const listed = await production(["--list"], dataDir);
+    expect(listed.code).toBe(0);
+    return /^Connected: .* \(fingerprint ([0-9a-f]{10})\)$/m.exec(listed.out)![1];
+  }
+
+  it("refuses without --fingerprint, before opening anything, and says to list first", async () => {
+    const { dataDir, ann } = await waitlistDir("production-no-fingerprint");
+    const { code, out, openDb, loadEnv } = await production(
+      ["--approve", "ann@example.test"],
+      dataDir,
+    );
+    expect(code).toBe(2);
+    expect(out).toContain("--fingerprint");
+    expect(out).toContain("pnpm waitlist --production --list");
+    expect(loadEnv).not.toHaveBeenCalled();
+    expect(openDb).not.toHaveBeenCalled();
+    expect(await inspect(dataDir, (db) => waitlistStatus(db, ann.id))).toBe("waiting");
+  });
+
+  it("refuses a fingerprint that isn't the connected database's, with nothing written", async () => {
+    const { dataDir, ann } = await waitlistDir("production-wrong-fingerprint");
+    const listed = await listedFingerprint(dataDir);
+    const other = listed.replace(/^./, (c) => (c === "0" ? "1" : "0"));
+    const { code, out, openDb } = await production(
+      ["--approve", "ann@example.test", "--fingerprint", other],
+      dataDir,
+    );
+    expect(code).toBe(2);
+    expect(openDb).toHaveBeenCalled();
+    expect(out).toContain(`--fingerprint ${other} isn't the connected database's`);
+    expect(out).toContain("pnpm waitlist --production --list");
+    expect(out).not.toContain("Approved");
+    expect(await inspect(dataDir, (db) => waitlistStatus(db, ann.id))).toBe("waiting");
+  });
+
+  it("approves with the fingerprint --list printed for that database", async () => {
+    const { dataDir, ann } = await waitlistDir("production-fingerprint");
+    const fingerprint = await listedFingerprint(dataDir);
+    const { code, out } = await production(
+      ["--approve", "ann@example.test", "--fingerprint", fingerprint],
+      dataDir,
+    );
+    expect(code).toBe(0);
+    expect(out).toContain(`(fingerprint ${fingerprint})`);
+    expect(out).toContain("Approved: they can start a family now");
+    expect(await inspect(dataDir, (db) => waitlistStatus(db, ann.id))).toBe("approved");
+  });
+
+  it("checks a --fingerprint given locally too, but doesn't need one", async () => {
+    const { dataDir, ann } = await waitlistDir("local-fingerprint");
+    const wrong = await cli(["--approve", "ann@example.test", "--fingerprint", "0000000000"], {
+      dataDir,
+    });
+    expect(wrong.code).toBe(2);
+    expect(wrong.out).toContain("isn't the connected database's");
+    expect(await inspect(dataDir, (db) => waitlistStatus(db, ann.id))).toBe("waiting");
+
+    const fingerprint = /PGlite \(fingerprint ([0-9a-f]{10})\)/.exec(wrong.out)![1];
+    const right = await cli(["--approve", "ann@example.test", "--fingerprint", fingerprint], {
+      dataDir,
+    });
+    expect(right.code).toBe(0);
+    expect(await inspect(dataDir, (db) => waitlistStatus(db, ann.id))).toBe("approved");
   });
 });
 

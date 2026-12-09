@@ -22,30 +22,48 @@ import { approveWaitlisted, listWaitlist, type ApproveResult } from "./waitlist"
 // database as `pnpm backfill:previews` does (src/links/backfill-cli.ts): local unless
 // --production, which reads only .env.production.local; never under a test or CI run; never
 // migrating; and it prints the server's own "Connected:" answer before reading or writing. One
-// rule more: without --production, a Postgres DATABASE_URL must name this computer.
+// rule more: without --production, a Postgres DATABASE_URL must name this computer. And a
+// production approval names the database it means to write: --fingerprint, as --list printed it.
 
-export const USAGE = "Usage: pnpm waitlist [--production] (--list | --approve <email>)";
+export const USAGE =
+  "Usage: pnpm waitlist [--production] (--list | --approve <email> [--fingerprint <fingerprint>])";
 
 export type WaitlistCliDeps = Pick<
   BackfillDeps,
   "argv" | "env" | "loadEnv" | "openDb" | "closeDb" | "log" | "migrationsFolder" | "root"
 >;
 
-type Args = { production: boolean } & ({ command: "list" } | { command: "approve"; email: string });
+type Args = { production: boolean } & (
+  | { command: "list" }
+  /** `fingerprint`: the database the approval is meant for, as --list printed it. */
+  | { command: "approve"; email: string; fingerprint?: string }
+);
 
 function parseArgs(argv: string[]): Args | null {
   let production = false;
   let command: Args | null = null;
+  let fingerprint: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--production") production = true;
     else if (arg === "--list" && !command) command = { production, command: "list" };
     else if (arg === "--approve" && !command && /^[^\s@]+@[^\s@]+$/.test(argv[i + 1] ?? "")) {
       command = { production, command: "approve", email: argv[++i] };
+    } else if (
+      arg === "--fingerprint" &&
+      fingerprint === undefined &&
+      /^\w+$/.test(argv[i + 1] ?? "")
+    ) {
+      fingerprint = argv[++i];
     } else return null;
   }
-  return command && { ...command, production };
+  if (command?.command === "approve") return { ...command, production, fingerprint };
+  return command && fingerprint === undefined ? { ...command, production } : null;
 }
+
+const LIST_FIRST =
+  "Run `pnpm waitlist --production --list` first, check its Connected: line (database, role, " +
+  "Neon branch) is production's, and pass the fingerprint it prints: --fingerprint <fingerprint>.";
 
 const APPROVE_MESSAGES: Record<ApproveResult, string> = {
   approved: "Approved: they can start a family now, whatever the count.",
@@ -79,6 +97,10 @@ export async function runWaitlistCli(deps: WaitlistCliDeps): Promise<number> {
     deps.log(`Unknown or incomplete arguments. ${USAGE}`);
     return 2;
   }
+  if (args.command === "approve" && args.production && args.fingerprint === undefined) {
+    deps.log(`--production --approve needs --fingerprint. ${LIST_FIRST} Nothing was opened.`);
+    return 2;
+  }
   const marker = testRunMarker(deps.env);
   if (marker) {
     deps.log(`Refusing to run under ${marker}: tests and CI never open an app database.`);
@@ -103,10 +125,11 @@ export async function runWaitlistCli(deps: WaitlistCliDeps): Promise<number> {
     deps.log(error instanceof Refusal ? error.message : `Waitlist stopped: ${describe(error)}.`);
     return 2;
   }
+  let fingerprint = target.driver === "pglite" ? pgliteFingerprint(target.dataDir) : null;
   deps.log(
     target.driver === "postgres"
       ? `Database: Postgres from ${target.source}`
-      : `Database: local PGlite (fingerprint ${pgliteFingerprint(target.dataDir)})`,
+      : `Database: local PGlite (fingerprint ${fingerprint})`,
   );
 
   let db: Db | undefined;
@@ -119,6 +142,17 @@ export async function runWaitlistCli(deps: WaitlistCliDeps): Promise<number> {
           `${JSON.stringify(server.role)}, schema ${server.schema}` +
           (server.branch ? `, Neon branch ${JSON.stringify(server.branch)}` : "") +
           ` (fingerprint ${server.fingerprint})`,
+      );
+      fingerprint = server.fingerprint;
+    }
+    if (
+      args.command === "approve" &&
+      args.fingerprint !== undefined &&
+      args.fingerprint !== fingerprint
+    ) {
+      throw new Refusal(
+        `Refusing to approve: --fingerprint ${args.fingerprint} isn't the connected database's. ` +
+          `${LIST_FIRST} Nothing was written.`,
       );
     }
     const tag = await checkSchema(db, deps.migrationsFolder ?? MIGRATIONS_FOLDER);

@@ -1,6 +1,7 @@
-// `pnpm waitlist [--production] (--list | --approve <email>)` (DER-89): lists the family-cap
-// waitlist, or lets one waitlisted user start a family past the cap. See docs/deploy.md,
-// "Family cap and waitlist".
+// `pnpm waitlist [--production] (--list | --approve <email> [--fingerprint <fingerprint>])`
+// (DER-89): lists the family-cap waitlist, or lets one waitlisted user start a family past the
+// cap. A production approval needs --fingerprint, the one --list printed on its Connected: line,
+// and refuses unless it is the connected database's. See docs/deploy.md, "Family cap and waitlist".
 //
 // Runs src/family/waitlist-cli.ts under tsx with the react-server condition, as
 // scripts/backfill-previews.mjs does, so it shares that script's database checks: it loads the

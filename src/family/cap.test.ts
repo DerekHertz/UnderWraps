@@ -12,6 +12,7 @@ import {
   joinByInvite,
   leaveFamily,
   membershipOfUser,
+  removeMember,
   waitlistStatus,
   type FamilyUser,
 } from "./store";
@@ -135,6 +136,77 @@ describe("the cap", () => {
     expect(await create(late, "Again")).toEqual({ status: "waitlisted" });
     expect(await tableCount(families)).toBe(CAP);
     expect(await waitlistStatus(db as unknown as Db, late.id)).toBe("waiting");
+  });
+
+  /**
+   * Late, approved, let into a family by the previous release (mid-deploy, or after a rollback),
+   * which adds the membership and leaves the approved entry behind. `ownFamily` has them start
+   * their own family past a full cap, as that release's uncapped create would; otherwise they join
+   * the first filler's family.
+   */
+  async function staleApproval({ ownFamily }: { ownFamily: boolean }) {
+    await fillCap();
+    const late = await person("Late");
+    await create(late);
+    await approveWaitlisted(db as unknown as Db, late.email!);
+    const [filler] = await db.select().from(families).orderBy(families.createdAt).limit(1);
+    const [family] = ownFamily
+      ? await db.insert(families).values({ name: "Lates" }).returning()
+      : [filler];
+    const [member] = await db
+      .insert(members)
+      .values({ familyId: family.id, kind: "adult", userId: late.id, displayName: "Late" })
+      .returning();
+    expect(await waitlistStatus(db as unknown as Db, late.id)).toBe("approved");
+    return { late, family, memberId: member.id };
+  }
+
+  it("removes a stale approval when its user leaves: asking again waits", async () => {
+    const { late, memberId } = await staleApproval({ ownFamily: false });
+    expect(await leaveFamily(db as unknown as Db, late.id, memberId, null)).toEqual({
+      status: "left",
+    });
+    expect(await waitlistStatus(db as unknown as Db, late.id)).toBe("none");
+
+    expect(await create(late, "Again")).toEqual({ status: "waitlisted" });
+    expect(await tableCount(families)).toBe(CAP);
+  });
+
+  it("removes a stale approval when its user deletes their family: asking again waits", async () => {
+    const { late, family, memberId } = await staleApproval({ ownFamily: true });
+    expect(await tableCount(families)).toBe(CAP + 1);
+    expect(await leaveFamily(db as unknown as Db, late.id, memberId, family.name)).toEqual({
+      status: "family_deleted",
+    });
+    expect(await waitlistStatus(db as unknown as Db, late.id)).toBe("none");
+
+    expect(await create(late, "Again")).toEqual({ status: "waitlisted" });
+    expect(await tableCount(families)).toBe(CAP);
+  });
+
+  it("removes a stale approval when its user is removed: asking again waits", async () => {
+    const { late, family, memberId } = await staleApproval({ ownFamily: false });
+    const [owner] = await db
+      .select({ id: members.id })
+      .from(members)
+      .where(eq(members.familyId, family.id))
+      .orderBy(members.createdAt)
+      .limit(1);
+    expect(
+      await removeMember(db as unknown as Db, { id: owner.id, familyId: family.id }, memberId),
+    ).toEqual({ status: "removed" });
+    expect(await waitlistStatus(db as unknown as Db, late.id)).toBe("none");
+
+    expect(await create(late, "Again")).toEqual({ status: "waitlisted" });
+    expect(await tableCount(families)).toBe(CAP);
+  });
+
+  it("leaves other users' entries alone when someone leaves", async () => {
+    const { late, memberId } = await staleApproval({ ownFamily: false });
+    const waiting = await person("Waiting");
+    expect(await create(waiting)).toEqual({ status: "waitlisted" });
+    await leaveFamily(db as unknown as Db, late.id, memberId, null);
+    expect(await waitlistStatus(db as unknown as Db, waiting.id)).toBe("waiting");
   });
 
   it("gives a user who has a family that family back, even with the cap full", async () => {

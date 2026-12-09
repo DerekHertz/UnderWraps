@@ -212,7 +212,11 @@ export function createFamilyWithOwner(
   );
 }
 
-/** Removes the user's waitlist entry, approved or not, once they are in a family. */
+/**
+ * Removes the user's waitlist entry, approved or not, once they are in a family or have just lost
+ * their membership. The second is for an entry the previous release left behind when it let them
+ * in (mid-deploy, or after a rollback): kept, its approval would admit them again past a full cap.
+ */
 async function leaveWaitlist(tx: Db, userId: string) {
   await tx.delete(waitlistEntries).where(eq(waitlistEntries.userId, userId));
 }
@@ -283,7 +287,9 @@ export function rotateInvite(
 // Leaving and removing (#50). Both delete one adult's member row, and the database cascades the
 // rest: their list, its wishes and the claims on them, the claims they made (which frees those
 // wishes), their kid_managers links and the invite links they made. Deleting a family cascades to
-// everything in it. Left or removed people can come back through a current invite link.
+// everything in it. Left or removed people can come back through a current invite link. Whoever
+// loses their membership (the adult leaving or removed, or the last adult deleting the family)
+// also loses their waitlist entry, in the same transaction (leaveWaitlist).
 
 /** A kid whose only manager is the adult leaving or being removed. */
 export type BlockingKid = { id: MemberId; displayName: string };
@@ -418,7 +424,10 @@ export function leaveFamily(
       if (!confirmsFamilyName(confirmName, family.name)) {
         return { status: "confirm_family_delete", family: { id: family.id, name: family.name } };
       }
-      if (await deleteFamilyIfAlone(tx, family.id, me.id)) return { status: "family_deleted" };
+      if (await deleteFamilyIfAlone(tx, family.id, me.id)) {
+        await leaveWaitlist(tx, userId);
+        return { status: "family_deleted" };
+      }
       // A join on the previous release committed while we waited: leave the way we would have if
       // it had come first. The FOR UPDATE now held keeps anyone else from joining until we commit.
       adults = await adultsOf(tx, family.id);
@@ -434,6 +443,7 @@ export function leaveFamily(
         .where(eq(families.id, family.id));
     }
     await tx.delete(members).where(eq(members.id, me.id));
+    await leaveWaitlist(tx, userId);
     return { status: "left" };
   });
   return orRetry(leave);
@@ -503,7 +513,12 @@ export async function removeMember(
     if (!(await isAdultOf(tx, family.id, targetId))) return { status: "not_found" } as const;
     const kids = await kidsOnlyManagedBy(tx, targetId);
     if (kids.length > 0) return { status: "blocked", kids } as const;
-    await tx.delete(members).where(eq(members.id, targetId));
+    const [removed] = await tx
+      .delete(members)
+      .where(eq(members.id, targetId))
+      .returning({ userId: members.userId });
+    // An adult (isAdultOf above), so they have a user.
+    await leaveWaitlist(tx, removed.userId!);
     return { status: "removed" } as const;
   });
   return (await orRetry(remove)) ?? { status: "not_found" };

@@ -66,11 +66,19 @@ export async function runSeed(env: SeedEnv, db: Db): Promise<SeedSummary> {
   return seedDemoFamily(db);
 }
 
+/**
+ * READ COMMITTED, set here as createFamilyWithOwner sets it: the seed creates its family through
+ * that function inside this transaction, where its own isolation option is ignored (a nested
+ * transaction is a savepoint).
+ */
 export function seedDemoFamily(db: Db): Promise<SeedSummary> {
-  return db.transaction(async (tx) => {
-    await lockOutMembershipWrites(tx);
-    return seedLocked(tx);
-  });
+  return db.transaction(
+    async (tx) => {
+      await lockOutMembershipWrites(tx);
+      return seedLocked(tx);
+    },
+    { isolationLevel: "read committed" },
+  );
 }
 
 /**

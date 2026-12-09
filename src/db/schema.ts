@@ -477,7 +477,8 @@ export const wishDrafts = pgTable(
  * People who asked to start a family once the cap was full (src/family/cap.ts). A row is written
  * only by createFamilyWithOwner, under the cap lock; `approvedAt` is set by `pnpm waitlist
  * --approve`, and lets that user create a family whatever the count. The row is deleted when its
- * user creates or joins a family, so an approval admits one family, and goes with its user.
+ * user creates or joins a family, so an approval admits one family, and when they leave, are
+ * removed from or delete one (src/family/store.ts); it also goes with its user.
  */
 export const waitlistEntries = pgTable("waitlist_entries", {
   userId: text("user_id")

@@ -41,6 +41,11 @@ import { families, members, users } from "@/db/schema";
 // row after the cap lock or a family row, and nothing takes the cap lock after a family row; join
 // never takes it, because joining is never capped.
 //
+// A user's waitlist entry (src/family/waitlist.ts) is not a family row and comes last: create and
+// join delete it once the user is in, and leave, remove and the family's deletion delete the entry
+// of whoever loses their membership, each after its family row (and create's after the cap lock).
+// Approving updates it under no other lock, and nothing takes any lock after it.
+//
 // lockFamily also records the mode it holds in the transaction-local setting app.family_lock, so a
 // test can install a trigger that rejects any family write made without it (src/db/test-family-lock.ts).
 
