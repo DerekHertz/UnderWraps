@@ -31,7 +31,6 @@ const demo = (id: string) => {
   return found;
 };
 
-/** Every component and state, with fake data, for screenshots and visual review. Not product. */
 export default function DevUiPage() {
   return (
     <>

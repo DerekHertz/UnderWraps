@@ -2,10 +2,6 @@ import type { ReactNode } from "react";
 import { cx } from "./cx";
 import { clothClass, type Cloth } from "./gift";
 
-/**
- * A quiet, friendly empty state: an untied cloth laid flat, a heading and one line, plus an optional
- * action. Used for "Nothing on your list yet", "{Name} hasn't added anything yet" and errors.
- */
 export function EmptyState({
   title,
   children,

@@ -17,9 +17,7 @@ export function ProductImage({
   fallback = null,
 }: {
   src: string | null | undefined;
-  /** The box: size or aspect ratio, radius. */
   className?: string;
-  /** contain: the whole picture, inside the box. cover: the box filled, edges cropped (bundles). */
   fit?: "contain" | "cover";
   fallback?: ReactNode;
 }) {

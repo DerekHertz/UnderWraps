@@ -7,9 +7,7 @@ import { type Db, MIGRATIONS_FOLDER } from "./client";
 
 export type TestDatabase = {
   db: Db;
-  /** The throwaway database's connection string. */
   url: string;
-  /** The pool `db` runs on. */
   pool: Pool;
   /** A dedicated connection, ended by `drop()` if the test didn't. */
   connect(): Promise<Client>;

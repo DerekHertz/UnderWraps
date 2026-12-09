@@ -50,7 +50,6 @@ function pieces(name: string) {
     .map((piece) => ({ ink: ems(piece.trimEnd()), full: ems(piece), chars: [...piece] }));
 }
 
-/** How many lines `name` takes in a line `width` ems wide, wrapping anywhere a piece is too wide. */
 function linesAt(parts: ReturnType<typeof pieces>, width: number) {
   let lines = 1;
   let used = 0;

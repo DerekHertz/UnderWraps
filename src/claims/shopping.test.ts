@@ -97,14 +97,12 @@ describe("getShoppingList", () => {
     const mixer = await addItem(db, ann, { title: "Stand mixer", priceCents: 300_00 });
     const lego = await addItem(db, maya, { title: "LEGO treehouse", priceCents: 89_00 });
     const kite = await addItem(db, maya, { title: "Kite", priceCents: 18_00 });
-    // Ben: two solo gifts for Ann (one bought, no price), organizes the mixer; Cal chips in.
     await claimItem(db, adult(ben), v60);
     await claimItem(db, adult(ben), puzzle);
     await setBought(db, adult(ben), puzzle, true);
     await claimItem(db, adult(ben), mixer);
     await setChipIn(db, adult(ben), mixer, true);
     await chipIn(db, adult(cal), mixer);
-    // Cal organizes the LEGO and Ben chips in; the kite is Cal's alone.
     await claimItem(db, adult(cal), lego);
     await setChipIn(db, adult(cal), lego, true);
     await chipIn(db, adult(ben), lego);
@@ -145,7 +143,6 @@ describe("getShoppingList", () => {
       group: 2,
     });
 
-    // Ann claimed nothing and is in no group.
     expect(await getShoppingList(db, ann)).toEqual({
       people: [],
       totals: { claimed: 0, recipients: 0, bought: 0, spentCents: 0, unpriced: 0, group: 0 },
@@ -157,7 +154,6 @@ describe("getShoppingList", () => {
     const ann = await addAdult(db, familyId, "Ann Okafor");
     const ben = await addAdult(db, familyId, "Ben Okafor");
     const cal = await addAdult(db, familyId, "Cal Okafor");
-    // Ann's wishes: Ben claims one and buys it; Ben organizes another, Cal chips in.
     const scarf = await addItem(db, ann, { title: "Ann's scarf" });
     const lamp = await addItem(db, ann, { title: "Ann's lamp" });
     await claimItem(db, adult(ben), scarf);
@@ -165,7 +161,6 @@ describe("getShoppingList", () => {
     await claimItem(db, adult(ben), lamp);
     await setChipIn(db, adult(ben), lamp, true);
     await chipIn(db, adult(cal), lamp);
-    // Ann is a giver too: a solo gift for Ben, and in on Cal's group gift for Ben.
     const mug = await addItem(db, ben, { title: "Ben's mug" });
     const kite = await addItem(db, ben, { title: "Ben's kite" });
     await claimItem(db, adult(ann), mug);

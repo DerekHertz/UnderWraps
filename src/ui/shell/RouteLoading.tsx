@@ -47,7 +47,6 @@ export function BandTitleSkeleton({ sub = true, name = false }: { sub?: boolean;
   );
 }
 
-/** Bundles on the pile: 2 columns on a phone, auto-fill at 212px on desktop (bundle.css). */
 function PileSkeleton({ count = 3 }: { count?: number }) {
   return (
     <div className="pile" data-skeleton="pile">
@@ -127,7 +126,6 @@ export function ListEditorSkeleton({ label, back = false }: { label: string; bac
   );
 }
 
-/** A white panel of people's rows (shopping's gifts, kids), each a bundle beside two lines. */
 function RowsPanel({ rows, head }: { rows: number; head?: boolean }) {
   return (
     <div className="rounded-panel bg-surface shadow-panel [&>*+*]:border-t [&>*+*]:border-line">
@@ -150,14 +148,9 @@ function RowsPanel({ rows, head }: { rows: number; head?: boolean }) {
   );
 }
 
-/** The column of a page whose sheet has a 340px right rail on desktop (shopping, kids). */
 export const RAIL_SHEET =
   "grid gap-[30px] laptop:grid-cols-[minmax(0,1fr)_340px] laptop:items-start laptop:gap-10";
 
-/**
- * My shopping list's sheet while it loads: the totals (first on a phone, the right rail on
- * desktop), then a panel per person, each headed by a strip of their cloth.
- */
 export function ShoppingSkeleton() {
   return (
     <LoadingStatus
@@ -175,7 +168,6 @@ export function ShoppingSkeleton() {
   );
 }
 
-/** Kids I manage while it loads: the heading and a panel of kids' rows, the Add a kid rail. */
 export function KidsSkeleton() {
   return (
     <LoadingStatus label="Loading your kids" className={cx(RAIL_SHEET, "laptop:col-span-2")}>
@@ -188,10 +180,6 @@ export function KidsSkeleton() {
   );
 }
 
-/**
- * A page under the night-sky band with a back link and a title: the band, then `children`, all in
- * a loading status named `label`.
- */
 export function BandPageLoading({
   label,
   title,

@@ -1,13 +1,9 @@
 import type { Kid } from "@/kids/store";
 
-/** What the list editor calls the list: the signed-in member's own, or a kid's they manage. */
 export type ListWords = {
   heading: string;
-  /** Under the heading, after the count: "7 wishes, wrapped in your cloth." */
   cloth: string;
-  /** Beside the pile. */
   lead: string;
-  /** "my" / "Robin's", as in "Add to my list". */
   whose: string;
   listLabel: string;
   emptyTitle: string;

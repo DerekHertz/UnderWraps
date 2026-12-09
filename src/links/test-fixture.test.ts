@@ -28,7 +28,6 @@ describe("previewOptions", () => {
     expect(await resolve!(long)).toEqual(["127.0.0.1"]);
     expect(allowAddress!("127.0.0.1", long)).toBe(true);
     expect(allowAddress!("10.0.0.1", long)).toBe(false);
-    // Lookalikes stay refused.
     expect(allowAddress!("127.0.0.1", `x${FIXTURE_HOST}`)).toBe(false);
     expect(allowAddress!("127.0.0.1", `${FIXTURE_HOST}.evil.example`)).toBe(false);
   });

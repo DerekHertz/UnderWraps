@@ -1,6 +1,5 @@
 import { Band } from "@/ui/shell/Band";
 
-/** The settings column: the sheet's width on a phone, a readable 640px on desktop. */
 export const SETTINGS_SHEET = "grid gap-4 [&>*]:max-w-[640px]";
 
 /**

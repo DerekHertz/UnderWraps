@@ -74,9 +74,7 @@ export function BrandLockup({ link = true }: { link?: boolean }) {
   );
 }
 
-/** A welcome screen's title: the sign-in pitch's size, under the lockup. */
 export const WELCOME_TITLE =
   "mt-[26px] max-w-[15em] text-[clamp(30px,4.2vw,50px)] leading-[1.08] text-balance";
 
-/** The line under a welcome screen's title. */
 export const WELCOME_LEAD = "mt-3.5 max-w-[34ch] text-lead opacity-90";

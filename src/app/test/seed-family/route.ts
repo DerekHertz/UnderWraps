@@ -40,7 +40,6 @@ function notFound() {
   return new Response("Not found", { status: 404 });
 }
 
-/** `application/json; charset=utf-8` → `application/json`. */
 function mediaType(request: Request) {
   return (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
 }

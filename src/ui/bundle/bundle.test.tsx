@@ -61,7 +61,6 @@ describe("GiverBundle", () => {
     expect(bundle().getAttribute("aria-label")).toBe(
       "Merino hiking socks, women's M, $26. Open. Untie to see details.",
     );
-    // The title and price sit under the bundle, on the page.
     expect(within(item()).getByRole("heading", { level: 2 }).textContent).toBe(socks.title);
     expect(item().querySelector(".price")!.textContent).toBe("$26");
   });
@@ -147,7 +146,6 @@ describe("GiverBundle", () => {
     expect(item().dataset.form).toBe("open");
     expect(bundle().dataset.cloth).toBe("seigaiha-beni");
     expect(item().querySelector(".flap, [data-chip]")).toBeNull();
-    // The pile already wears the owner's cloth; the bundle paints nothing of its own.
     expect(item().getAttribute("style")).toBeNull();
   });
 
@@ -199,7 +197,6 @@ describe("GiverBundle", () => {
     const chipEl = item().querySelector<HTMLElement>("[data-chip]")!;
     expect(chipEl.textContent).toBe(chip);
     expect(chipEl.hasAttribute("data-mine")).toBe(mine);
-    // In the claimer's cloth, and the chip's words are in the name too.
     expect(bundle().dataset.cloth).toBe("kanoko-fuji");
     expect(item().getAttribute("style")).toContain("--cloth-bg");
     expect(bundle().getAttribute("aria-label")).toBe(

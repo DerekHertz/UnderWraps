@@ -34,7 +34,6 @@ describe("takeHit", () => {
     const results = [];
     for (let i = 0; i < 5; i++) results.push(await takeHit(db, ann, LIMIT));
     expect(results).toEqual([true, true, true, false, false]);
-    // Another user has their own count.
     expect(await takeHit(db, ben, LIMIT)).toBe(true);
     // Once the window has run out (by the database's clock), the count starts again in place.
     await db
@@ -110,13 +109,11 @@ describe("reserveImport", () => {
     const hal = await newUser("Hal");
     for (let i = 0; i < LINK_PREVIEW_LIMIT.limit; i++) await takeHit(db, hal);
     expect(await takeHit(db, hal)).toBe(false);
-    // Previews used up; a whole import still fits.
     for (let i = 0; i < LINK_IMPORT_LIMIT.limit / 25; i++) {
       expect(await reserveImport(db, hal, 25)).toEqual({ ok: true });
     }
     expect(await reserveImport(db, hal, 1)).toMatchObject({ ok: false, left: 0 });
 
-    // And imports used up leave previews alone.
     const ivy = await newUser("Ivy");
     await reserveImport(db, ivy, LINK_IMPORT_LIMIT.limit);
     expect(await takeHit(db, ivy)).toBe(true);

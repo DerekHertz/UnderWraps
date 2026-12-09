@@ -37,7 +37,6 @@ async function openDb(env: NodeJS.ProcessEnv): Promise<Db> {
   return openSharedPglite(env.PGLITE_DATA_DIR);
 }
 
-/** Idle connections close after this long (see openNeonDb). */
 export const POOL_IDLE_TIMEOUT_MS = 30_000;
 
 const NEON_KEY = Symbol.for("gift-app.db.neon-pools");

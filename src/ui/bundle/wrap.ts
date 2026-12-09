@@ -18,7 +18,6 @@ export type GiverWrap =
       form: Exclude<WrapForm, "open">;
       /** The claimer's cloth: the organizer's, for a group gift. */
       cloth: Cloth;
-      /** The state chip's words: "Marcus has it", "You + 2 chipping in", "Priya · bought". */
       chip: string;
       /** Yours, or a group gift you're in: the dark chip. */
       mine: boolean;
@@ -26,7 +25,6 @@ export type GiverWrap =
 
 export const OPEN_WRAP: GiverWrap = { form: "open" };
 
-/** The wrap a giver sees on a wish with `claim`, tied in `claimerCloth`. */
 export function giverWrap(claim: Claim, claimerCloth: Cloth): GiverWrap {
   if (claim.status === "open") return OPEN_WRAP;
   const byMe = claim.status === "mine";
@@ -56,7 +54,6 @@ export function giverWrap(claim: Claim, claimerCloth: Cloth): GiverWrap {
   };
 }
 
-/** What a bundle shows of its wish, the owner's and a giver's alike. */
 export type BundleWish = {
   id: string;
   title: string;

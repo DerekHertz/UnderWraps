@@ -102,7 +102,6 @@ function washStyle(cloth: Cloth): CSSProperties {
   } as CSSProperties;
 }
 
-/** The snow sheet: the page's ground, overlapping the band by 28px with 26px top corners. */
 export function SnowSheet({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <div className="snow-sheet">

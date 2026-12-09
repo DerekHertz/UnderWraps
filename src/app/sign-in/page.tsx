@@ -18,7 +18,6 @@ export const metadata: Metadata = { title: "Sign in" };
 // would need a form before the callback is known, and that form would drop invites.
 export const instant = false;
 
-/** Sign-in (mockups/under-wraps-r2/signin.html): the wordmark, what it is, one Google button. */
 export default async function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   const params = await searchParams;
   const callbackPath = safeCallbackPath(params.callbackUrl);

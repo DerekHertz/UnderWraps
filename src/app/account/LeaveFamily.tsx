@@ -19,7 +19,6 @@ const TITLE = "font-display text-[28px] leading-[1.1] break-words";
 
 type Preview = { lastAdult: boolean; blockedBy: BlockingKid[] };
 
-/** "Leave family" on /account, and the sheet that confirms it (or says why you can't yet). */
 export function LeaveFamily({
   family,
   memberId,

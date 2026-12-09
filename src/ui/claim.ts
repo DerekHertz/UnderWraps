@@ -36,7 +36,6 @@ type ClaimExtras = { bought?: boolean; group?: ClaimGroup | null };
 
 export const OWNER: OwnerViewer = { role: "owner" };
 export const OPEN: MemberViewer = { role: "member", claim: { status: "open" } };
-/** A member viewer whose gift is claimed, so its claim is a ClaimMark. */
 type ClaimedViewer = MemberViewer & { claim: ClaimMark };
 
 export const CLAIMED_BY_ME: ClaimedViewer = claimedByMe();
@@ -56,12 +55,10 @@ export function visibleClaim(viewer: TileViewer): ClaimMark | null {
   return viewer.claim.status === "open" ? null : viewer.claim;
 }
 
-/** "Group gift · 3 in", with "you're in" for a contributor. */
 export function groupLabel(group: ClaimGroup): string {
   return `Group gift · ${group.count} in${group.imIn ? " · you're in" : ""}`;
 }
 
-/** "Ann", "Ann and Ben", "Ann, Ben and Cal". */
 export function joinNames(names: string[]): string {
   return names.length <= 1
     ? names.join("")

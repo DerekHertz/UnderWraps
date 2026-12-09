@@ -88,7 +88,6 @@ async function outcome(run: Promise<unknown>): Promise<Outcome> {
   }
 }
 
-/** Signs in as `owner`, creates their family through the form, and returns it with its link. */
 async function familyOf(owner: Person, name = "Whitfield") {
   await signInAs(owner);
   expect(await outcome(createFamily({}, form({ name })))).toEqual({ redirect: "/" });
@@ -112,7 +111,6 @@ async function listsOf(who: Person) {
     .where(eq(members.userId, who.userId));
 }
 
-/** The family home's names as the signed-in member sees it: their own first, then everyone else. */
 async function homeNames(familyId: FamilyId) {
   const { me, others } = (await getHome(familyId)).home;
   return [me, ...others].map((m) => m.displayName);
@@ -258,7 +256,6 @@ describe("family membership and invites", () => {
     expect(newToken).not.toBeNull();
     expect(newToken).not.toBe(oldToken);
 
-    // Exactly one working link, and it is the new one.
     const active = await db.select().from(invites).where(eq(invites.familyId, family.id));
     expect(active.filter((i) => i.revokedAt === null).map((i) => i.token)).toEqual([newToken]);
 

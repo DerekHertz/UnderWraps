@@ -7,8 +7,6 @@ import { NAV_GUARD_SCRIPT } from "@/ui/shell/navGuard";
 import { WINTER } from "@/ui/winter/winter";
 import "./globals.css";
 
-// Display: names only (page and section titles, the wordmark, prices in an opened wish). Body:
-// every working job.
 const kaiseiOpti = Kaisei_Opti({
   weight: ["700"],
   subsets: ["latin"],

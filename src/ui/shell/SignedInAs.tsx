@@ -10,17 +10,14 @@ import { createContext, use, useId, type ComponentProps, type ReactNode } from "
 
 const SignedInAsId = createContext<string | undefined>(undefined);
 
-/** One bar's scope for the id. */
 export function SignedInAsScope({ children }: { children: ReactNode }) {
   return <SignedInAsId value={useId()}>{children}</SignedInAsId>;
 }
 
-/** An account link, described by "Signed in as …" once the viewer is there. */
 export function AccountLink(props: ComponentProps<typeof Link>) {
   return <Link {...props} aria-describedby={use(SignedInAsId)} />;
 }
 
-/** "Signed in as …", for the account links only: it's not shown itself. */
 export function SignedInAsText({ children }: { children: ReactNode }) {
   return (
     <span id={use(SignedInAsId)} hidden>

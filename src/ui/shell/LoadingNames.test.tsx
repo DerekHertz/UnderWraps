@@ -29,7 +29,6 @@ afterEach(cleanup);
 /** Every placeholder block (Skeleton, and the band's pale bars). */
 const PLACEHOLDER = ".motion-safe\\:animate-pulse";
 
-/** That `ui` is a named loading status, and every placeholder in it sits inside one. */
 function expectNamedStatus(ui: ReactNode, name: string) {
   const { container } = render(ui);
   expect(within(container).getByRole("status", { name })).toBeTruthy();

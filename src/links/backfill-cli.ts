@@ -26,7 +26,6 @@ export const USAGE = "Usage: pnpm backfill:previews [--production] [--apply] [--
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** An environment file as Next's loader read it: its name and the values it set. */
 export type EnvFile = { name: string; env: Env };
 
 /**
@@ -51,7 +50,6 @@ export type CliDeps = {
   closeDb: (db: Db) => Promise<void>;
   lookup: BackfillOptions["lookup"];
   log: (line: string) => void;
-  /** Where this checkout's migrations are. */
   migrationsFolder?: string;
   /** Resolves relative paths in PGLITE_DATA_DIR. */
   root?: string;
@@ -137,7 +135,6 @@ function postgresTarget(url: string, source: string, envs: Env[]): PostgresTarge
   return { driver: "postgres", source, url };
 }
 
-/** The first libpq variable (`PGHOST`, `PGDATABASE`, `PGSERVICE`, …) set in `env`, if any. */
 export function libpqVariable(env: Env): string | null {
   for (const [name, value] of Object.entries(env)) {
     if (value !== undefined && /^PG/i.test(name) && !/^PGLITE_/i.test(name)) return name;
@@ -328,7 +325,6 @@ export async function checkSchema(db: Db, migrationsFolder: string): Promise<str
     applied = null;
   }
   if (applied === expected.folderMillis) {
-    // The tables the backfill reads, in the schema it pins (see pinAppSchema).
     const [table] = await rows<{ found: boolean }>(
       db,
       sql`select to_regclass(${`${APP_SCHEMA}.items`}) is not null as found`,

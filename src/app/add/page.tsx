@@ -5,7 +5,6 @@ import { MyListScreen } from "../my-list/MyListScreen";
 
 export const metadata: Metadata = { title: "Add a wish" };
 
-/** The first value of a query parameter, as a string or nothing. */
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }

@@ -1,7 +1,6 @@
 import { BandPageLoading } from "@/ui/shell/RouteLoading";
 import { Skeleton } from "@/ui/Skeleton";
 
-/** Your account, while it loads (#75). */
 export default function Loading() {
   return (
     <BandPageLoading

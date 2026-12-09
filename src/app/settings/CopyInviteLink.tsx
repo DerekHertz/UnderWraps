@@ -5,7 +5,6 @@ import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/icons";
 import { FIELD } from "@/ui/Field";
 
-/** The invite URL in a read-only field, and a button that copies it. */
 export function CopyInviteLink({ url }: { url: string }) {
   const field = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState("");

@@ -16,7 +16,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** What another tab of the app does when it shows a page: records its viewer's key. */
 function anotherTabRecords(value: string) {
   const oldValue = window.localStorage.getItem(SESSION_KEY);
   window.localStorage.setItem(SESSION_KEY, value);

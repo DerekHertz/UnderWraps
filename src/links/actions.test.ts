@@ -104,7 +104,6 @@ describe("previewLink", () => {
     }
     expect(await previewLink(LINK)).toEqual({});
     expect(previewUrl).toHaveBeenCalledTimes(LINK_PREVIEW_LIMIT.limit);
-    // Someone else still can.
     await member("Dee");
     expect(await previewLink(LINK)).toEqual(MUG);
   });

@@ -30,7 +30,6 @@ const ring = (cx: number, cy: number, bg: string, fg: string) =>
   `<circle cx="${cx}" cy="${cy}" r="7.6" fill="none" stroke="${fg}" stroke-width="1"/>` +
   `<circle cx="${cx}" cy="${cy}" r="3.8" fill="none" stroke="${fg}" stroke-width="1"/>`;
 
-/** One repeat of each pattern, as SVG markup, drawn in `fg` on `bg`. */
 export const PATTERNS = {
   // overlapping waves
   seigaiha: (bg: string, fg: string): Tile => ({
@@ -109,7 +108,6 @@ export const PATTERNS = {
 export type Pattern = keyof typeof PATTERNS;
 export const PATTERN_NAMES = Object.keys(PATTERNS) as Pattern[];
 
-/** A person's furoshiki: one pattern in one dye. */
 export type Cloth = { pattern: Pattern; dye: Dye };
 
 /**
@@ -136,8 +134,8 @@ export function clothTile({ pattern, dye }: Cloth): Tile {
 }
 
 /**
- * A CSS `background` that paints any box in the cloth, its repeat scaled by `scale` (the cloth
- * header uses 3). A data URI, so it needs no defs in the page.
+ * A CSS `background` that paints any box in the cloth, its repeat scaled by `scale`. A data URI, so
+ * it needs no defs in the page.
  */
 export function clothBackground(cloth: Cloth, scale = 1): string {
   const t = clothTile(cloth);
@@ -150,7 +148,6 @@ export const BUNDLE_BODY = "M23 47c0-7 9-10 37-10s37 3 37 10l5 48c1 11-8 15-42 1
 export const EAR_L = "M35 31C24 29 10 20 4 4c15 2 28 9 37 21Z";
 export const EAR_R = "M45 31c11-2 25-11 31-27-15 2-28 9-37 21Z";
 
-/** The pine sprig tucked beside a knot (the winter layer): its needles, computed once. */
 export const SPRIG_NEEDLES = (() => {
   let d = "";
   for (let i = 0; i < 9; i++) {

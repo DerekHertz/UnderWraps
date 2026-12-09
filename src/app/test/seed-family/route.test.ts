@@ -3,7 +3,6 @@ import { getDb } from "@/db";
 import type { PgliteDb } from "@/db/pglite";
 import { POST } from "./route";
 
-// The route handler as a request reaches it in test mode, on a fresh PGlite database.
 vi.mock("@/db", async (importOriginal) => {
   const { createTestDb } = await import("@/db/pglite");
   const testDb = createTestDb();

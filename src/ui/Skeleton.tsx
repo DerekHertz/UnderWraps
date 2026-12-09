@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "./cx";
 
-/** A placeholder block. It breathes gently, and holds still under reduced motion. */
 export function Skeleton({ className }: { className?: string }) {
   return (
     <span
@@ -33,7 +32,6 @@ export function LoadingStatus({
   );
 }
 
-/** One panel's placeholder (`className` sizes it), in a LoadingStatus named `label`. */
 export function PanelLoading({
   label,
   className = "h-64 w-full rounded-panel",

@@ -98,7 +98,6 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     return { id: row.id, familyId, kind: "adult" };
   }
 
-  /** The first name creates the family; the rest join through its link, in order. */
   async function family(...names: string[]) {
     const [founder, ...joiners] = await Promise.all(names.map(user));
     const { family } = await createFamilyWithOwner(db, founder, FAMILY);
@@ -111,7 +110,6 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     return { familyId: family.id, token, people };
   }
 
-  /** A wish on `ownerId`'s list, added by `by` (the owner, or the kid's manager). */
   async function wish(by: Person, ownerId: MemberId = by.member.id): Promise<ItemId> {
     const added = await withEditableList(db, by.member, { memberId: ownerId }, (tx, list) =>
       addItem(tx, list, EDIT),
@@ -452,7 +450,6 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
     expect(await claimRows(db, { itemId: mug })).toEqual([]);
   });
 
-  /** Maya, a kid Ann manages (Ben too, with `coManager`), and her list. */
   async function kid(ann: Person, coManager?: Person) {
     const maya = (await addKid(db, ann.member, "Maya"))!;
     if (coManager) {
@@ -698,7 +695,6 @@ describe.skipIf(!serverUrl)("leaving and removing on a real Postgres server", ()
   // leaves the wish untouched and 404s the write, and a write already holding the family finishes
   // before the removal.
   describe("wish writes vs removing the adult who makes them", () => {
-    /** Ann (the creator) and Ben, and one wish: Ben's own, or with `coManaged` Maya's (both manage her). */
     async function setup(coManaged: boolean) {
       const { people } = await family("Ann", "Ben");
       const [ann, ben] = people;

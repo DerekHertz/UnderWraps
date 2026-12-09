@@ -2,13 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installNavGuard, NAV_GUARD_GIVE_UP_MS, NAV_GUARD_SCRIPT } from "./navGuard";
 
-/** A fresh window-like global for one test: this document, its own guard and location. */
 function fakeWindow() {
   const assign = vi.fn();
   return { win: { document, location: { assign } } as unknown as Window, assign };
 }
 
-/** Clicks `el` as the browser would; true if something prevented the page load. */
 function click(el: Element, init: MouseEventInit = {}) {
   const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });
   el.dispatchEvent(event);
@@ -47,7 +45,6 @@ describe("the app bar's click guard (#94)", () => {
     const { guard } = install();
     expect(click(link("My list"))).toBe(true);
     expect(guard.held).toBe("/my-list");
-    // The latest click is the one that counts.
     click(link("My list"));
     expect(guard).toEqual({ owned: false, held: "/my-list" });
   });

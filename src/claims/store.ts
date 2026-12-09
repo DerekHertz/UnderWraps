@@ -51,7 +51,6 @@ export type UnclaimResult =
   | { ok: false; reason: "own_item" | "not_found" }
   | { ok: false; reason: "confirm"; bought: boolean; contributors: number };
 
-/** Marking bought and opening or closing chip-in: the organizer's own switches. */
 export type OrganizerResult = { ok: true } | { ok: false; reason: "own_item" | "not_found" };
 
 /** "not_open": the organizer isn't taking chip-ins (any more). */
@@ -60,7 +59,6 @@ export type ChipInResult =
 
 export type LeaveChipInResult = { ok: true } | { ok: false; reason: "own_item" | "not_found" };
 
-/** The claim a page showed the actor: its id, and the item it was on. */
 export type SeenClaim = { itemId: ItemId; claimId: ClaimId };
 
 type Target =
@@ -189,7 +187,6 @@ export function setBought(
   seen: SeenClaim,
   bought: boolean,
 ): Promise<OrganizerResult> {
-  // Marking it bought again keeps the first time; marking it not bought clears it.
   const boughtAt = bought ? sql`coalesce(${claims.boughtAt}, now())` : null;
   return updateOwnClaim(db, actor, seen, { boughtAt });
 }
