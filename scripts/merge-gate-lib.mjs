@@ -791,13 +791,62 @@ function checkDeletable(target, wt) {
   if (!inPath(real, wt)) throw refuse(`${parent} resolves to ${real}, outside ${wt}`);
 }
 
+/** Runs `op`, retrying a Windows sharing or pending-delete error a few times. */
+function retried(op) {
+  for (let i = 0; ; i++) {
+    try {
+      return op();
+    } catch (e) {
+      if (i >= 5 || !["EBUSY", "ENOTEMPTY", "EPERM"].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    }
+  }
+}
+
+/**
+ * Deletes `target` without ever following a link: a junction or link is removed as the link itself
+ * and never entered; a failure to remove one is a Refusal naming it, with nothing recursive after.
+ */
+function removeTree(target, wt, fsi) {
+  const removeLink = (p) => {
+    try {
+      try {
+        fsi.rmdirSync(p);
+      } catch (e) {
+        if (e.code !== "ENOTDIR") throw e;
+        fsi.unlinkSync(p);
+      }
+    } catch (e) {
+      throw new Refusal(
+        `refusing to delete ${target}: could not remove the link ${p} (${e.code}); the gate deletes nothing through it and leaves ${wt} for you to remove`,
+      );
+    }
+  };
+  const walk = (dir) => {
+    for (const entry of fsi.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, entry.name);
+      const kind =
+        entry.isSymbolicLink() || entry.isDirectory() || entry.isFile() ? entry : fsi.lstatSync(p);
+      if (kind.isSymbolicLink()) removeLink(p);
+      else if (kind.isDirectory()) walk(p);
+      else retried(() => fsi.unlinkSync(p));
+    }
+    retried(() => fsi.rmdirSync(dir));
+  };
+  const stat = fsi.lstatSync(target, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (stat.isSymbolicLink()) removeLink(target);
+  else if (stat.isDirectory()) walk(target);
+  else retried(() => fsi.unlinkSync(target));
+}
+
 /**
  * Removes the gate's worktree with `git worktree remove`, after deleting its ignored build output
  * (so git never walks pnpm's junctions). Refuses a folder without the gate's marker, one git does
  * not list as a worktree, one with changes or untracked files, and one where an ignored path is or
  * passes through a junction or link (then nothing is deleted). Never prunes other worktrees.
  */
-export function removeCheckout(paths, git) {
+export function removeCheckout(paths, git, fsi = fs) {
   if (!fs.existsSync(paths.wt)) {
     fs.rmSync(paths.marker, { force: true });
     return;
@@ -839,7 +888,7 @@ export function removeCheckout(paths, git) {
   for (const target of targets) checkDeletable(target, paths.wt);
   for (const target of targets) {
     checkDeletable(target, paths.wt);
-    fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    removeTree(target, paths.wt, fsi);
   }
   git(["worktree", "remove", paths.wt]);
   fs.rmSync(paths.marker, { force: true });
@@ -1587,7 +1636,7 @@ export class ThrowawayPostgres {
     const stamp = decimal(stampLine, 1, MAX_START);
     const malformed = [
       pid === null && `its PID line is ${quoted(pidLine)}, not a postmaster PID`,
-      !dataLine && "it names no data folder",
+      !dataLine?.trim() && "it names no data folder",
       stamp === null && `its start time is ${quoted(stampLine)}`,
       port === null && `its port is ${quoted(portLine)}`,
     ].filter(Boolean);

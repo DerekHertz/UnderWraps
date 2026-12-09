@@ -1045,6 +1045,55 @@ describe("merge gate: worktree removal (6)", { timeout: 60_000 }, () => {
     expect(fs.existsSync(join(paths.wt, "node_modules", "x"))).toBe(true);
     fs.rmdirSync(junction);
   });
+
+  it.runIf(onWindows)(
+    "removes a junction inside ignored output as the link itself; the outside files survive (DER-96)",
+    () => {
+      const { dir, sha, paths, git } = setupRepo();
+      const outside = join(dir, "outside");
+      fs.mkdirSync(outside);
+      fs.writeFileSync(join(outside, "keep.txt"), "keep\n");
+      addCheckout(paths, sha, git);
+      const modules = join(paths.wt, "node_modules");
+      fs.mkdirSync(join(modules, "x"), { recursive: true });
+      fs.writeFileSync(join(modules, "x", "f.txt"), "f\n");
+      fs.symlinkSync(outside, join(modules, "linked"), "junction");
+      const entry = fs
+        .readdirSync(modules, { withFileTypes: true })
+        .find((e) => e.name === "linked");
+      expect(entry?.isSymbolicLink()).toBe(true);
+      removeCheckout(paths, git);
+      expect(fs.existsSync(paths.wt)).toBe(false);
+      expect(fs.readFileSync(join(outside, "keep.txt"), "utf8")).toBe("keep\n");
+    },
+  );
+
+  it.runIf(onWindows)(
+    "refuses when a junction inside ignored output cannot be removed; nothing through it is deleted (DER-96)",
+    () => {
+      const { dir, sha, paths, git } = setupRepo();
+      const outside = join(dir, "outside");
+      fs.mkdirSync(outside);
+      fs.writeFileSync(join(outside, "keep.txt"), "keep\n");
+      addCheckout(paths, sha, git);
+      const junction = join(paths.wt, "node_modules", "linked");
+      fs.mkdirSync(join(paths.wt, "node_modules"));
+      fs.symlinkSync(outside, junction, "junction");
+      const failing = {
+        ...fs,
+        rmdirSync: (p: fs.PathLike) => {
+          if (String(p) === junction) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+          return fs.rmdirSync(p);
+        },
+      };
+      expect(() => removeCheckout(paths, git, failing)).toThrow(Refusal);
+      expect(() => removeCheckout(paths, git, failing)).toThrow(junction);
+      expect(fs.readFileSync(join(outside, "keep.txt"), "utf8")).toBe("keep\n");
+      expect(fs.lstatSync(junction).isSymbolicLink()).toBe(true);
+      expect(fs.existsSync(join(paths.wt, "a.txt"))).toBe(true);
+      fs.rmdirSync(junction);
+    },
+  );
 });
 
 describe.runIf(onWindows)("merge gate: lock (7)", () => {
@@ -1634,6 +1683,11 @@ describe("merge gate: throwaway Postgres (9, 10)", () => {
   it.each<[string, (dataDir: string, port: number) => string, Info]>([
     ["no data folder or start time", (_d, port) => `123\n\n\n${port}\n`, null],
     ["no data folder", (_d, port) => `123\n\n${STARTED}\n${port}\n`, null],
+    ["a whitespace-only data folder", (_d, port) => `123\n \n${STARTED}\n${port}\n`, null],
+    ["a tab-only data folder", (_d, port) => `123\n\t\n${STARTED}\n${port}\n`, null],
+    ["a whitespace-only PID", (d, port) => ` \n${d}\n${STARTED}\n${port}\n`, null],
+    ["a whitespace-only start time", (d, port) => `123\n${d}\n \n${port}\n`, null],
+    ["a whitespace-only port", (d) => `123\n${d}\n${STARTED}\n \n`, null],
     ["no port line", (d) => `123\n${d}\n${STARTED}\n`, null],
     ["a blank port line", (d) => `123\n${d}\n${STARTED}\n\n`, null],
     ["port 0", (d) => `123\n${d}\n${STARTED}\n0\n`, null],
