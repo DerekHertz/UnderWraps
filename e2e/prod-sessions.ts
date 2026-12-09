@@ -32,7 +32,6 @@ export function prodFamily(testInfo: TestInfo, slot: ProdSlot): ProdFamily {
   return family;
 }
 
-/** Signs `context` in as `adult` on the production server: their session cookie. */
 export async function signInOnProd(context: BrowserContext, adult: Adult) {
   await context.addCookies([
     {

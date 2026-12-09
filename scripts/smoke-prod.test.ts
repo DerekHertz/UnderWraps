@@ -240,7 +240,6 @@ async function stubSite(handle: (path: string, bypass: string, res: ServerRespon
   };
 }
 
-/** Serves `answer` (a Response) through `res`. */
 function send(res: ServerResponse, answer: Response) {
   res.writeHead(answer.status, Object.fromEntries(answer.headers));
   void answer.text().then((text) => res.end(text));

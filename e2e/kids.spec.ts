@@ -166,7 +166,6 @@ test("rename a kid, then remove them after a confirm", async ({ page }, testInfo
   await expect(page.getByRole("heading", { name: "No kids yet" })).toBeVisible();
 });
 
-/** True when two boxes share any area. */
 function overlaps(
   a: { x: number; y: number; width: number; height: number },
   b: { x: number; y: number; width: number; height: number },

@@ -8,7 +8,6 @@ import { checkMigrations } from "./check-migrations-lib.mjs";
 const git = (/** @type {string[]} */ args, /** @type {string} */ cwd) =>
   execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 
-/** Every file under drizzle/ at `ref`, by path. */
 function drizzleAt(/** @type {string} */ ref, /** @type {string} */ root) {
   const files = new Map();
   const paths = git(["ls-tree", "-r", "-z", "--name-only", ref, "--", "drizzle/"], root)
