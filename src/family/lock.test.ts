@@ -38,6 +38,9 @@ import { addItem, deleteItem, listOfMember, updateItem } from "@/items/store";
 import { addKid, removeKid, renameKid } from "@/kids/store";
 import { backfillPreviews } from "@/links/backfill";
 import { seedList } from "@/lists/testSeed";
+import { offListInput } from "@/off-list/input";
+import { addOffListGift, deleteOffListGift, updateOffListGift } from "@/off-list/store";
+import { offListGiftsVisibleTo } from "@/db/off-list-gifts";
 import { withFamilyWrite } from "./lock";
 import {
   activeInviteToken,
@@ -250,6 +253,14 @@ describe("the family lock guard", () => {
       kids: [{ name: "Theo", items: [] }],
     });
     expect(seeded.kidIds).toHaveLength(1);
+    // Gifts bought off a list (DER-90): recorded, edited and deleted under the lock, and one for
+    // Maya goes with her when she is removed.
+    const socks = offListInput.parse({ title: "Wool socks", url: "", note: "" });
+    expect(await addOffListGift(db, ben, maya.id, socks)).toBe(true);
+    expect(await addOffListGift(db, ben, ann.id, socks)).toBe(true);
+    const [offList] = await offListGiftsVisibleTo(db, cleo.id, ann.id);
+    expect(await updateOffListGift(db, ben, offList.id, socks)).toBe(true);
+    expect(await deleteOffListGift(db, ben, offList.id)).toBe(true);
     expect(await removeKid(db, ann, maya.id)).toBe(true);
     expect(await removeKid(db, cleo, seeded.kidIds[0])).toBe(true);
 
@@ -279,6 +290,7 @@ describe("which modules write family rows", () => {
     // at migration 0006, with no guard trigger.
     "src/links/test-backfill-shop.ts",
     "src/lists/testSeed.ts",
+    "src/off-list/store.ts",
   ];
   const TABLES = [
     "families",
@@ -288,6 +300,7 @@ describe("which modules write family rows", () => {
     "claims",
     "claimContributors|claim_contributors",
     "wishDrafts|wish_drafts",
+    "offListGifts|off_list_gifts",
     "invites",
     "kidManagers|kid_managers",
   ].join("|");
