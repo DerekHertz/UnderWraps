@@ -17,6 +17,7 @@ import { nameFit } from "@/ui/shell/nameFit";
 import { MemberListSkeleton } from "@/ui/shell/RouteLoading";
 import { SignedInHeader } from "../../SignedInHeader";
 import { ClaimControl } from "./ClaimControl";
+import { OffListGifts } from "./OffListGifts";
 import { RemoveMember } from "./RemoveMember";
 
 /**
@@ -51,7 +52,7 @@ export default function MemberListPage({ params }: PageProps<"/members/[memberId
 
 async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "params">) {
   const { viewerId, list, removal } = await getMemberList((await params).memberId);
-  const { owner, items, wrapCloths, groupPeople } = list;
+  const { owner, items, wrapCloths, groupPeople, offList } = list;
   const ownerCloth = clothFor(owner.id);
   const open = items.filter((item) => !item.claim).length;
   const yours = items.filter((item) => item.claim?.byMe || item.claim?.group?.imIn).length;
@@ -134,6 +135,10 @@ async function MemberList({ params }: Pick<PageProps<"/members/[memberId]">, "pa
             </Pile>
           </PileFilter>
         )}
+        <OffListGifts
+          recipient={{ id: owner.id, displayName: owner.displayName }}
+          gifts={offList}
+        />
       </SnowSheet>
     </>
   );

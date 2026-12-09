@@ -73,7 +73,7 @@ const PRICE_MESSAGES = {
 } as const;
 
 /** Blank is no link (#90) unless `required`: an imported draft is its link. */
-function linkField(required: boolean) {
+export function linkField(required: boolean) {
   return z.string().transform((raw, ctx) => {
     const text = raw.trim();
     if (!text && !required) return null;

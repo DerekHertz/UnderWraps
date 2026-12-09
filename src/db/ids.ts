@@ -13,6 +13,7 @@ export type ItemId = Brand<string, "ItemId">;
 export type ClaimId = Brand<string, "ClaimId">;
 export type InviteId = Brand<string, "InviteId">;
 export type DraftId = Brand<string, "DraftId">;
+export type OffListGiftId = Brand<string, "OffListGiftId">;
 
 /** 32 random bytes as base64url: 256 bits, always 43 chars (see `invites_token_format`). */
 export type InviteToken = Brand<string, "InviteToken">;
