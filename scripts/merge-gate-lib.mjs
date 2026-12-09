@@ -766,9 +766,36 @@ export function addCheckout(paths, sha, git) {
 const sameResolved = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
 /**
+ * A Refusal unless `target` (inside the checkout `wt`) can be deleted without following a link:
+ * `wt`, every folder below it down to `target`, and `target` itself are no junction or link, and
+ * the real path of `target`'s parent is inside `wt`, compared by path segment. A missing folder
+ * ends the walk; there is nothing under it to delete.
+ */
+function checkDeletable(target, wt) {
+  const refuse = (why) =>
+    new Refusal(
+      `refusing to delete ${target}: ${why}; the gate deletes nothing through it and leaves ${wt} for you to remove`,
+    );
+  if (!under(target, wt)) throw refuse(`it is not inside ${wt}`);
+  const names = path.relative(wt, target).split(/[\\/]/).filter(Boolean);
+  let p = wt;
+  for (let i = 0; i <= names.length; i++) {
+    if (i > 0) p = path.join(p, names[i - 1]);
+    const stat = fs.lstatSync(p, { throwIfNoEntry: false });
+    if (!stat) return;
+    if (stat.isSymbolicLink()) throw refuse(`${p} is a junction or link`);
+    if (i < names.length && !stat.isDirectory()) throw refuse(`${p} is not a folder`);
+  }
+  const parent = path.dirname(target);
+  const real = fs.realpathSync.native(parent);
+  if (!inPath(real, wt)) throw refuse(`${parent} resolves to ${real}, outside ${wt}`);
+}
+
+/**
  * Removes the gate's worktree with `git worktree remove`, after deleting its ignored build output
  * (so git never walks pnpm's junctions). Refuses a folder without the gate's marker, one git does
- * not list as a worktree, and one with changes or untracked files. Never prunes other worktrees.
+ * not list as a worktree, one with changes or untracked files, and one where an ignored path is or
+ * passes through a junction or link (then nothing is deleted). Never prunes other worktrees.
  */
 export function removeCheckout(paths, git) {
   if (!fs.existsSync(paths.wt)) {
@@ -805,9 +832,13 @@ export function removeCheckout(paths, git) {
     "--directory",
     "-z",
   ]);
-  for (const entry of ignored.split("\0").filter(Boolean)) {
-    const target = path.resolve(paths.wt, entry);
-    if (!under(target, paths.wt)) throw new Error(`refusing to delete ${target}`);
+  const targets = ignored
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => path.resolve(paths.wt, entry));
+  for (const target of targets) checkDeletable(target, paths.wt);
+  for (const target of targets) {
+    checkDeletable(target, paths.wt);
     fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   }
   git(["worktree", "remove", paths.wt]);
@@ -1445,8 +1476,20 @@ function described(status, deadlineMs) {
   return status === null ? "could not run" : `exited ${status}`;
 }
 
-/** A line of postmaster.pid as a decimal integer (an optional "-", then digits), else null. */
-const decimal = (line) => (/^-?\d+$/.test(line ?? "") ? Number(line) : null);
+/** The largest Windows PID (a DWORD), and the latest start time (seconds, in 2106) taken as a date. */
+const MAX_PID = 2 ** 32 - 1;
+const MAX_START = 2 ** 32 - 1;
+
+/** A line of postmaster.pid as a decimal integer from `min` to `max`, else null. */
+function decimal(line, min, max) {
+  if (!/^-?\d+$/.test(line ?? "")) return null;
+  const n = Number(line);
+  return Number.isSafeInteger(n) && n >= min && n <= max ? n : null;
+}
+
+/** A postmaster.pid line, quoted and cut short for a message. */
+const quoted = (line) =>
+  JSON.stringify((line ?? "").length > 40 ? `${line.slice(0, 40)}...` : (line ?? ""));
 
 /**
  * A cluster in `dir`\data, run with the installed binaries only (never a PostgreSQL service or its
@@ -1459,9 +1502,9 @@ const decimal = (line) => (/^-?\d+$/.test(line ?? "") ? Number(line) : null);
  * process whose executable is `postgresExe`, created at the file's start time, and the file names
  * this data folder. A file that is provably not that is stale: it is removed, signalling nothing,
  * but only once nothing accepts connections on its port. When the gate cannot tell (the process
- * lookup failed, the program is hidden, the PID line is not a positive decimal PID, a live PID's
- * start time is not a decimal), the file and the data folder are kept, the stop fails, and the
- * message says how to recover by hand.
+ * lookup failed, the program is hidden, or the file does not parse fully: a PID, a data folder, a
+ * start time and a port, each an integer in range), the file and the data folder are kept, the stop
+ * fails, and the message says how to recover by hand.
  * The cluster is down only when the port is closed too, and a pg_ctl that timed out is a failure.
  * `processInfo(pid)` gives a live process's `{ exe, created }`, null when there is none, and
  * throws when it cannot tell.
@@ -1534,19 +1577,24 @@ export class ThrowawayPostgres {
       throw e;
     }
     const [pidLine, dataLine, stampLine, portLine] = text.split(/\r?\n/);
-    const port = decimal(portLine);
-    if (this.port === null && port !== null && port > 0) this.port = port;
+    const port = decimal(portLine, 1, 65_535);
+    if (this.port === null && port !== null) this.port = port;
     const stale = (why) => ({ state: "stale", why });
     const unknown = (why) => ({ state: "unknown", why });
-    // A negative PID is a single-user postgres; anything not a decimal PID could be a startup
-    // that crashed mid-write. Neither proves the file is stale.
-    const pid = decimal(pidLine);
-    if (pid === null || pid <= 0) {
-      return unknown(`its PID line is ${JSON.stringify(pidLine ?? "")}, not a postmaster PID`);
-    }
+    // A negative PID is a single-user postgres; a file that does not parse fully could be a startup
+    // that crashed mid-write. Neither proves the file is stale, so nothing below runs on it.
+    const pid = decimal(pidLine, 1, MAX_PID);
+    const stamp = decimal(stampLine, 1, MAX_START);
+    const malformed = [
+      pid === null && `its PID line is ${quoted(pidLine)}, not a postmaster PID`,
+      !dataLine && "it names no data folder",
+      stamp === null && `its start time is ${quoted(stampLine)}`,
+      port === null && `its port is ${quoted(portLine)}`,
+    ].filter(Boolean);
+    if (malformed.length) return unknown(`it does not parse: ${malformed.join("; ")}`);
     const real = fs.realpathSync.native(this.data);
-    if (!dataLine || !samePath(path.resolve(dataLine), real)) {
-      return stale(`it names the data folder ${dataLine || "(none)"}, not ${real}`);
+    if (!samePath(path.resolve(dataLine), real)) {
+      return stale(`it names the data folder ${dataLine}, not ${real}`);
     }
     let proc;
     try {
@@ -1555,11 +1603,12 @@ export class ThrowawayPostgres {
       return { state: "unknown", why: e.message };
     }
     if (!proc) return stale(`pid ${pid} is not running`);
-    const stamp = decimal(stampLine);
-    if (stamp === null || stamp < 0) {
-      return unknown(
-        `pid ${pid} is running and its start time is ${JSON.stringify(stampLine ?? "")}`,
-      );
+    if (
+      !Number.isSafeInteger(proc.created) ||
+      proc.created < 0 ||
+      proc.created > MAX_START * 1000
+    ) {
+      return unknown(`pid ${pid} is running and its creation time is ${proc.created}`);
     }
     if (Math.abs(proc.created - stamp * 1000) > START_TOLERANCE_MS) {
       return stale(
