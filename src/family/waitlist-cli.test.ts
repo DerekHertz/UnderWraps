@@ -211,27 +211,29 @@ describe("without --production, only a database on this computer", () => {
     }
   });
 
-  it("opens a local Postgres URL", async () => {
-    const opened: unknown[] = [];
-    const code = await runWaitlistCli({
-      argv: ["--list"],
-      env: {},
-      loadEnv: () => ({
-        files: [],
-        env: { DATABASE_URL: "postgres://owner@127.0.0.1:1/app" },
-      }),
-      openDb: async (target) => {
-        opened.push(target);
-        throw new Error("not opened");
-      },
-      closeDb,
-      log: () => {},
-      root: scratch,
-    });
-    expect(code).toBe(1);
-    expect(opened).toEqual([
-      { driver: "postgres", source: "DATABASE_URL", url: "postgres://owner@127.0.0.1:1/app" },
-    ]);
+  it("opens a Postgres URL on localhost, 127.0.0.1 or ::1", async () => {
+    for (const url of [
+      "postgres://owner@localhost:5432/app",
+      "postgres://owner@LOCALHOST/app",
+      "postgres://owner@127.0.0.1:1/app",
+      "postgres://owner@[::1]:5517/app",
+    ]) {
+      const opened: unknown[] = [];
+      const code = await runWaitlistCli({
+        argv: ["--list"],
+        env: {},
+        loadEnv: () => ({ files: [], env: { DATABASE_URL: url } }),
+        openDb: async (target) => {
+          opened.push(target);
+          throw new Error("not opened");
+        },
+        closeDb,
+        log: () => {},
+        root: scratch,
+      });
+      expect(code, url).toBe(1);
+      expect(opened).toEqual([{ driver: "postgres", source: "DATABASE_URL", url }]);
+    }
   });
 });
 

@@ -345,42 +345,6 @@ describe("one explicit target, or a refusal before any fingerprint (#100 review,
   });
 });
 
-describe("without --production, only a database on this computer", () => {
-  it("refuses a DATABASE_URL on another host, before opening anything", async () => {
-    for (const files of [
-      [{ name: ".env.local", env: { DATABASE_URL: FILE_URL } }],
-      [{ name: ".env", env: { DATABASE_URL: "postgres://owner@10.0.0.5/app" } }],
-    ]) {
-      for (const argv of [[], ["--apply"]]) {
-        const { code, out, open } = await cli(argv, { files });
-        expect(code).toBe(2);
-        expect(out).toContain("isn't on this computer");
-        expect(out).toContain("--production");
-        expect(open).not.toHaveBeenCalled();
-        for (const secret of [...SECRETS, "10.0.0.5"]) expect(out).not.toContain(secret);
-      }
-    }
-    const fromShell = await cli([], { env: { DATABASE_URL: SHELL_URL } });
-    expect(fromShell.code).toBe(2);
-    expect(fromShell.open).not.toHaveBeenCalled();
-  });
-
-  it("opens localhost, 127.0.0.1 and ::1 as before", async () => {
-    for (const url of [
-      "postgres://owner@localhost:5432/app",
-      "postgres://owner@LOCALHOST/app",
-      "postgres://owner@127.0.0.1:5517/app",
-      "postgres://owner@[::1]:5517/app",
-    ]) {
-      const { code, open } = await cli([], {
-        files: [{ name: ".env.local", env: { DATABASE_URL: url } }],
-      });
-      expect(code, url).toBe(0);
-      expect(open).toHaveBeenCalledWith({ driver: "postgres", source: "DATABASE_URL", url });
-    }
-  });
-});
-
 describe("tests and CI never open an app database", () => {
   for (const env of [
     { CI: "1" },

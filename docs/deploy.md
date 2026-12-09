@@ -143,7 +143,7 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 7. If the report ends with `Not finished`, run the command it prints (dry run first if you want), until it doesn't.
 8. Delete `.env.production.local`. The script only reads it; nothing else needs it afterward.
 
-Without `--production`, the script uses the same environment as `pnpm dev` (`.env.local`, or the local PGlite in `./.pglite`), and refuses a `DATABASE_URL` whose host isn't `localhost`, `127.0.0.1` or `::1`: a remote database needs `--production`. It refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
+Without `--production`, the script uses the same environment as `pnpm dev` (`.env.local`, or the local PGlite in `./.pglite`). It refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
 
 ## Family cap and waitlist
 
@@ -167,7 +167,7 @@ The app holds at most 35 families (`FAMILY_CAP` in `src/family/cap.ts`; every ro
 
    **Check its `Connected:` line shows the same database, role, branch and fingerprint as the list you read. If anything differs, stop:** you are writing to a different database than the one you listed.
 
-`--approve` lets the waitlisted person with that email (ignoring case) start one family whatever the count; it changes nothing for anyone who isn't on the waitlist. They see the form the next time they open the app. Their entry is removed when they start a family or join one by invite, so an approval is used once: if they later leave or delete that family, asking again puts them back on the waitlist. An entry listed as in a family was left by a release from before the cap. Without `--production` it uses your local database only, and it refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
+`--approve` lets the waitlisted person with that email (ignoring case) start one family whatever the count; it changes nothing for anyone who isn't on the waitlist. They see the form the next time they open the app. Their entry is removed when they start a family or join one by invite, so an approval is used once: if they later leave or delete that family, asking again puts them back on the waitlist. An entry listed as in a family was left by a release from before the cap. Without `--production` it uses your local database only: it refuses a `DATABASE_URL` whose host isn't `localhost`, `127.0.0.1` or `::1`. It also refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
 
 The cap is enforced by the release that serves the request. After an **Instant Rollback** to a release from before the cap, family creation is not capped until the next forward deploy; the same is true for creates the old release handles while a deploy overlaps it.
 

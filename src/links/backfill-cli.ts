@@ -89,10 +89,9 @@ export const PRODUCTION_ENV_FILE = ".env.production.local";
 /**
  * The database to open. With `production`, only `.env.production.local`'s DATABASE_URL, and only
  * when the shell doesn't carry a different one (which would otherwise win, silently). Without it,
- * the environment `pnpm dev` uses: its DATABASE_URL, which must then name this computer (a
- * DATABASE_URL left pointing at a remote database is not a way past --production's checks), or
- * the local PGlite database. A Postgres target must be one explicit URL (see checkPostgresUrl),
- * with no libpq variable in the environment that could pick another host, port, database or user.
+ * the environment `pnpm dev` uses: its DATABASE_URL, or the local PGlite database. A Postgres
+ * target must be one explicit URL (see checkPostgresUrl), with no libpq variable in the
+ * environment that could pick another host, port, database or user.
  */
 export function resolveTarget(
   production: boolean,
@@ -117,21 +116,10 @@ export function resolveTarget(
     return postgresTarget(url, PRODUCTION_ENV_FILE, [shellEnv, loaded.env]);
   }
   if (loaded.env.DATABASE_URL) {
-    const target = postgresTarget(loaded.env.DATABASE_URL, "DATABASE_URL", [shellEnv, loaded.env]);
-    if (!LOCAL_HOSTS.has(new URL(target.url).hostname.toLowerCase())) {
-      throw new Refusal(
-        "DATABASE_URL names a database that isn't on this computer (only localhost, 127.0.0.1 " +
-          "and ::1 count). For production, run with --production (see docs/deploy.md); otherwise " +
-          "point DATABASE_URL at a local database. Nothing was opened.",
-      );
-    }
-    return target;
+    return postgresTarget(loaded.env.DATABASE_URL, "DATABASE_URL", [shellEnv, loaded.env]);
   }
   return { driver: "pglite", dataDir: path.resolve(root, loaded.env.PGLITE_DATA_DIR || ".pglite") };
 }
-
-/** The hosts a DATABASE_URL may name without --production, as URL.hostname writes them. */
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 function postgresTarget(url: string, source: string, envs: Env[]): PostgresTarget {
   for (const env of envs) {

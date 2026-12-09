@@ -19,9 +19,10 @@ import { FAMILY_CAP } from "./cap";
 import { approveWaitlisted, listWaitlist, type ApproveResult } from "./waitlist";
 
 // Entry for `pnpm waitlist` (scripts/waitlist.mjs runs this under tsx). Picks and opens the
-// database exactly as `pnpm backfill:previews` does (src/links/backfill-cli.ts): local unless
+// database as `pnpm backfill:previews` does (src/links/backfill-cli.ts): local unless
 // --production, which reads only .env.production.local; never under a test or CI run; never
-// migrating; and it prints the server's own "Connected:" answer before reading or writing.
+// migrating; and it prints the server's own "Connected:" answer before reading or writing. One
+// rule more: without --production, a Postgres DATABASE_URL must name this computer.
 
 export const USAGE = "Usage: pnpm waitlist [--production] (--list | --approve <email>)";
 
@@ -58,6 +59,14 @@ function day(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
+/** The hosts a DATABASE_URL may name without --production, as URL.hostname writes them. */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** `url` already passed checkPostgresUrl in resolveTarget, so it parses. */
+function isLocalHost(url: string) {
+  return LOCAL_HOSTS.has(new URL(url).hostname.toLowerCase());
+}
+
 async function familyCount(db: Db) {
   const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(families);
   return count;
@@ -83,6 +92,13 @@ export async function runWaitlistCli(deps: WaitlistCliDeps): Promise<number> {
     const loadedMarker = testRunMarker(loaded.env);
     if (loadedMarker) throw new Refusal(`Refusing to run under ${loadedMarker} (set by a file).`);
     target = resolveTarget(args.production, deps.env, loaded, deps.root ?? process.cwd());
+    if (!args.production && target.driver === "postgres" && !isLocalHost(target.url)) {
+      throw new Refusal(
+        "DATABASE_URL names a database that isn't on this computer (only localhost, 127.0.0.1 " +
+          "and ::1 count). For production, run with --production (see docs/deploy.md); otherwise " +
+          "point DATABASE_URL at a local database. Nothing was opened.",
+      );
+    }
   } catch (error) {
     deps.log(error instanceof Refusal ? error.message : `Waitlist stopped: ${describe(error)}.`);
     return 2;
