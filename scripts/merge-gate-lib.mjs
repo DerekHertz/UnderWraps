@@ -733,10 +733,11 @@ export function resolveCommit(target, git) {
   return ensureCommit(sha, git);
 }
 
-/** Throws unless the worktree at `wt` has `sha` checked out. */
+/** Throws unless the worktree at `wt` has `sha` checked out; returns its HEAD. */
 export function checkHead(wt, sha, git) {
   const head = git(["-C", wt, "rev-parse", "HEAD"], { allowFail: true });
   if (head !== sha) throw new Error(`${wt} is at ${head ?? "no commit"}, not ${sha}`);
+  return head;
 }
 
 /**
@@ -1820,4 +1821,267 @@ export function summarize(results, planned = []) {
   });
   const passed = all.length > 0 && all.every((r) => !r.skipped && r.exitCode === 0);
   return { lines, exitCode: passed ? 0 : 1 };
+}
+
+// ---------------------------------------------------------------- arguments
+
+/**
+ * The gate's command line: a target (ref, SHA or PR number) or `--clean`, an optional
+ * `--work-root`, and `--post-status` (off unless given), which needs a target.
+ * @returns {{ clean: boolean, postStatus: boolean, workRoot: string, target: string | null }}
+ */
+export function parseArgs(argv, defaultWorkRoot = GATE_BASE) {
+  const args = { clean: false, postStatus: false, workRoot: defaultWorkRoot, target: null };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--") continue;
+    else if (a === "--clean") args.clean = true;
+    else if (a === "--post-status") args.postStatus = true;
+    else if (a === "--work-root") args.workRoot = argv[++i] ?? "";
+    else if (a.startsWith("-")) throw new Refusal(`unknown option ${a}`);
+    else if (args.target) throw new Refusal(`unexpected argument ${a}`);
+    else if (!/^[\w./@^~-]+$/.test(a)) throw new Refusal(`not a ref, SHA or PR number: ${a}`);
+    else args.target = a;
+  }
+  if (!args.target && !args.clean) throw new Refusal("give a ref, SHA or PR number, or --clean");
+  if (args.postStatus && !args.target) throw new Refusal("--post-status needs a commit to gate");
+  return args;
+}
+
+/** `ms` as minutes and seconds, such as 12m03s. */
+export const minutes = (ms) =>
+  `${Math.floor(ms / 60000)}m${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`;
+
+// ---------------------------------------------------------------- commit status
+
+/** The GitHub repository origin must be; --post-status posts to it and nowhere else. */
+export const GATE_REPO = "DerekHertz/UnderWraps";
+/** The commit status context the gate posts with --post-status. */
+export const STATUS_CONTEXT = "gate/underwraps";
+/** GitHub's limit on a commit status description, in characters. */
+export const STATUS_DESCRIPTION_MAX = 140;
+/** The description of the error status for a run that was interrupted or crashed. */
+export const DID_NOT_FINISH = "gate did not finish";
+const GH_DEADLINE_MS = 30_000;
+
+/** `owner/repo` of a github.com remote URL (https or ssh), or null. */
+export function githubRepo(url) {
+  const m =
+    /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(
+      String(url ?? "").trim(),
+    );
+  return m ? m[1] : null;
+}
+
+const TOKENISH = /\b(?:gh[opusr]_[A-Za-z0-9]{16,}|github_pat_\w{20,})/g;
+
+/** `text` with anything shaped like a GitHub token replaced, for a description or a log line. */
+export const redact = (text) => String(text).replace(TOKENISH, "[redacted]");
+
+/** `text` redacted and cut to GitHub's description limit. */
+export function statusDescription(text) {
+  const clean = redact(text);
+  return clean.length <= STATUS_DESCRIPTION_MAX
+    ? clean
+    : `${clean.slice(0, STATUS_DESCRIPTION_MAX - 3)}...`;
+}
+
+/**
+ * `gh` (the GitHub CLI) run through runBounded with its own deadline and the cleaned env, which
+ * carries no token variable, so gh uses the sign-in it stored itself. Resolves with the exit status
+ * (null when gh could not run or timed out) and stdout; `quiet` discards stdout. stderr is never
+ * read. `command` replaces "gh" (tests).
+ * @returns {(args: string[], opts?: { quiet?: boolean }) =>
+ *   Promise<{ status: number | null, stdout: string, timedOut?: boolean }>}
+ */
+export function ghRunner(env, { command = ["gh"], deadlineMs = GH_DEADLINE_MS } = {}) {
+  const ghEnv = withVars(env, { GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" });
+  const [exe, ...lead] = command;
+  return (args, { quiet = false } = {}) =>
+    runBounded(exe, [...lead, ...args], {
+      env: ghEnv,
+      deadlineMs,
+      stdio: ["ignore", quiet ? "ignore" : "pipe", "ignore"],
+    });
+}
+
+/** Why a gh call failed, from its exit status and GitHub's error message, redacted. */
+function ghProblem(r) {
+  if (r.status === null) return r.timedOut ? "gh did not answer in time" : "gh could not run";
+  let message = "";
+  try {
+    message = String(JSON.parse(r.stdout).message ?? "");
+  } catch {}
+  return redact(`gh exited ${r.status}${message ? `: ${message.slice(0, 200)}` : ""}`);
+}
+
+/**
+ * The status to post when the gate ends: error when it crashed or was stopped after the pending
+ * status; success only when it exited 0, every recorded step passed, and the commit it checked out
+ * (`head`) is the posted `sha`; failure otherwise, naming the failed steps.
+ * @param {{ sha: string, head: string | null, code: number, crashed?: boolean,
+ *   results: { id: string, exitCode?: number | null, skipped?: string, ms?: number }[],
+ *   ms: number }} outcome
+ * @returns {{ state: "success" | "failure" | "error", description: string }}
+ */
+export function finalStatus({ sha, head, code, crashed = false, results, ms }) {
+  if (crashed) return { state: "error", description: DID_NOT_FINISH };
+  const failed = [
+    ...new Set(results.filter((r) => !r.skipped && r.exitCode !== 0).map((r) => r.id)),
+  ];
+  const passed =
+    code === 0 &&
+    head === sha &&
+    results.length > 0 &&
+    !failed.length &&
+    results.every((r) => !r.skipped);
+  if (passed)
+    return { state: "success", description: statusDescription(`passed in ${minutes(ms)}`) };
+  const why = failed.length
+    ? `${failed.join(", ")}`
+    : head !== sha
+      ? `checked out ${head ? head.slice(0, 12) : "nothing"}, not ${sha.slice(0, 12)}`
+      : `exit ${code}`;
+  return { state: "failure", description: statusDescription(`failed in ${minutes(ms)}: ${why}`) };
+}
+
+/**
+ * The gate's `gate/underwraps` commit status. Disabled (the default) it posts nothing and every
+ * method is a no-op. Enabled: check() refuses unless gh is signed in; start(sha) refuses a commit
+ * GitHub does not have, then posts pending; finish(outcome) posts finalStatus once and returns the
+ * exit code (non-zero when the post failed or the status is not success); abandon() posts error when
+ * pending was posted and no final status was started. After the first final post nothing else is
+ * posted, so a failure is never followed by a success.
+ */
+export class CommitStatus {
+  #gh;
+  #repo;
+  #log;
+  #enabled;
+  #sha = null;
+  /** @type {"idle" | "pending" | "final"} */
+  #phase = "idle";
+  /** @type {Promise<string | null> | null} */
+  #final = null;
+
+  /**
+   * @param {{ enabled?: boolean, gh: ReturnType<typeof ghRunner>, repo?: string,
+   *   log?: (line: string) => void }} options
+   */
+  constructor({ enabled = false, gh, repo = GATE_REPO, log = (line) => console.log(line) }) {
+    this.#enabled = enabled;
+    this.#gh = gh;
+    this.#repo = repo;
+    this.#log = (line) => log(redact(line));
+  }
+
+  /** A Refusal unless gh runs and is signed in to github.com. Its output is discarded. */
+  async check() {
+    if (!this.#enabled) return;
+    const r = await this.#gh(["auth", "status", "--hostname", "github.com"], { quiet: true });
+    if (r.status === null) {
+      throw new Refusal(
+        `--post-status needs the GitHub CLI (gh), which ${r.timedOut ? "did not answer" : "could not run"}; install it or leave out --post-status`,
+      );
+    }
+    if (r.status !== 0) {
+      throw new Refusal(
+        "--post-status needs gh signed in to github.com (gh auth login); it is not, so nothing ran",
+      );
+    }
+  }
+
+  /** Refuses unless origin's URL is the pinned repository. */
+  checkOrigin(url) {
+    if (!this.#enabled) return;
+    const repo = githubRepo(url);
+    if (!repo || repo.toLowerCase() !== this.#repo.toLowerCase()) {
+      throw new Refusal(`--post-status posts to ${this.#repo}, but origin is not that repository`);
+    }
+  }
+
+  async #post(state, description) {
+    const r = await this.#gh([
+      "api",
+      "--method",
+      "POST",
+      `repos/${this.#repo}/statuses/${this.#sha}`,
+      "-f",
+      `state=${state}`,
+      "-f",
+      `context=${STATUS_CONTEXT}`,
+      "-f",
+      `description=${statusDescription(description)}`,
+    ]);
+    let posted = null;
+    try {
+      posted = JSON.parse(r.stdout);
+    } catch {}
+    if (r.status === 0 && posted?.state === state && posted?.context === STATUS_CONTEXT) {
+      return null;
+    }
+    return ghProblem(r);
+  }
+
+  /** Refuses a SHA GitHub does not have, then posts pending; a Refusal when that post fails. */
+  async start(sha) {
+    if (!this.#enabled) return;
+    if (this.#phase !== "idle") throw new Error("the commit status was already started");
+    if (!/^[0-9a-f]{40}$/.test(sha))
+      throw new Refusal(`--post-status needs a full SHA, not ${sha}`);
+    const found = await this.#gh(["api", `repos/${this.#repo}/commits/${sha}`, "--jq", ".sha"]);
+    if (found.status !== 0 || found.stdout.trim() !== sha) {
+      throw new Refusal(
+        `--post-status: github.com/${this.#repo} has no commit ${sha} (${ghProblem(found)}); push it first`,
+      );
+    }
+    this.#sha = sha;
+    const problem = await this.#post("pending", "gate running");
+    if (problem)
+      throw new Refusal(`could not post the pending ${STATUS_CONTEXT} status: ${problem}`);
+    this.#phase = "pending";
+    this.#log(`  status   ${STATUS_CONTEXT} pending on ${sha}`);
+  }
+
+  /**
+   * Posts the end status (see finalStatus) once; returns `outcome.code`, or 1 in its place when the
+   * post failed or the status is not success.
+   * @param {Omit<Parameters<typeof finalStatus>[0], "sha">} outcome
+   */
+  async finish(outcome) {
+    if (!this.#enabled || this.#phase !== "pending") return outcome.code;
+    this.#phase = "final";
+    const { state, description } = finalStatus({
+      ...outcome,
+      sha: /** @type {string} */ (this.#sha),
+    });
+    this.#final = this.#post(state, description);
+    const problem = await this.#final;
+    if (problem) {
+      this.#log(
+        `${STATUS_CONTEXT} ${state} status was NOT posted on ${this.#sha} (${problem}); GitHub still shows it pending`,
+      );
+      return outcome.code || 1;
+    }
+    this.#log(`${STATUS_CONTEXT} ${state} posted on ${this.#sha}: ${description}`);
+    return state === "success" ? outcome.code : outcome.code || 1;
+  }
+
+  /** Best effort, for an interrupted run: error unless a final status was started, which it awaits. */
+  async abandon() {
+    if (!this.#enabled) return;
+    if (this.#phase === "final") {
+      await this.#final;
+      return;
+    }
+    if (this.#phase !== "pending") return;
+    this.#phase = "final";
+    this.#final = this.#post("error", DID_NOT_FINISH);
+    const problem = await this.#final;
+    this.#log(
+      problem
+        ? `${STATUS_CONTEXT} error status was NOT posted on ${this.#sha} (${problem}); GitHub still shows it pending`
+        : `${STATUS_CONTEXT} error posted on ${this.#sha}: ${DID_NOT_FINISH}`,
+    );
+  }
 }

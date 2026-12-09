@@ -7,6 +7,9 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CI_PIN,
+  CommitStatus,
+  DID_NOT_FINISH,
+  GATE_REPO,
   INSTALL,
   OWNED,
   PG_HOST,
@@ -24,8 +27,12 @@ import {
   gatePlan,
   gateSpawn,
   gateSpawnSync,
+  ghRunner,
   gitRunner,
+  githubRepo,
+  finalStatus,
   lockName,
+  parseArgs,
   parseListeners,
   pgStartArgs,
   pgTool,
@@ -35,8 +42,10 @@ import {
   prepareWorkRoot,
   removeCheckout,
   resolveBase,
+  redact,
   resolveCommit,
   runStep,
+  statusDescription,
   stepVars,
   summarize,
   toolDrift,
@@ -1926,5 +1935,366 @@ describe("merge gate: result", () => {
 
   it("fails when nothing ran", () => {
     expect(summarize([]).exitCode).toBe(1);
+  });
+});
+
+describe("merge gate: commit status (DER-89)", () => {
+  const sha = "a".repeat(40);
+  const other = "b".repeat(40);
+  const token = `ghp_${"x".repeat(36)}`;
+  const TOKEN_LIKE = /gh[opusr]_[A-Za-z0-9]{16,}|github_pat_/;
+  const passed = [
+    { id: "ci-steps", exitCode: 0, ms: 0 },
+    { id: "install", exitCode: 0, ms: 1000 },
+    { id: "test", exitCode: 0, ms: 60_000 },
+    { id: "commit", exitCode: 0, ms: 0 },
+    { id: "cleanup", exitCode: 0, ms: 0 },
+  ];
+  type Call = { args: string[]; quiet: boolean };
+
+  /**
+   * A fake gh that records each call: signed in, GitHub has `sha`, and every status post succeeds
+   * unless `failPost` names its state.
+   */
+  function fakeGh({
+    signedIn = true,
+    installed = true,
+    known = [sha],
+    failPost = [] as string[],
+  } = {}) {
+    const calls: Call[] = [];
+    const gh = async (args: string[], { quiet = false } = {}) => {
+      calls.push({ args, quiet });
+      if (!installed) return { status: null, stdout: "" };
+      if (args[0] === "auth") return { status: signedIn ? 0 : 1, stdout: "" };
+      if (args[0] === "api" && args[1].includes("/commits/")) {
+        const want = args[1].split("/").pop()!;
+        return known.includes(want)
+          ? { status: 0, stdout: `${want}\n` }
+          : { status: 1, stdout: "" };
+      }
+      const field = (name: string) =>
+        args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
+      const state = field("state")!;
+      if (failPost.includes(state)) {
+        return { status: 1, stdout: JSON.stringify({ message: `Server Error ${token}` }) };
+      }
+      return { status: 0, stdout: JSON.stringify({ state, context: field("context") }) };
+    };
+    const posts = () =>
+      calls
+        .filter((c) => c.args.includes("POST"))
+        .map((c) => {
+          const field = (name: string) =>
+            c.args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
+          return {
+            path: c.args[3],
+            state: field("state"),
+            context: field("context"),
+            description: field("description")!,
+          };
+        });
+    return { gh, calls, posts };
+  }
+
+  function reporter(fake: ReturnType<typeof fakeGh>, enabled = true) {
+    const lines: string[] = [];
+    const status = new CommitStatus({
+      enabled,
+      gh: fake.gh as never,
+      log: (line) => lines.push(line),
+    });
+    return { status, lines };
+  }
+
+  it("--post-status is off unless given, and needs a commit to gate", () => {
+    expect(parseArgs(["HEAD"]).postStatus).toBe(false);
+    expect(parseArgs(["HEAD", "--clean"]).postStatus).toBe(false);
+    expect(parseArgs(["HEAD", "--post-status"]).postStatus).toBe(true);
+    expect(() => parseArgs(["--clean", "--post-status"])).toThrow(/needs a commit/);
+    expect(() => parseArgs(["HEAD", "--post"])).toThrow(/unknown option/);
+  });
+
+  it("with the flag off, a whole run, an interrupt and a failure post nothing", async () => {
+    const fake = fakeGh();
+    const { status } = reporter(fake, false);
+    await status.check();
+    status.checkOrigin("https://github.com/someone/else.git");
+    await status.start(sha);
+    expect(await status.finish({ code: 0, head: sha, results: passed, ms: 1000 })).toBe(0);
+    expect(await status.finish({ code: 1, head: null, results: [], ms: 1 })).toBe(1);
+    await status.abandon();
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("posts pending when the run starts, then success after a full pass", async () => {
+    const fake = fakeGh();
+    const { status, lines } = reporter(fake);
+    await status.check();
+    await status.start(sha);
+    expect(fake.posts()).toEqual([
+      {
+        path: `repos/${GATE_REPO}/statuses/${sha}`,
+        state: "pending",
+        context: "gate/underwraps",
+        description: "gate running",
+      },
+    ]);
+    expect(await status.finish({ code: 0, head: sha, results: passed, ms: 754_000 })).toBe(0);
+    expect(fake.posts().map((p) => [p.state, p.description])).toEqual([
+      ["pending", "gate running"],
+      ["success", "passed in 12m34s"],
+    ]);
+    expect(lines.at(-1)).toMatch(/gate\/underwraps success posted/);
+  });
+
+  it("posts to the pinned repository, with the full SHA, and only after GitHub has the commit", async () => {
+    const fake = fakeGh();
+    const { status } = reporter(fake);
+    await status.start(sha);
+    const [lookup, post] = fake.calls.map((c) => c.args);
+    expect(lookup).toEqual(["api", `repos/DerekHertz/UnderWraps/commits/${sha}`, "--jq", ".sha"]);
+    expect(post.slice(0, 4)).toEqual([
+      "api",
+      "--method",
+      "POST",
+      `repos/DerekHertz/UnderWraps/statuses/${sha}`,
+    ]);
+    await expect(reporter(fakeGh()).status.start(sha.slice(0, 12))).rejects.toThrow(/full SHA/);
+  });
+
+  it("posts failure naming the failed step, and never success after it", async () => {
+    const fake = fakeGh();
+    const { status } = reporter(fake);
+    await status.start(sha);
+    const results = [
+      ...passed.slice(0, 2),
+      { id: "test", exitCode: 1, ms: 61_000, log: "F:\\gate\\logs\\test.log" },
+      { id: "test:e2e", skipped: "install failed" },
+      ...passed.slice(3),
+    ];
+    expect(await status.finish({ code: 1, head: sha, results, ms: 125_000 })).toBe(1);
+    expect(await status.finish({ code: 0, head: sha, results: passed, ms: 1 })).toBe(0);
+    await status.abandon();
+    expect(fake.posts().map((p) => [p.state, p.description])).toEqual([
+      ["pending", "gate running"],
+      ["failure", "failed in 2m05s: test"],
+    ]);
+  });
+
+  it.each([
+    ["a non-zero exit", { code: 1, results: passed }],
+    ["a failed cleanup", { code: 1, results: [...passed, { id: "cleanup", exitCode: 1, ms: 0 }] }],
+    ["a skipped step", { code: 0, results: [...passed, { id: "e2e", skipped: "install failed" }] }],
+    ["a step with no exit code", { code: 0, results: [...passed, { id: "e2e", exitCode: null }] }],
+    ["no steps", { code: 0, results: [] }],
+  ])("finalStatus is failure, not success, on %s", (_name, outcome) => {
+    expect(finalStatus({ sha, head: sha, ms: 1000, ...outcome }).state).toBe("failure");
+  });
+
+  it("refuses success when the checked-out HEAD is not the posted SHA", async () => {
+    expect(finalStatus({ sha, head: other, code: 0, results: passed, ms: 1000 })).toEqual({
+      state: "failure",
+      description: `failed in 0m01s: checked out ${other.slice(0, 12)}, not ${sha.slice(0, 12)}`,
+    });
+    expect(finalStatus({ sha, head: null, code: 0, results: passed, ms: 1000 }).state).toBe(
+      "failure",
+    );
+    const fake = fakeGh();
+    const { status } = reporter(fake);
+    await status.start(sha);
+    expect(await status.finish({ code: 0, head: other, results: passed, ms: 1000 })).toBe(1);
+    expect(fake.posts().map((p) => p.state)).toEqual(["pending", "failure"]);
+  });
+
+  it("posts error once on an interrupted run, and nothing after it", async () => {
+    const fake = fakeGh();
+    const { status, lines } = reporter(fake);
+    await status.start(sha);
+    await status.abandon();
+    await status.abandon();
+    expect(await status.finish({ code: 0, head: sha, results: passed, ms: 1000 })).toBe(0);
+    expect(fake.posts().map((p) => [p.state, p.description])).toEqual([
+      ["pending", "gate running"],
+      ["error", DID_NOT_FINISH],
+    ]);
+    expect(lines.at(-1)).toMatch(/error posted/);
+  });
+
+  it("posts error, not failure, for a run that crashed after pending", async () => {
+    const fake = fakeGh();
+    const { status } = reporter(fake);
+    await status.start(sha);
+    expect(await status.finish({ code: 1, crashed: true, head: null, results: [], ms: 5 })).toBe(1);
+    expect(fake.posts().map((p) => [p.state, p.description])).toEqual([
+      ["pending", "gate running"],
+      ["error", "gate did not finish"],
+    ]);
+  });
+
+  it("an interrupt during the final post waits for it and posts nothing more", async () => {
+    const fake = fakeGh();
+    const { status } = reporter(fake);
+    await status.start(sha);
+    const finishing = status.finish({ code: 0, head: sha, results: passed, ms: 1000 });
+    await status.abandon();
+    expect(await finishing).toBe(0);
+    expect(fake.posts().map((p) => p.state)).toEqual(["pending", "success"]);
+  });
+
+  it("an interrupt before pending posts nothing", async () => {
+    const fake = fakeGh();
+    const { status } = reporter(fake);
+    await status.abandon();
+    expect(fake.posts()).toEqual([]);
+  });
+
+  it("keeps every description within GitHub's 140 characters", () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      id: `a-rather-long-step-name-${i}`,
+      exitCode: 1,
+      ms: 0,
+    }));
+    const { description } = finalStatus({
+      sha,
+      head: sha,
+      code: 1,
+      results: many,
+      ms: 99 * 3_600_000,
+    });
+    expect(description.length).toBeLessThanOrEqual(140);
+    expect(description).toMatch(/^failed in 5940m00s: a-rather-long-step-name-0, .*\.\.\.$/);
+    expect(statusDescription("x".repeat(500))).toHaveLength(140);
+    expect(statusDescription("short")).toBe("short");
+  });
+
+  it("refuses before the run when gh is missing or signed out", async () => {
+    await expect(reporter(fakeGh({ installed: false })).status.check()).rejects.toThrow(
+      /needs the GitHub CLI \(gh\), which could not run/,
+    );
+    const signedOut = fakeGh({ signedIn: false });
+    await expect(reporter(signedOut).status.check()).rejects.toThrow(Refusal);
+    await expect(reporter(fakeGh({ signedIn: false })).status.check()).rejects.toThrow(/signed in/);
+    expect(signedOut.calls).toEqual([
+      { args: ["auth", "status", "--hostname", "github.com"], quiet: true },
+    ]);
+    await reporter(fakeGh()).status.check();
+  });
+
+  it("refuses a commit GitHub does not have, posting nothing", async () => {
+    const fake = fakeGh({ known: [] });
+    const { status } = reporter(fake);
+    await expect(status.start(sha)).rejects.toThrow(
+      new RegExp(`github.com/${GATE_REPO} has no commit ${sha}.*push it first`),
+    );
+    await expect(status.start(sha)).rejects.toThrow(Refusal);
+    expect(fake.posts()).toEqual([]);
+    expect(await status.finish({ code: 2, head: null, results: [], ms: 0 })).toBe(2);
+    await status.abandon();
+    expect(fake.posts()).toEqual([]);
+  });
+
+  it("refuses when the pending post fails, and posts nothing after", async () => {
+    const fake = fakeGh({ failPost: ["pending"] });
+    const { status } = reporter(fake);
+    await expect(status.start(sha)).rejects.toThrow(/could not post the pending/);
+    expect(await status.finish({ code: 0, head: sha, results: passed, ms: 1 })).toBe(0);
+    expect(fake.posts().map((p) => p.state)).toEqual(["pending"]);
+  });
+
+  it("exits non-zero and says so when the final status is not posted", async () => {
+    const fake = fakeGh({ failPost: ["success", "failure"] });
+    const { status, lines } = reporter(fake);
+    await status.start(sha);
+    expect(await status.finish({ code: 0, head: sha, results: passed, ms: 1000 })).toBe(1);
+    expect(lines.at(-1)).toMatch(/success status was NOT posted.*still shows it pending/);
+    const failing = reporter(fakeGh({ failPost: ["failure"] }));
+    await failing.status.start(sha);
+    expect(await failing.status.finish({ code: 1, head: sha, results: passed, ms: 1 })).toBe(1);
+  });
+
+  it("puts no token-like text in a status body or a log line", async () => {
+    const fake = fakeGh({ failPost: ["success"] });
+    const { status, lines } = reporter(fake);
+    await status.start(sha);
+    await status.finish({
+      code: 1,
+      head: sha,
+      results: [{ id: `step-${token}`, exitCode: 1, ms: 0 }],
+      ms: 0,
+    });
+    const failingGh = fakeGh({ failPost: ["success"] });
+    const failing = reporter(failingGh);
+    await failing.status.start(sha);
+    await failing.status.finish({ code: 0, head: sha, results: passed, ms: 0 });
+    for (const text of [
+      ...fake.calls.flatMap((c) => c.args),
+      ...lines,
+      ...failing.lines,
+      ...failingGh.calls.flatMap((c) => c.args),
+    ]) {
+      expect(text).not.toMatch(TOKEN_LIKE);
+    }
+    expect(failing.lines.at(-1)).toContain("[redacted]");
+    expect(redact(`a ${token} b github_pat_${"y".repeat(30)}`)).toBe("a [redacted] b [redacted]");
+  });
+
+  it("runs gh through the bounded helper with no token variable in its env", async () => {
+    const dir = tempDir();
+    const fake = join(dir, "gh.cjs");
+    fs.writeFileSync(
+      fake,
+      [
+        "const names = Object.keys(process.env).filter((n) => /TOKEN|^GH_|^GITHUB_/i.test(n));",
+        "console.log(JSON.stringify({ args: process.argv.slice(2), names }));",
+      ].join("\n"),
+    );
+    const env = gateEnv({ ...process.env, GH_TOKEN: token, GITHUB_TOKEN: token }, { tmpDir: dir });
+    const gh = ghRunner(env, { command: [process.execPath, fake] });
+    const r = await gh(["api", "user"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toMatch(TOKEN_LIKE);
+    const out = JSON.parse(r.stdout);
+    expect(out.args).toEqual(["api", "user"]);
+    expect(out.names.sort()).toEqual(["GH_NO_UPDATE_NOTIFIER", "GH_PROMPT_DISABLED"]);
+    expect((await gh(["auth", "status"], { quiet: true })).stdout).toBe("");
+  });
+
+  it("stops a gh call at its deadline", async () => {
+    const dir = tempDir();
+    const hang = join(dir, "gh.cjs");
+    fs.writeFileSync(hang, "setTimeout(() => {}, 60000);");
+    const gh = ghRunner(testEnv(), { command: [process.execPath, hang], deadlineMs: 300 });
+    const t0 = Date.now();
+    const r = await gh(["auth", "status"]);
+    expect(r.status).toBeNull();
+    expect(r.timedOut).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    await expect(new CommitStatus({ enabled: true, gh, log: () => {} }).check()).rejects.toThrow(
+      /did not answer/,
+    );
+  });
+
+  it("posts only to origin's pinned repository", () => {
+    expect(githubRepo("https://github.com/DerekHertz/UnderWraps.git")).toBe(GATE_REPO);
+    expect(githubRepo("https://github.com/DerekHertz/UnderWraps")).toBe(GATE_REPO);
+    expect(githubRepo("git@github.com:DerekHertz/UnderWraps.git")).toBe(GATE_REPO);
+    expect(githubRepo("https://gitlab.com/DerekHertz/UnderWraps.git")).toBeNull();
+    const { status } = reporter(fakeGh());
+    status.checkOrigin("https://github.com/derekhertz/underwraps.git");
+    expect(() => status.checkOrigin("https://github.com/someone/fork.git")).toThrow(Refusal);
+    expect(() => status.checkOrigin("")).toThrow(/posts to DerekHertz\/UnderWraps/);
+  });
+
+  it("the script refuses --post-status with --clean before touching anything", () => {
+    const script = join(root, "scripts/merge-gate.mjs");
+    const r = spawnSync(
+      process.execPath,
+      [...noWrites(), script, "--clean", "--post-status", "--work-root", "F:\\gate\\UnderWraps"],
+      { encoding: "utf8" },
+    );
+    expect(r.stderr).not.toContain("NO-WRITES");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("--post-status needs a commit");
   });
 });
