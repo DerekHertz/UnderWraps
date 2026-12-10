@@ -47,6 +47,7 @@ import {
   addKid,
   claim,
   createFamily,
+  nextMillisecond,
   type TestMember,
 } from "@/db/test-fixtures";
 import {
@@ -290,9 +291,13 @@ async function recipientSurfaces(ann: TestMember, maya: TestMember, wish: string
 describe("everything the recipient can call", () => {
   it("answers exactly the same before and after gifts are recorded for them", async () => {
     const familyId = await createFamily(db, "Whitfield");
+    // Family order is (created_at, id); each waits a millisecond so the order is the one written.
     const ann = await addAdult(db, familyId, "Ann Whitfield");
+    await nextMillisecond();
     const ben = await addAdult(db, familyId, "Ben Okafor");
+    await nextMillisecond();
     const cal = await addAdult(db, familyId, "Cal Whitfield");
+    await nextMillisecond();
     const maya = await addKid(db, familyId, [ann.id], "Maya");
     const wish = await addItem(db, ann, { title: "Merino socks", url: null, priceCents: null });
     await addItem(db, maya, { title: "Kite" });
@@ -313,6 +318,7 @@ describe("everything the recipient can call", () => {
     const { answers: before } = await recipientSurfaces(ann, maya, wish, randomUUID());
 
     await addOffListGift(db, adult(ben), ann.id, offListInput.parse(SECRETS));
+    await nextMillisecond();
     await addOffListGift(
       db,
       adult(cal),

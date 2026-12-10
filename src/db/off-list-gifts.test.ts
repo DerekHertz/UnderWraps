@@ -4,7 +4,15 @@ import type { MemberId } from "./ids";
 import { offListGiftsVisibleTo } from "./off-list-gifts";
 import { createTestDb } from "./pglite";
 import { offListGifts } from "./schema";
-import { addAdult, addKid, createFamily, PG, pgError, type TestMember } from "./test-fixtures";
+import {
+  addAdult,
+  addKid,
+  createFamily,
+  nextMillisecond,
+  PG,
+  pgError,
+  type TestMember,
+} from "./test-fixtures";
 import { createTestDatabase } from "./test-postgres";
 
 // Who can read a gift bought off someone's list (DER-90). The redaction is in SQL, so these run on
@@ -70,7 +78,8 @@ describe.each(engines)("on $name", ({ open }) => {
     outsider = await addAdult(db, otherFamilyId, "Ozzie Outsider");
     outsiderCousin = await addAdult(db, otherFamilyId, "Olive Outsider");
 
-    // One statement each: a statement's rows share its now(), and the list shows oldest first.
+    // One statement each, a millisecond apart: a statement's rows share its now(), PGlite's now()
+    // is only millisecond-precise, and the list shows oldest first.
     for (const row of [
       gift(aunt, owner, "Scarf for Owen"),
       gift(parent, owner, "Book for Owen"),
@@ -78,6 +87,7 @@ describe.each(engines)("on $name", ({ open }) => {
       gift(aunt, parent, "Mug for Pat"),
       gift(outsiderCousin, outsider, "Hat for Ozzie"),
     ]) {
+      await nextMillisecond();
       await db.insert(offListGifts).values(row);
     }
   });
@@ -158,6 +168,15 @@ describe.each(engines)("on $name", ({ open }) => {
     expect(await mine(crypto.randomUUID() as MemberId, "anyone")).toEqual([]);
     // The member page's read is unchanged: every giver's.
     expect(await titles(aunt.id, owner.id)).toEqual(["Scarf for Owen", "Book for Owen"]);
+  });
+
+  it.skipIf(!open)("refuses every recipient at once unless only the viewer's own", async () => {
+    const read = offListGiftsVisibleTo as (...args: unknown[]) => Promise<unknown>;
+    for (const only of [undefined, {}, { givenBy: "anyone" }]) {
+      await expect(read(db, aunt.id, "anyone", only)).rejects.toThrow(
+        '"anyone" needs { givenBy: "viewer" }',
+      );
+    }
   });
 
   it.skipIf(!open)("an unknown viewer or recipient gets nothing", async () => {

@@ -45,6 +45,11 @@ export async function offListGiftsVisibleTo(
   recipient: MemberId | "anyone",
   only?: GivenByViewer,
 ): Promise<VisibleOffListGift[]> {
+  // The types already forbid this; a cast or a plain-JS caller doesn't get every giver's gifts
+  // for the whole family either.
+  if (recipient === "anyone" && only?.givenBy !== "viewer") {
+    throw new Error('offListGiftsVisibleTo: "anyone" needs { givenBy: "viewer" }');
+  }
   const giver = alias(members, "giver");
   const viewerMember = alias(members, "viewer");
   return db

@@ -36,6 +36,16 @@ export async function addAdult(
   return withList(db, member.id, familyId);
 }
 
+/**
+ * Waits until the clock has passed the current millisecond, so a row written next gets a later
+ * created_at than any written before. PGlite's now() is only millisecond-precise, so rows written
+ * back to back can tie, and an order by (created_at, id) then falls to their random ids.
+ */
+export async function nextMillisecond(): Promise<void> {
+  const now = Date.now();
+  while (Date.now() <= now) await new Promise((resolve) => setTimeout(resolve, 1));
+}
+
 /** Kid + manager links in one transaction, as the kid_has_manager trigger requires. */
 export async function addKid(
   db: Db,

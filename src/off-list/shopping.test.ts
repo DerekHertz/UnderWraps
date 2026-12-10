@@ -9,6 +9,7 @@ import {
   addKid,
   claim,
   createFamily,
+  nextMillisecond,
   type TestMember,
 } from "@/db/test-fixtures";
 import { offListInput } from "./input";
@@ -31,9 +32,13 @@ const input = (title: string) => offListInput.parse({ title, url: "", note: "" }
 
 async function whitfields() {
   const familyId = await createFamily(db, "Whitfield");
+  // Family order is (created_at, id); each waits a millisecond so the order is the one written.
   const ann = await addAdult(db, familyId, "Ann Whitfield");
+  await nextMillisecond();
   const ben = await addAdult(db, familyId, "Ben Okafor");
+  await nextMillisecond();
   const cal = await addAdult(db, familyId, "Cal Whitfield");
+  await nextMillisecond();
   const maya = await addKid(db, familyId, [ann.id], "Maya");
   return { familyId, ann, ben, cal, maya };
 }
@@ -62,6 +67,7 @@ describe("off-list gifts on the shopping list", () => {
     const socks = await addItem(db, ann, { title: "Merino socks" });
     await claim(db, socks, ann, ben.id);
     await addOffListGift(db, adult(ben), ann.id, input("Scarf"));
+    await nextMillisecond();
     await addOffListGift(db, adult(ben), ann.id, input("Mug"));
     await addOffListGift(db, adult(ben), maya.id, input("Kite"));
     // Cal's gift for Ann stays on Ann's member page.
