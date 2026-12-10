@@ -51,11 +51,19 @@ async function shot(page, vp, file) {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   if (overflow > 0) throw new Error(`${file} at ${vp.name}px scrolls sideways by ${overflow}px`);
+  // No hover state on the laptop shots.
+  if (!vp.hasTouch) await page.mouse.move(0, 0);
+  // A fullPage capture draws the fixed tab bar partway down the page, so grow the viewport to the
+  // page instead (twice: the taller viewport can change the layout), then put it back.
+  for (let i = 0; i < 2; i++) {
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: vp.width, height: Math.max(vp.height, height) });
+  }
   await page.screenshot({
     path: path.join(outDir, `${file}-${vp.name}.png`),
-    fullPage: true,
     animations: "disabled",
   });
+  await page.setViewportSize({ width: vp.width, height: vp.height });
   console.log(`wrote docs/screenshots/${file}-${vp.name}.png`);
 }
 

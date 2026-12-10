@@ -5,7 +5,7 @@ A gift-giving app for large families. Everyone keeps a wishlist, family members 
 **Live demo:** [underwraps-family.vercel.app](https://underwraps-family.vercel.app). Sign in with Google; it starts empty, so create a family or join one with an invite link. To deploy your own copy, follow [docs/deploy.md](docs/deploy.md).
 
 <p>
-  <img src="docs/screenshots/family-home-390.png" width="250" alt="Phone view of the family home for the fictional Marigold family: a You're getting 2 gifts card with a shopping list button, Opal's own list, a row for each of the other five grown-ups and the three kids, with wish counts and Yours badges, and an invite link." />
+  <img src="docs/screenshots/family-home-390.png" width="250" alt="Phone view of the family home for the fictional Marigold family: a You're getting 2 gifts card with a shopping list button, Opal's own list, a row for each of the other five grown-ups and the three kids, with wish counts and Yours badges, and a Get invite link button." />
   <img src="docs/screenshots/member-list-390.png" width="250" alt="Phone view of Basil Marigold's list: three wishes wrapped in cloth. One tile says Yours, another says Rowan has it, and the page ends with Also bought, not on the list." />
   <img src="docs/screenshots/my-list-owner-390.png" width="250" alt="Phone view of Opal Marigold's own list: three wishes wrapped in her cloth and no sign of the two that family members have already claimed." />
 </p>
@@ -68,6 +68,8 @@ erDiagram
     users |o--o{ members : "an adult has one, a kid none"
     families ||--o{ members : "has"
     families ||--o{ invites : "one unrevoked at a time"
+    members |o--o| families : "created, an adult"
+    members ||--o{ invites : "created, an adult"
     members ||--o| lists : "owns at most one"
     members ||--o{ kid_managers : "manages / is managed"
     lists ||--o{ items : "holds"
