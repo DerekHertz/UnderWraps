@@ -4,7 +4,8 @@ import { alias } from "drizzle-orm/pg-core";
 import { groupPeopleFor, redactForViewer, wrapClothsFor } from "@/claims/redaction";
 import type { Db } from "@/db";
 import { claimedCountsVisibleTo, claimsVisibleTo } from "@/db/claims";
-import type { ClaimId, FamilyId, ItemId, MemberId } from "@/db/ids";
+import type { ClaimId, FamilyId, ItemId, MemberId, OffListGiftId } from "@/db/ids";
+import { offListGiftsVisibleTo, type VisibleOffListGift } from "@/db/off-list-gifts";
 import { items, kidManagers, members, type MemberKind } from "@/db/schema";
 import type { GroupPerson } from "@/ui/claim";
 import type { Cloth } from "@/ui/cloth/cloth";
@@ -78,10 +79,27 @@ export async function getListView(
   return list && redactForViewer(list, viewer);
 }
 
-/** `groupPeople` only for group gifts the viewer is in, never with ids. */
+/**
+ * A gift someone already bought that isn't on the list (DER-90). Never the giver's id; `byMe` says
+ * whether the viewer may edit or delete it.
+ */
+export type OffListGift = {
+  id: OffListGiftId;
+  title: string;
+  note: string | null;
+  url: string | null;
+  giverName: string;
+  byMe: boolean;
+};
+
+/**
+ * `groupPeople` only for group gifts the viewer is in, never with ids. `offList` exists only here,
+ * on a view the list's owner never gets.
+ */
 export type GiverListView = ViewerListView & {
   wrapCloths: Partial<Record<ItemId, Cloth>>;
   groupPeople: Partial<Record<ItemId, GroupPerson[]>>;
+  offList: OffListGift[];
 };
 
 /** Null for no such member, and for the viewer's own list. */
@@ -90,7 +108,12 @@ export async function getGiverList(
   viewer: Viewer,
   memberId: MemberId,
 ): Promise<GiverListView | null> {
-  const list = await loadList(db, viewer, memberId);
+  // offListGiftsVisibleTo is scoped to the viewer and never returns the recipient's own, so reading
+  // it before the owner check leaks nothing.
+  const [list, gifts] = await Promise.all([
+    loadList(db, viewer, memberId),
+    offListGiftsVisibleTo(db, viewer.id, memberId),
+  ]);
   if (!list) return null;
   const view = redactForViewer(list, viewer);
   if (view.viewerIs === "owner") return null;
@@ -98,7 +121,13 @@ export async function getGiverList(
     ...view,
     wrapCloths: wrapClothsFor(list, viewer),
     groupPeople: groupPeopleFor(list, viewer),
+    offList: gifts.map((gift) => offListAsSeenBy(gift, viewer)),
   };
+}
+
+function offListAsSeenBy(gift: VisibleOffListGift, viewer: Viewer): OffListGift {
+  const { id, title, note, url, giverName, giverMemberId } = gift;
+  return { id, title, note, url, giverName, byMe: giverMemberId === viewer.id };
 }
 
 async function loadList(db: Db, viewer: Viewer, memberId: MemberId) {

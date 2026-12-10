@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type PgliteDb } from "@/db/pglite";
 import { DEMO_ADULTS } from "@/seed/data";
-import { accounts, items, kidManagers, members, sessions, users } from "@/db/schema";
+import { accounts, families, items, kidManagers, members, sessions, users } from "@/db/schema";
+import { FAMILY_CAP } from "./cap";
 import { familyOfUser } from "./store";
 import { seedFamily, seedFamilyInput } from "./testSeedFamily";
 
@@ -84,6 +85,21 @@ describe("seedFamily", () => {
         .where(eq(sessions.sessionToken, adult.sessionToken));
       expect(session.expires.getTime()).toBeGreaterThan(Date.now());
     }
+  });
+
+  it("seeds past FAMILY_CAP: the e2e servers share one database across every spec", async () => {
+    await db
+      .insert(families)
+      .values(Array.from({ length: FAMILY_CAP }, (_, i) => ({ name: `Family ${i}` })));
+    const seeded = await seedFamily(
+      db,
+      seedFamilyInput.parse({
+        family: "Late",
+        adults: [{ email: "late@example.test", name: "L" }],
+      }),
+    );
+    expect((await db.select().from(families)).length).toBe(FAMILY_CAP + 1);
+    expect(seeded.adults).toHaveLength(1);
   });
 
   it("never takes over an address that is already in use", async () => {

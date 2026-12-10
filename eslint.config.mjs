@@ -4,30 +4,41 @@ import nextTs from "eslint-config-next/typescript";
 import prettier from "eslint-config-prettier/flat";
 import comments from "./scripts/eslint-comments.mjs";
 
+const CODE = ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
+
+// Any specifier that resolves to src/db/schema.ts: "@/db/schema", relative "../db/schema", with or
+// without an extension (".js").
+const SCHEMA = String.raw`(^|/)db/schema(\.[cm]?[jt]sx?)?$`;
+
+const CLAIMS = ["claims", "claimContributors"];
+const CLAIMS_MESSAGE =
+  "Read claims via claimsVisibleTo (src/db/claims.ts) so the list owner never sees them.";
+const OFF_LIST = ["offListGifts"];
+const OFF_LIST_MESSAGE =
+  "Read off-list gifts via offListGiftsVisibleTo (src/db/off-list-gifts.ts) so the recipient never sees them.";
+
+const ban = (importNames, message) => ({
+  "no-restricted-imports": ["error", { patterns: [{ regex: SCHEMA, importNames, message }] }],
+});
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   prettier,
   {
-    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-    ignores: ["src/db/**", "src/claims/**"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              // Any specifier that resolves to src/db/schema.ts: "@/db/schema",
-              // relative "../db/schema", with or without an extension (".js").
-              regex: String.raw`(^|/)db/schema(\.[cm]?[jt]sx?)?$`,
-              importNames: ["claims", "claimContributors"],
-              message:
-                "Read claims via claimsVisibleTo (src/db/claims.ts) so the list owner never sees them.",
-            },
-          ],
-        },
-      ],
-    },
+    files: CODE,
+    ignores: ["src/db/**", "src/claims/**", "src/off-list/**"],
+    // One pattern, so a namespace import of the schema is one error, not one per table.
+    rules: ban([...CLAIMS, ...OFF_LIST], `${CLAIMS_MESSAGE} ${OFF_LIST_MESSAGE}`),
+  },
+  // Each module that owns one of the hidden tables may import that table, and only that one.
+  {
+    files: ["src/claims/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    rules: ban(OFF_LIST, OFF_LIST_MESSAGE),
+  },
+  {
+    files: ["src/off-list/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    rules: ban(CLAIMS, CLAIMS_MESSAGE),
   },
   {
     files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],

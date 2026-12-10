@@ -7,16 +7,17 @@ import { families, members, users } from "@/db/schema";
 // The family row is the one serialization point for everything inside a family (#50).
 //
 // Every transaction that writes a family's rows (members, kid_managers, lists, items, claims,
-// claim_contributors, wish_drafts, invites, the family itself) first locks that family's row
-// through lockFamily or withFamilyWrite, then rechecks with plain reads whatever it is acting on,
-// then writes. The only other explicit locks, each one row taken after the family row by an
-// ordinary write, are claim writes' claim rows (src/claims/store.ts), draft writes' list row
+// claim_contributors, wish_drafts, off_list_gifts, invites, the family itself) first locks that
+// family's row through lockFamily or withFamilyWrite, then rechecks with plain reads whatever it is
+// acting on, then writes. The only other explicit locks, each one row taken after the family row
+// by an ordinary write, are claim writes' claim rows (src/claims/store.ts), draft writes' list row
 // (src/drafts/store.ts) and the link details backfill's wish row (src/links/backfill.ts). The mode
 // says what kind of write it is:
 //
 // - "write" (FOR SHARE): ordinary writes that never add or remove a member or a manager link:
 //   claim, unclaim, bought, chip-in open/close/join/leave (#52), wish add/edit/delete (Top wish
-//   included), draft import, lookup, approve and discard (#59), renaming a kid or yourself.
+//   included), draft import, lookup, approve and discard (#59), recording, editing and deleting a
+//   gift bought off someone's list (DER-90, src/off-list/store.ts), renaming a kid or yourself.
 //   Ordinary writes share the lock, so they never wait on each other here; claim writes on the
 //   same gift meet at its claim row, draft writes on the same list at its list row.
 // - "membership" (FOR NO KEY UPDATE): anything that inserts or deletes members or kid_managers
@@ -34,9 +35,17 @@ import { families, members, users } from "@/db/schema";
 // for "write": it doesn't conflict with FOR NO KEY UPDATE, and every insert already takes it on the
 // family row for its foreign-key check.
 //
-// The only lock before the family row is the user row (lockUser), and only in create and join,
-// which must see the user's other memberships across families (one family per user, #5). Nothing
-// locks a user row after a family row.
+// The only locks before the family row are the user row (lockUser), only in create and join, which
+// must see the user's other memberships across families (one family per user, #5), and then, in
+// create only, the cap's advisory lock (FAMILY_CAP_LOCK in ./cap.ts), held while it counts families
+// and inserts the new one. The order is always user row, cap lock, family row. Nothing locks a user
+// row after the cap lock or a family row, and nothing takes the cap lock after a family row; join
+// never takes it, because joining is never capped.
+//
+// A user's waitlist entry (src/family/waitlist.ts) is not a family row and comes last: create and
+// join delete it once the user is in, and leave, remove and the family's deletion delete the entry
+// of whoever loses their membership, each after its family row (and create's after the cap lock).
+// Approving updates it under no other lock, and nothing takes any lock after it.
 //
 // lockFamily also records the mode it holds in the transaction-local setting app.family_lock, so a
 // test can install a trigger that rejects any family write made without it (src/db/test-family-lock.ts).

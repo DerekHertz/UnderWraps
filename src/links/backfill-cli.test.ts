@@ -3,7 +3,7 @@
 // before anything is written, and the database is opened as it is, never migrated.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -570,9 +570,12 @@ describe("the database is opened as it is, never migrated", { timeout: 60_000 },
     const snapshot = (db: Db) => Promise.all([legacyState(db), allWishes(db)]);
     const before = await inspect(dataDir, snapshot);
 
+    // This checkout's newest migration, whichever it is.
+    const journal = path.join(MIGRATIONS_FOLDER, "meta", "_journal.json");
+    const { entries } = JSON.parse(readFileSync(journal, "utf8")) as { entries: { tag: string }[] };
     const { code, out } = await cliClosing([], dataDir);
     expect(code).toBe(0);
-    expect(out).toContain("Schema: 0009_items_url_optional");
+    expect(out).toContain(`Schema: ${entries.at(-1)!.tag}, this checkout's latest`);
     expect(out).toContain("would set title, price, picture");
 
     expect(await inspect(dataDir, snapshot)).toEqual(before);

@@ -26,6 +26,7 @@ import type {
   ItemId,
   ListId,
   MemberId,
+  OffListGiftId,
 } from "./ids";
 import { newInviteToken } from "./ids";
 
@@ -472,3 +473,71 @@ export const wishDrafts = pgTable(
     check("wish_drafts_lookup", sql`${t.lookup} in ('pending', 'filled', 'nothing')`),
   ],
 );
+
+/**
+ * A gift a member already bought for someone in their family that isn't on that person's list
+ * (DER-90), so the rest of the family sees it is covered. Like a claim, it is never shown to its
+ * recipient: the one read path is offListGiftsVisibleTo (src/db/off-list-gifts.ts), and the table
+ * is under the same kind of import ban as `claims`.
+ *
+ * The giver is an adult in the recipient's family and never the recipient; only the giver edits or
+ * deletes it (src/off-list/store.ts). A recipient may be an adult or a kid. Rows go with either
+ * member (leaving, being removed, a kid removed) and with the family.
+ */
+export const offListGifts = pgTable(
+  "off_list_gifts",
+  {
+    id: uuid("id").$type<OffListGiftId>().primaryKey().defaultRandom(),
+    familyId: uuid("family_id").$type<FamilyId>().notNull(),
+    recipientMemberId: uuid("recipient_member_id").$type<MemberId>().notNull(),
+    giverMemberId: uuid("giver_member_id").$type<MemberId>().notNull(),
+    giverKind: memberKind("giver_kind")
+      .$type<"adult">()
+      .notNull()
+      .generatedAlwaysAs(sql`'adult'::member_kind`),
+    title: text("title").notNull(),
+    note: text("note"),
+    url: text("url"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    foreignKey({
+      name: "off_list_gifts_recipient_fk",
+      columns: [t.recipientMemberId, t.familyId],
+      foreignColumns: [members.id, members.familyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "off_list_gifts_giver_fk",
+      columns: [t.giverMemberId, t.familyId, t.giverKind],
+      foreignColumns: [members.id, members.familyId, members.kind],
+    }).onDelete("cascade"),
+    check("off_list_gifts_not_own", sql`${t.giverMemberId} <> ${t.recipientMemberId}`),
+    check("off_list_gifts_title_length", sql`char_length(btrim(${t.title})) between 1 and 120`),
+    check("off_list_gifts_note_length", sql`char_length(${t.note}) <= 500`),
+    check(
+      "off_list_gifts_url_http",
+      sql`${t.url} ~* '^https?://' and char_length(${t.url}) <= 2048`,
+    ),
+    index("off_list_gifts_recipient_idx").on(t.recipientMemberId),
+    index("off_list_gifts_giver_idx").on(t.giverMemberId),
+  ],
+);
+
+/**
+ * People who asked to start a family once the cap was full (src/family/cap.ts). A row is written
+ * only by createFamilyWithOwner, under the cap lock; `approvedAt` is set by `pnpm waitlist
+ * --approve`, and lets that user create a family whatever the count. The row is deleted when its
+ * user creates or joins a family, so an approval admits one family, and when they leave, are
+ * removed from or delete one (src/family/store.ts); it also goes with its user.
+ */
+export const waitlistEntries = pgTable("waitlist_entries", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  createdAt: createdAt(),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+});

@@ -38,6 +38,9 @@ import { addItem, deleteItem, listOfMember, updateItem } from "@/items/store";
 import { addKid, removeKid, renameKid } from "@/kids/store";
 import { backfillPreviews } from "@/links/backfill";
 import { seedList } from "@/lists/testSeed";
+import { offListInput } from "@/off-list/input";
+import { addOffListGift, deleteOffListGift, updateOffListGift } from "@/off-list/store";
+import { offListGiftsVisibleTo } from "@/db/off-list-gifts";
 import { withFamilyWrite } from "./lock";
 import {
   activeInviteToken,
@@ -48,6 +51,7 @@ import {
   rotateInvite,
   type FamilyUser,
 } from "./store";
+import { uncappedFamily } from "./test-create";
 
 const WISH = itemInput.parse({
   title: "Wool socks",
@@ -99,7 +103,7 @@ describe("the family lock guard", () => {
 
   it("rejects a membership change made under the ordinary write lock", async () => {
     const ann = await user("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await uncappedFamily(db, ann, "Whitfield");
     const me = await adultOf(ann);
     const deleting = withFamilyWrite(db, family.id, "write", (tx) =>
       tx.delete(members).where(eq(members.id, me.id)),
@@ -109,7 +113,7 @@ describe("the family lock guard", () => {
 
   it("lets the ordinary write lock rename a member, and nothing else about them", async () => {
     const [ann, dee] = [await user("Ann"), await user("Dee")];
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await uncappedFamily(db, ann, "Whitfield");
     const me = await adultOf(ann);
     const ordinary = (set: Partial<typeof members.$inferInsert>) =>
       withFamilyWrite(db, family.id, "write", (tx) =>
@@ -129,7 +133,7 @@ describe("the family lock guard", () => {
 
   it("rejects a draft write made without its family's lock", async () => {
     const ann = await user("Ann");
-    const { family } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family } = await uncappedFamily(db, ann, "Whitfield");
     const list = (await listOfMember(db, (await adultOf(ann)).id))!;
     const draft = { listId: list.id, ownerMemberId: list.memberId, familyId: family.id };
     const unlocked = db.insert(wishDrafts).values({ ...draft, url: "https://shop.example.test/a" });
@@ -142,7 +146,7 @@ describe("the family lock guard", () => {
 
   it("rejects a write under another family's lock", async () => {
     const [ann, cal] = [await user("Ann"), await user("Cal")];
-    const { family: whitfields } = await createFamilyWithOwner(db, ann, "Whitfield");
+    const { family: whitfields } = await uncappedFamily(db, ann, "Whitfield");
     await createFamilyWithOwner(db, cal, "Others");
     const theirs = await adultOf(cal);
     const writing = withFamilyWrite(db, whitfields.id, "membership", (tx) =>
@@ -153,7 +157,7 @@ describe("the family lock guard", () => {
 
   it("lets every app writer through: each holds its family's lock in the right mode", async () => {
     const [annUser, benUser, cleoUser] = [await user("Ann"), await user("Ben"), await user("Cleo")];
-    const { family } = await createFamilyWithOwner(db, annUser, "Whitfield");
+    const { family } = await uncappedFamily(db, annUser, "Whitfield");
     const token = (await activeInviteToken(db, family.id))! as InviteToken;
     expect(await joinByInvite(db, benUser, token)).toMatchObject({ status: "member" });
     expect(await joinByInvite(db, cleoUser, token)).toMatchObject({ status: "member" });
@@ -250,6 +254,14 @@ describe("the family lock guard", () => {
       kids: [{ name: "Theo", items: [] }],
     });
     expect(seeded.kidIds).toHaveLength(1);
+    // Gifts bought off a list (DER-90): recorded, edited and deleted under the lock, and one for
+    // Maya goes with her when she is removed.
+    const socks = offListInput.parse({ title: "Wool socks", url: "", note: "" });
+    expect(await addOffListGift(db, ben, maya.id, socks)).toBe(true);
+    expect(await addOffListGift(db, ben, ann.id, socks)).toBe(true);
+    const [offList] = await offListGiftsVisibleTo(db, cleo.id, ann.id);
+    expect(await updateOffListGift(db, ben, offList.id, socks)).toBe(true);
+    expect(await deleteOffListGift(db, ben, offList.id)).toBe(true);
     expect(await removeKid(db, ann, maya.id)).toBe(true);
     expect(await removeKid(db, cleo, seeded.kidIds[0])).toBe(true);
 
@@ -279,6 +291,7 @@ describe("which modules write family rows", () => {
     // at migration 0006, with no guard trigger.
     "src/links/test-backfill-shop.ts",
     "src/lists/testSeed.ts",
+    "src/off-list/store.ts",
   ];
   const TABLES = [
     "families",
@@ -288,6 +301,7 @@ describe("which modules write family rows", () => {
     "claims",
     "claimContributors|claim_contributors",
     "wishDrafts|wish_drafts",
+    "offListGifts|off_list_gifts",
     "invites",
     "kidManagers|kid_managers",
   ].join("|");

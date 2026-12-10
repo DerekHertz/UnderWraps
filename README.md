@@ -29,9 +29,21 @@ A big family shares a group chat and a holiday. Someone says "I'll get the kettl
 - Wishes with a link, price, note, picture and a "top wish" flag. Pasting a product link fills in the name, price and picture.
 - Bulk import: paste a list of links, review each looked-up draft, add or discard it. Share a link from a phone straight into a new wish (Android share target; an iPhone Shortcut at `/help/share`).
 - Claim, unclaim and mark bought. Group gifts: the claimer opens a gift to chip-in and others join (who's in, no amounts).
-- A shopping list (`/shopping`) of every gift you're getting, with bought state and totals.
+- A shopping list (`/shopping`) of the wishes you claimed, the group gifts you joined and the off-list gifts you recorded, with bought state and totals.
+- Off-list gifts: record a present you bought that isn't on their wishlist, so others can avoid buying the same thing. The person it's for never sees it.
 - Kid profiles run by their manager; leaving a family, and removing a member (the family's creator only).
+- A limit of 35 families started without approval, with a waitlist after that. Joining a family by invite link is never capped.
 - Phone-first design, tested at 390×844 and 1440×900.
+
+### Off-list gifts
+
+Another family member's page ends with **Also bought, not on the list**: presents someone already got them that aren't on their wishlist. Press **I bought something that isn’t on the list** to record one: what you got, and optionally a link and a note. The other adults in the family, a kid's managers included, see it on that person's page with who bought it; only the giver can edit or remove it. The person it's for never sees these: the server never sends them to that person's browser. The giver's own entries also appear on their shopping list, under the person they're for and marked **Not on the list**, where the giver can add, edit or remove them too; nobody else's entries show there, and they don't change what you're getting or what you've spent. An entry is deleted when its giver or its recipient leaves or is removed from the family, and when the family is deleted.
+
+### Family cap and waitlist
+
+People who are neither in a family nor on the waitlist can start one while fewer than 35 exist (`FAMILY_CAP` in `src/family/cap.ts`; every family counts). Once 35 exist, submitting the **Create family** form puts the person on the waitlist, and their home page says "You're on the waitlist" instead of showing the form. It stays that way until the app's operator approves them or they join a family by invite link; another family being deleted does not change it. The app sends no email or notification. Once approved, they see the form the next time they load the home page and can start one family, whatever the count, so approvals can take the total above 35. Joining a family by invite link is never capped, on the waitlist or not.
+
+To approve someone, run `pnpm waitlist --production --list` first and check its `Connected:` line, then `pnpm waitlist --production --approve <email> --fingerprint <fingerprint>` with the fingerprint the list printed. [docs/deploy.md](docs/deploy.md#family-cap-and-waitlist) has the full steps.
 
 ## Stack
 
@@ -121,7 +133,7 @@ Hiding a claim in the UI (a CSS class, a conditional in a client component) stil
 ## How verification works
 
 - **Unit and integration tests (Vitest).** `pnpm test` runs `src/**/*.test.ts(x)`, `scripts/**/*.test.ts`, `e2e/**/*.test.ts`, `verify/**/*.test.ts` and `next.config.test.ts`. Database tests use a fresh in-memory PGlite with the real migrations. Multi-connection races live in `*.postgres.test.ts` files, which run when `TEST_POSTGRES_URL` names a Postgres server where the role may create databases, and skip otherwise.
-- **End-to-end tests (Playwright).** `pnpm test:e2e` builds the app and runs `next start` on port 3100, a second `next start` of the same build on port 3102 with seeded signed-in families, and a `next dev` server on port 3101 with the test-only sign-in (which can never exist in a production build). `E2E_PORT` sets the first; the others default to `E2E_PORT` +1 and +2 unless `E2E_TEST_AUTH_PORT` or `E2E_PROD_SESSIONS_PORT` sets them. Every spec runs at phone (390×844) and laptop (1440×900) sizes against a fresh PGlite database.
+- **End-to-end tests (Playwright).** `pnpm test:e2e` builds the app and runs `next start` on port 3100, a second `next start` of the same build on port 3102 with seeded signed-in families, a third on port 3103 seeded to the family cap, and a `next dev` server on port 3101 with the test-only sign-in (which can never exist in a production build). `E2E_PORT` sets the first; the others default to `E2E_PORT` +1, +2 and +3 unless `E2E_TEST_AUTH_PORT`, `E2E_PROD_SESSIONS_PORT` or `E2E_CAP_PORT` sets them. Every spec runs at phone (390×844) and laptop (1440×900) sizes against a fresh PGlite database.
 - **`pnpm verify`.** Drives the main journey (28 steps, listed in `verify/manifest.ts`) as fake users in a real Chromium at both sizes, on its own `next dev` (`VERIFY_PORT`, default 3200) and a disposable database. It writes a screenshot per step to `verification-artifacts/<timestamp>/` and exits non-zero naming the failing step.
 - **CI.** GitHub Actions runs Lint, Typecheck, Unit tests (with a `postgres:17` service, so the real-Postgres tests run) and E2E on every pull request and push to `main`; all four are required. `pnpm verify` runs on pushes to `main` as an advisory job.
 

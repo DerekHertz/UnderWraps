@@ -43,8 +43,10 @@ describe("schema", () => {
         "link_preview_counters",
         "lists",
         "members",
+        "off_list_gifts",
         "sessions",
         "users",
+        "waitlist_entries",
         "wish_drafts",
       ]);
       const triggers = await fresh.execute<{ tgname: string }>(sql`

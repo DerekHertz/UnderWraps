@@ -145,6 +145,32 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 
 Without `--production`, the script uses the same environment as `pnpm dev` (`.env.local`, or the local PGlite in `./.pglite`). It refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
 
+## Family cap and waitlist
+
+The app lets people start families while fewer than 35 exist (`FAMILY_CAP` in `src/family/cap.ts`; every row in `families` counts). Approvals (below) are let in whatever the count, so they can take the total above 35. Once 35 or more exist, someone who tries to start a family is put on the waitlist and sees "You're on the waitlist" on the home page instead of the Create family form. Joining a family by invite link is never capped. No environment variable or request changes the cap in a production build.
+
+`pnpm waitlist` lists the waitlist or lets one person in. It picks and checks the database exactly as `pnpm backfill:previews` does (steps 1 to 3 and the `Connected:` line above), so set it up the same way. Run it yourself; agents never handle production credentials.
+
+1. List first:
+
+   ```sh
+   pnpm waitlist --production --list
+   ```
+
+   Read the `Connected:` line: **write down the database, role, Neon branch and fingerprint, and check the branch is production's as the Neon console names it.** Then read the list: the family count and each entry, oldest first, with whether it is approved.
+
+2. Approve one person by the email in the list, passing the fingerprint from the list's `Connected:` line:
+
+   ```sh
+   pnpm waitlist --production --approve <email> --fingerprint <fingerprint>
+   ```
+
+   It refuses, with nothing written, unless `--fingerprint` is given and equals the fingerprint of the database it connected to: if it says so, run `--list` again and find out why the database differs before approving. **Also check its `Connected:` line shows the same database, role and branch as the list you read. If anything differs, stop:** you are writing to a different database than the one you listed.
+
+`--approve` lets the waitlisted person with that email (ignoring case) start one family whatever the count; it changes nothing for anyone who isn't on the waitlist. They see the form the next time they open the app. Their entry is removed when they start a family or join one by invite, so an approval is used once. It is also removed when they leave a family, are removed from one or delete theirs, in case a release from before the cap let them in and left it behind. Someone who asks again after that is admitted while fewer than 35 families exist, and put back on the waitlist only while the cap is still full. An entry listed as in a family was left by a release from before the cap. Without `--production` it uses your local database only, and needs no `--fingerprint` (one given is still checked): it refuses a `DATABASE_URL` whose host isn't `localhost`, `127.0.0.1` or `::1`. It also refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
+
+The cap is enforced by the release that serves the request. After an **Instant Rollback** to a release from before the cap, family creation is not capped until the next forward deploy; the same is true for creates the old release handles while a deploy overlaps it.
+
 ## Roll back
 
 - **Bad code.** In Vercel **Deployments**, choose the last good production deployment and click **Instant Rollback**.
