@@ -1,3 +1,29 @@
 {
-  "rules": [{ "id": "ui-verify-surface", "enforcer": "judgment" }]
+  "rules": [
+    { "id": "checks-use-disposable-data", "enforcer": "judgment" },
+    { "id": "ci-no-next-cache", "enforcer": "judgment" },
+    { "id": "databases", "enforcer": "judgment" },
+    { "id": "e2e-ports", "enforcer": "scripts/merge-gate-lib.mjs" },
+    { "id": "family-data-authorization", "enforcer": "judgment" },
+    { "id": "migrations-backward-compatible", "enforcer": "scripts/check-migrations.mjs" },
+    { "id": "preview-database", "enforcer": "judgment" },
+    { "id": "preview-migrations", "enforcer": "scripts/vercel-build.mjs" },
+    { "id": "production-secrets", "enforcer": "judgment" },
+    { "id": "public-copy", "enforcer": "judgment" },
+    { "id": "publish-needs-authorization", "enforcer": "judgment" },
+    { "id": "report-results", "enforcer": "judgment" },
+    { "id": "rollback-ready", "enforcer": "judgment" },
+    { "id": "secrets", "enforcer": "judgment" },
+    { "id": "task-scope", "enforcer": "judgment" },
+    { "id": "ui-verify-skill", "enforcer": ".claude/skills/verify-gift-app/SKILL.md" },
+    { "id": "ui-verify-surface", "enforcer": "judgment" },
+    { "id": "verify-drive", "enforcer": "judgment" },
+    { "id": "verify-port", "enforcer": "scripts/verify.mjs" },
+    { "id": "verify-server", "enforcer": "judgment" },
+    { "id": "verify-shortcuts", "enforcer": "judgment" },
+    { "id": "verify-steps", "enforcer": "judgment" },
+    { "id": "verify-stop", "enforcer": "judgment" },
+    { "id": "verify-users", "enforcer": "judgment" },
+    { "id": "verify-visibility", "enforcer": "judgment" }
+  ]
 }

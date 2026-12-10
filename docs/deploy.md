@@ -46,6 +46,8 @@ Copy the 44-character output. Don't use `npx auth secret`: the npm `auth` packag
 
 Add each variable on the import screen, or later under **Settings > Environment Variables**.
 
+<!-- rule: preview-database = production-url-never -->
+
 **Preview deployments must never receive the production `DATABASE_URL`** (or `DATABASE_URL_UNPOOLED`). Every variable except `ENABLE_EXPERIMENTAL_COREPACK` is scoped to **Production** only: clear the **Preview** and **Development** boxes. A preview build then has no database URL, so it can never read, write or migrate the production database. The build does not check this for you; the scoping is the guard.
 
 | Name                           | Value                           | Environments |
@@ -76,7 +78,13 @@ If a required variable is missing or malformed, the build stops with `Invalid en
 How migrations run:
 
 - Every production deploy runs `next build`, then applies the pending migrations in `drizzle/` over `DATABASE_URL_UNPOOLED`, all in one transaction: if one fails, none apply, the build fails and the previous deployment keeps serving.
+
+<!-- rule: preview-migrations = never -->
+
 - Preview deploys never migrate: `scripts/vercel-build.mjs` checks `VERCEL_ENV` before it reads any URL. A build with no `VERCEL_ENV` fails instead.
+
+<!-- rule: migrations-backward-compatible = required -->
+
 - **Migrations are expand/contract.** A migration lands before the new code goes live, so the previous release runs briefly against the new schema. Add columns and tables first; drop or rename them only in a later release, after no deployed code reads them.
 - `pnpm check:migrations` (CI's **Migration guard**) fails a PR that edits migration history or adds a migration with any statement outside its allowlist of known-safe expand steps (new tables, types, schemas, non-unique indexes on plain columns, `ADD VALUE`, nullable columns or columns with a constant default, `DROP NOT NULL`, constraints on new tables, a `UNIQUE` that includes a new nullable column, foreign keys only from a new table and only `ON DELETE CASCADE`, backfills of a new column from a constant or the same row, `COMMENT ON`; the full list is in `scripts/check-migrations-lib.mjs`). On an existing table it rejects `SET DEFAULT`, `DROP CONSTRAINT`, expression and partial indexes, `INCLUDE`, `GENERATED` expressions and serial or identity columns; a cast in a default or backfill may name only a built-in scalar type or `member_kind`. A contract step passes only with a `-- contract: <reason>` comment line, which the check prints for review.
 
@@ -96,6 +104,8 @@ Preview deployments get a new URL on every push, so they are not registered: Goo
 3. On a laptop, open `https://<domain>` and sign in with Google.
 
 ## Backfill link details (one time)
+
+<!-- rule: production-secrets = agents-never -->
 
 `pnpm backfill:previews` fills what is empty on wishes saved with a link before autofill could read their page: the price, the picture, and the name only when it is just the link itself. It uses the wish editor's lookup with the same safety checks, one page at a time, 1.5 seconds apart, at most 25 lookups per shop per run. When it stops at that limit, the report ends with `Not finished` and the command to continue (`--from <position>`). Without `--apply` it is a dry run that writes nothing. It never migrates; it stops if the database isn't at this checkout's latest migration. If someone edits a wish during a lookup, their edit wins. Run it yourself from a clone on your laptop; agents never handle production credentials.
 
@@ -149,6 +159,8 @@ Without `--production`, the script uses the same environment as `pnpm dev` (`.en
 
 The app lets people start families while fewer than 35 exist (`FAMILY_CAP` in `src/family/cap.ts`; every row in `families` counts). Approvals (below) are let in whatever the count, so they can take the total above 35. Once 35 or more exist, someone who tries to start a family is put on the waitlist and sees "You're on the waitlist" on the home page instead of the Create family form. Joining a family by invite link is never capped. No environment variable or request changes the cap in a production build.
 
+<!-- rule: production-secrets = agents-never -->
+
 `pnpm waitlist` lists the waitlist or lets one person in. It picks and checks the database exactly as `pnpm backfill:previews` does (steps 1 to 3 and the `Connected:` line above), so set it up the same way. Run it yourself; agents never handle production credentials.
 
 1. List first:
@@ -170,6 +182,8 @@ The app lets people start families while fewer than 35 exist (`FAMILY_CAP` in `s
 `--approve` lets the waitlisted person with that email (ignoring case) start one family whatever the count; it changes nothing for anyone who isn't on the waitlist. They see the form the next time they open the app. Their entry is removed when they start a family or join one by invite, so an approval is used once. It is also removed when they leave a family, are removed from one or delete theirs, in case a release from before the cap let them in and left it behind. Someone who asks again after that is admitted while fewer than 35 families exist, and put back on the waitlist only while the cap is still full. An entry listed as in a family was left by a release from before the cap. Without `--production` it uses your local database only, and needs no `--fingerprint` (one given is still checked): it refuses a `DATABASE_URL` whose host isn't `localhost`, `127.0.0.1` or `::1`. It also refuses to run under `CI`, `NODE_ENV=test` or `TEST_POSTGRES_URL`.
 
 The cap is enforced by the release that serves the request. After an **Instant Rollback** to a release from before the cap, family creation is not capped until the next forward deploy; the same is true for creates the old release handles while a deploy overlaps it.
+
+<!-- rule: rollback-ready = required -->
 
 ## Roll back
 
