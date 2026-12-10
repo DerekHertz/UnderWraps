@@ -107,7 +107,7 @@ describe.skipIf(!serverUrl)("bulk import racing a kid's removal on a real Postgr
   async function session() {
     const client: Client = await testDb.connect();
     const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0].pid;
-    return { client, pid, db: drizzle({ client }) as unknown as Db };
+    return { client, pid, db: drizzle({ client }) };
   }
 
   async function waitsOnLock(pid: number) {

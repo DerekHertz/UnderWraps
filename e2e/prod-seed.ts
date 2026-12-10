@@ -4,7 +4,7 @@
 // through the same seedFamily() as /test/seed-family, then hands the specs each adult's session in
 // a JSON file next to it. Run under tsx from the repo root, before `next start` opens the database.
 import { writeFileSync } from "node:fs";
-import { getDb } from "@/db";
+import { clientOf, getDb } from "@/db";
 import { seedFamily, seedFamilyInput } from "@/family/testSeedFamily";
 import { PROD_FAMILY, PROD_SLOTS, prodSeedFile, type ProdSeed } from "./prod-sessions";
 
@@ -38,8 +38,7 @@ async function main() {
       }
     }
   } finally {
-    const client = (db as unknown as { $client?: { close?: () => Promise<void> } }).$client;
-    await client?.close?.();
+    await clientOf(db).close?.();
   }
   writeFileSync(prodSeedFile(), JSON.stringify(seed));
   console.log(`Seeded ${Object.keys(seed).length} families for the production server's specs.`);
