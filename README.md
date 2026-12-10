@@ -29,7 +29,7 @@ A big family shares a group chat and a holiday. Someone says "I'll get the kettl
 - Wishes with a link, price, note, picture and a "top wish" flag. Pasting a product link fills in the name, price and picture.
 - Bulk import: paste a list of links, review each looked-up draft, add or discard it. Share a link from a phone straight into a new wish (Android share target; an iPhone Shortcut at `/help/share`).
 - Claim, unclaim and mark bought. Group gifts: the claimer opens a gift to chip-in and others join (who's in, no amounts).
-- A shopping list (`/shopping`) of the wishes you claimed and the group gifts you joined, with bought state and totals.
+- A shopping list (`/shopping`) of the wishes you claimed, the group gifts you joined and the off-list gifts you recorded, with bought state and totals.
 - Off-list gifts: record a present you bought that isn't on their wishlist, so others can avoid buying the same thing. The person it's for never sees it.
 - Kid profiles run by their manager; leaving a family, and removing a member (the family's creator only).
 - A limit of 35 families started without approval, with a waitlist after that. Joining a family by invite link is never capped.
@@ -37,7 +37,7 @@ A big family shares a group chat and a holiday. Someone says "I'll get the kettl
 
 ### Off-list gifts
 
-Another family member's page ends with **Also bought, not on the list**: presents someone already got them that aren't on their wishlist. Press **I bought something that isn’t on the list** to record one: what you got, and optionally a link and a note. The other adults in the family, a kid's managers included, see it on that person's page with who bought it; only the giver can edit or remove it. The person it's for never sees these: the server never sends them to that person's browser. They don't appear on the shopping list. An entry is deleted when its giver or its recipient leaves or is removed from the family, and when the family is deleted.
+Another family member's page ends with **Also bought, not on the list**: presents someone already got them that aren't on their wishlist. Press **I bought something that isn’t on the list** to record one: what you got, and optionally a link and a note. The other adults in the family, a kid's managers included, see it on that person's page with who bought it; only the giver can edit or remove it. The person it's for never sees these: the server never sends them to that person's browser. The giver's own entries also appear on their shopping list, under the person they're for and marked **Not on the list**, where the giver can add, edit or remove them too; nobody else's entries show there, and they aren't counted in the totals. An entry is deleted when its giver or its recipient leaves or is removed from the family, and when the family is deleted.
 
 ### Family cap and waitlist
 
