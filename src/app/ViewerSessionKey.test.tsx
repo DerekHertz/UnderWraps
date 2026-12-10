@@ -45,10 +45,11 @@ function publishesViewer(file: string, seen = new Set<string>()): boolean {
   });
 }
 
-// Pages that never read a session: the design gallery's fixtures, and the e2e seed form, which
-// shows nobody's data. Everything else is somewhere a sign-in can land.
+// Pages that never read a session: the design gallery's fixtures, the e2e seed form, which
+// shows nobody's data, and the public demo's made-up family (src/demo/imports.test.ts). Everything
+// else is somewhere a sign-in can land.
 const NO_SESSION = ["dev/ui/page.tsx", "dev/ui/import/page.tsx", "dev/ui/list/page.tsx"]
-  .concat(["dev/ui/owner/page.tsx", "test/seed-list/page.tsx"])
+  .concat(["dev/ui/owner/page.tsx", "test/seed-list/page.tsx", "demo/page.tsx"])
   .map((p) => path.join(APP, p));
 
 describe("the viewer's key on every landing (#97)", () => {

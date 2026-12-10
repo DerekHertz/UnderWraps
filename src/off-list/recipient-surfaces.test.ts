@@ -489,6 +489,11 @@ const CODE: Record<string, { by: string[] } | { exempt: string }> = {
   "src/app/shopping/page.tsx": { by: ["shoppingTab"] },
   // Signed in, it redirects before rendering anything; signed out there is no recipient.
   "src/app/sign-in/page.tsx": { exempt: "Signed-out only: a signed-in viewer is redirected away." },
+  "src/app/demo/page.tsx": {
+    exempt:
+      "Public demo (DER-107): a made-up family from the bundle, claims in React state only; " +
+      "reads no session or data (src/demo/imports.test.ts).",
+  },
   "src/app/api/auth/[...nextauth]/route.ts#GET": { exempt: AUTH },
   "src/app/api/auth/[...nextauth]/route.ts#POST": { exempt: AUTH },
   "src/app/api/health/route.ts#GET": { by: ["GET /api/health"] },

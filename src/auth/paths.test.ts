@@ -39,6 +39,29 @@ describe("sign-in guard paths", () => {
     );
   });
 
+  // The demo records no viewer key, so a sign-in never lands there (DER-107).
+  it("sends a sign-in aimed at the public demo home instead", () => {
+    for (const demo of [
+      "/demo",
+      "/demo?x=1",
+      "/demo/",
+      "/demo//",
+      "/demo#claims",
+      "/demo/?x=1",
+      "/DEMO",
+      "/%64emo",
+      "/a/../demo",
+      "/./demo",
+    ]) {
+      expect(safeCallbackPath(demo), demo).toBe("/");
+    }
+    // Neighbours of the demo are ordinary callbacks.
+    expect(safeCallbackPath("/demos")).toBe("/demos");
+    expect(safeCallbackPath("/demo/x")).toBe("/demo/x");
+    expect(safeCallbackPath("/x/demo")).toBe("/x/demo");
+    expect(safeCallbackPath("/families/1?from=/demo")).toBe("/families/1?from=/demo");
+  });
+
   it("returns to same-site paths after sign-in, normalized", () => {
     expect(safeCallbackPath("/families/1?tab=me")).toBe("/families/1?tab=me");
     expect(safeCallbackPath("/join/abc123")).toBe("/join/abc123");
