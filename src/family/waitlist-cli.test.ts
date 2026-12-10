@@ -103,7 +103,7 @@ describe("on a local database", { timeout: 60_000 }, () => {
     const { code, out } = await cli(["--list"], { dataDir });
     expect(code).toBe(0);
     expect(out).toMatch(/Database: local PGlite \(fingerprint [0-9a-f]{10}\)/);
-    expect(out).toContain("Schema: 0010_waitlist_entries, this checkout's latest");
+    expect(out).toContain("Schema: 0011_off_list_gifts, this checkout's latest");
     expect(out).toContain("Families: 1 (cap 35)");
     expect(out).toContain("Waitlist: 2 (2 waiting, 0 approved)");
     expect(out.indexOf("ann@example.test  waiting")).toBeLessThan(

@@ -51,3 +51,38 @@ describe("ESLint ban on importing the claims tables outside src/db", () => {
     );
   });
 });
+
+describe("ESLint ban on importing the off-list gifts table (DER-90)", () => {
+  it.each([
+    `import { offListGifts } from "@/db/schema";`,
+    `import { offListGifts as g } from "../db/schema.js";`,
+    `export { offListGifts } from "@/db/schema";`,
+    `import * as schema from "@/db/schema";`,
+  ])("rejects %s outside src/db and src/off-list", async (code) => {
+    expect(await restrictedImportErrors(code)).toBe(1);
+  });
+
+  it("reports each hidden table named in one import", async () => {
+    const both = `import { claims, offListGifts } from "@/db/schema";`;
+    expect(await restrictedImportErrors(both)).toBe(2);
+  });
+
+  it("lets src/off-list import it, and nothing else hidden", async () => {
+    const filePath = "src/off-list/probe.ts";
+    const offList = `import { offListGifts } from "@/db/schema";`;
+    expect(await restrictedImportErrors(offList, filePath)).toBe(0);
+    expect(await restrictedImportErrors(`import { claims } from "@/db/schema";`, filePath)).toBe(1);
+  });
+
+  it("keeps it out of src/claims, which may still import the claims tables", async () => {
+    const filePath = "src/claims/probe.ts";
+    const offList = `import { offListGifts } from "@/db/schema";`;
+    expect(await restrictedImportErrors(offList, filePath)).toBe(1);
+    expect(await restrictedImportErrors(`import { claims } from "@/db/schema";`, filePath)).toBe(0);
+  });
+
+  it("allows the read path", async () => {
+    const readPath = `import { offListGiftsVisibleTo } from "@/db/off-list-gifts";`;
+    expect(await restrictedImportErrors(readPath)).toBe(0);
+  });
+});

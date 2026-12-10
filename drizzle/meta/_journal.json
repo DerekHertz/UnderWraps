@@ -78,6 +78,13 @@
       "when": 1796794111088,
       "tag": "0010_waitlist_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796845415522,
+      "tag": "0011_off_list_gifts",
+      "breakpoints": true
     }
   ]
 }

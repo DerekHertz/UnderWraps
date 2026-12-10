@@ -174,6 +174,7 @@ describe("no cache shares one viewer's data with another", () => {
       "src/items/actions.ts",
       "src/kids/actions.ts",
       "src/lists/testSeedAction.ts",
+      "src/off-list/actions.ts",
     ]);
     for (const file of writers) {
       expect(readFileSync(file, "utf8"), repoPath(file)).toMatch(/refreshTabs\(\)/);
