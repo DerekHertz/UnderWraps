@@ -7,6 +7,8 @@ const git = (args: string[]) => execFileSync("git", args, { cwd: root, encoding:
 const tracked = git(["ls-files", "-z"]).split("\0").filter(Boolean);
 const segments = (path: string) => path.split("/");
 const basename = (path: string) => segments(path).at(-1) ?? "";
+const untrackHelp = (paths: string[]) =>
+  `Stop tracking:\n${paths.map((p) => `  ${p}`).join("\n")}\nRun: git --literal-pathspecs rm --cached -- <each path, quoted for your shell>`;
 
 /** Rule line from .gitignore, or an error that says how to ignore `path`. */
 const ignoreRule = (path: string) => {
@@ -26,9 +28,7 @@ const ignoreRule = (path: string) => {
 describe("repo hygiene", () => {
   it("tracks nothing under .agents/", () => {
     const found = tracked.filter((p) => segments(p).includes(".agents"));
-    expect(found, `Stop tracking ${found.join(", ")}. Run: git rm -r --cached -- .agents`).toEqual(
-      [],
-    );
+    expect(found, untrackHelp(found)).toEqual([]);
   });
 
   it("tracks no HANDOFF.md", () => {
@@ -39,10 +39,7 @@ describe("repo hygiene", () => {
     const found = tracked.filter(
       (p) => basename(p).startsWith(".env") && basename(p) !== ".env.example",
     );
-    expect(
-      found,
-      `Stop tracking ${found.join(", ")}. Run: git rm --cached -- ${found.join(" ")}. Only .env.example may stay tracked.`,
-    ).toEqual([]);
+    expect(found, `${untrackHelp(found)}\nOnly .env.example may stay tracked.`).toEqual([]);
   });
 
   it("tracks nothing under .next/", () => {
@@ -55,7 +52,7 @@ describe("repo hygiene", () => {
       const rule = ignoreRule(path);
       expect(
         rule,
-        `${path} is re-included by a negated .gitignore pattern (${rule.trim()}). Add a pattern that ignores it. Only .env.example should be re-included with !.`,
+        `Expected a positive rule from the root .gitignore to ignore ${path}, but git check-ignore returned: ${rule.trim()}`,
       ).toMatch(/^\.gitignore:\d+:[^!\t]/);
     },
   );
