@@ -7,7 +7,7 @@
 // database.
 import { writeFileSync } from "node:fs";
 import { createTestSession } from "@/auth/test-mode";
-import { getDb } from "@/db";
+import { clientOf, getDb } from "@/db";
 import { users } from "@/db/schema";
 import { FAMILY_CAP } from "@/family/cap";
 import { createFamilyWithOwner } from "@/family/store";
@@ -52,8 +52,7 @@ async function main() {
       seed[project] = { late: late.sessionToken, approved: approved.sessionToken };
     }
   } finally {
-    const client = (db as unknown as { $client?: { close?: () => Promise<void> } }).$client;
-    await client?.close?.();
+    await clientOf(db).close?.();
   }
   writeFileSync(capSeedFile(), JSON.stringify(seed));
   console.log(`Seeded ${FAMILY_CAP} families and the cap spec's sessions.`);

@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client, Pool } from "pg";
 import { type Db, MIGRATIONS_FOLDER } from "./client";
+import { clientOf } from "./client-of";
 
 export type TestDatabase = {
   db: Db;
@@ -88,7 +89,7 @@ export async function createTestDatabase(
   async function paused(pattern: RegExp) {
     const client = await connect();
     const { reached, release } = pauseAfter(client, pattern);
-    return { db: drizzle({ client }) as unknown as Db, reached, release };
+    return { db: drizzle({ client }), reached, release };
   }
 
   return { db, url: url.toString(), pool, connect, paused, drop };
@@ -112,9 +113,10 @@ export function pauseAfter(client: Client, pattern: RegExp) {
   let release!: () => void;
   const reachedP = new Promise<void>((resolve) => (reached = resolve));
   const released = new Promise<void>((resolve) => (release = resolve));
-  const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  const driver = clientOf(client);
+  const query = driver.query.bind(client);
   let armed = true;
-  (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+  driver.query = async (...args: unknown[]) => {
     const result = await query(...args);
     const text = typeof args[0] === "string" ? args[0] : (args[0] as { text?: string }).text;
     if (armed && text && pattern.test(text)) {

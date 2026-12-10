@@ -1,5 +1,6 @@
 import journal from "../../drizzle/meta/_journal.json";
 import type { Db } from "./client";
+import { clientOf } from "./client-of";
 
 /**
  * The newest migration this build was made with, inlined from the journal at build time. drizzle
@@ -63,7 +64,9 @@ type HealthPool = {
  * last free slot from a query already waiting: an idle client, or room to open one, and nobody
  * waiting. Counts it doesn't have read as no room.
  */
-function hasFreeClient(pool: HealthPool): boolean {
+function hasFreeClient(
+  pool: Pick<HealthPool, "totalCount" | "idleCount" | "waitingCount" | "options">,
+): boolean {
   const { totalCount, idleCount, waitingCount } = pool;
   const max = pool.options?.max;
   if (![totalCount, idleCount, waitingCount, max].every((n) => typeof n === "number")) return false;
@@ -82,12 +85,11 @@ class ReleaseFailed extends Error {}
  * (local dev, tests) is one in-process connection with nothing to check out or destroy.
  */
 function connectFor(db: Db): () => Promise<HealthClient> {
-  const client = (db as unknown as { $client: unknown }).$client as Partial<HealthPool> & {
-    query: (text: string) => Promise<{ rows: unknown[] }>;
-  };
-  if (typeof client.connect === "function") {
-    const pool = client as HealthPool;
-    return () => (hasFreeClient(pool) ? pool.connect() : Promise.reject(new PoolFull()));
+  const client = clientOf(db);
+  // bind: pg's Pool.connect reads `this`. A bare method reference would throw.
+  const connect = client.connect?.bind(client);
+  if (typeof connect === "function") {
+    return () => (hasFreeClient(client) ? connect() : Promise.reject(new PoolFull()));
   }
   return async () => ({ query: (text) => client.query(text), release: () => {} });
 }

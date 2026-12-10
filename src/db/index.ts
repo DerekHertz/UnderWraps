@@ -2,6 +2,8 @@ import type { PoolConfig } from "pg";
 import type { Db } from "./client";
 
 export type { Db } from "./client";
+export { clientOf, rowsOf } from "./client-of";
+export type { DriverClient } from "./client-of";
 
 export type DbDriver = "neon" | "pglite";
 

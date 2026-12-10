@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb } from "@/db";
-import type { PgliteDb } from "@/db/pglite";
+import { clientOf, getDb } from "@/db";
 import { POST } from "./route";
 
 vi.mock("@/db", async (importOriginal) => {
@@ -29,7 +28,7 @@ beforeEach(() => {
 });
 afterAll(async () => {
   vi.unstubAllEnvs();
-  await ((await getDb()) as PgliteDb).$client.close();
+  await clientOf(await getDb()).close?.();
 });
 
 describe("POST /test/seed-family", () => {
