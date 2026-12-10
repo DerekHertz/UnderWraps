@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import type { ShoppingEntry, ShoppingPerson, ShoppingTotals } from "@/claims/totals";
+import type { ShoppingEntry, ShoppingTotals } from "@/claims/totals";
 import { memberPath } from "@/lists/paths";
+import type { ShoppingTabPerson } from "@/off-list/shopping";
 import { BundleThumb } from "@/ui/bundle/BundleThumb";
 import type { WrapForm } from "@/ui/bundle/wrap";
 import { Card } from "@/ui/Card";
@@ -20,6 +21,7 @@ import { SignedInHeader } from "../SignedInHeader";
 import { shoppingTab } from "../tabData";
 import { BoughtToggle } from "./BoughtToggle";
 import { EntryTitle } from "./EntryTitle";
+import { NotOnTheList } from "./NotOnTheList";
 import { SHOPPING_SHEET, ShoppingBand } from "./ShoppingBand";
 
 export const metadata: Metadata = { title: "My shopping list" };
@@ -28,7 +30,9 @@ export const metadata: Metadata = { title: "My shopping list" };
  * My shopping list (#52): every gift you're getting, grouped by who it's for under their cloth, each
  * gift a small bundle tied in its claimer's cloth as tightly as on their pile, with what's bought
  * and what you've spent. Only ever your own claims and the group gifts you're in, all on other
- * people's lists: nothing here is about your own wishes (see getShoppingList).
+ * people's lists: nothing here is about your own wishes (see getShoppingList). Under each person,
+ * the gifts you bought them off their list (DER-105), never anyone else's, and never any bought for
+ * you (see offListGiftsIGave).
  */
 export default function ShoppingPage() {
   return (
@@ -56,10 +60,11 @@ async function Shopping() {
       </EmptyState>
     );
   }
+  const offList = people.reduce((sum, person) => sum + person.offList.length, 0);
   return (
     <>
       <div className="laptop:sticky laptop:top-6 laptop:col-start-2 laptop:row-start-1">
-        <Totals totals={totals} />
+        <Totals totals={totals} offList={offList} />
       </div>
       <div className="grid gap-[30px] laptop:col-start-1 laptop:row-start-1">
         {people.map((person) => (
@@ -74,7 +79,8 @@ function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-function Totals({ totals }: { totals: ShoppingTotals }) {
+/** `offList`: how many gifts you bought off people's lists, which have no price to add. */
+function Totals({ totals, offList }: { totals: ShoppingTotals; offList: number }) {
   const { claimed, recipients, bought, unpriced, group } = totals;
   const notes = [
     unpriced > 0 &&
@@ -84,7 +90,12 @@ function Totals({ totals }: { totals: ShoppingTotals }) {
     group > 0 &&
       claimed > 0 &&
       `Plus ${plural(group, "group gift")}, settled outside the app and not counted here.`,
-    claimed === 0 && "Group gifts are settled outside the app, so nothing is counted here.",
+    claimed === 0 &&
+      group > 0 &&
+      "Group gifts are settled outside the app, so nothing is counted here.",
+    offList > 0 &&
+      (claimed > 0 || group > 0) &&
+      `Plus ${plural(offList, "gift")} not on the list, with no price to count.`,
   ].filter((note): note is string => typeof note === "string");
   return (
     <Card className="p-4 laptop:p-5">
@@ -92,7 +103,9 @@ function Totals({ totals }: { totals: ShoppingTotals }) {
         <h2 className="font-display text-section">
           {claimed > 0
             ? `You're getting ${plural(claimed, "gift")}`
-            : `You're in on ${plural(group, "group gift")}`}
+            : group > 0
+              ? `You're in on ${plural(group, "group gift")}`
+              : `You bought ${plural(offList, "gift")} not on the list`}
         </h2>
         {claimed > 0 && (
           <p className="text-label text-ink-soft">
@@ -110,7 +123,7 @@ function Totals({ totals }: { totals: ShoppingTotals }) {
   );
 }
 
-function Person({ person }: { person: ShoppingPerson }) {
+function Person({ person }: { person: ShoppingTabPerson }) {
   const headingId = `for-${person.id}`;
   return (
     <section aria-labelledby={headingId} className="rounded-panel bg-surface shadow-panel">
@@ -132,14 +145,21 @@ function Person({ person }: { person: ShoppingPerson }) {
           <Icon name="forward" size={18} />
         </Link>
       </ClothStrip>
-      <ul
-        aria-label={`Gifts for ${person.displayName}`}
-        className="grid [&>li+li]:border-t [&>li+li]:border-line"
-      >
-        {person.entries.map((entry) => (
-          <Entry key={entry.itemId} entry={entry} />
-        ))}
-      </ul>
+      {person.entries.length > 0 && (
+        <ul
+          aria-label={`Gifts for ${person.displayName}`}
+          className="grid [&>li+li]:border-t [&>li+li]:border-line"
+        >
+          {person.entries.map((entry) => (
+            <Entry key={entry.itemId} entry={entry} />
+          ))}
+        </ul>
+      )}
+      <NotOnTheList
+        recipient={{ id: person.id, displayName: person.displayName }}
+        gifts={person.offList}
+        divided={person.entries.length > 0}
+      />
     </section>
   );
 }
