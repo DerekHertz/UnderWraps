@@ -5,9 +5,9 @@ A gift-giving app for large families. Everyone keeps a wishlist, family members 
 **Live demo:** [underwraps-family.vercel.app](https://underwraps-family.vercel.app). Sign in with Google; it starts empty, so create a family or join one with an invite link. To deploy your own copy, follow [docs/deploy.md](docs/deploy.md).
 
 <p>
-  <img src="docs/screenshots/family-home-390.png" width="250" alt="Phone view of the family home for the fictional Marigold family: a card for each of the six adults and three kids, with wish counts, and an invite link." />
-  <img src="docs/screenshots/member-list-390.png" width="250" alt="Phone view of Basil Marigold's list: gift tiles wrapped in cloth. One tile says Claimed by you, another says Rowan Marigold is getting it." />
-  <img src="docs/screenshots/my-list-owner-390.png" width="250" alt="Phone view of Opal Marigold's own list: three wishes with edit and remove buttons and no sign of the two that family members have already claimed." />
+  <img src="docs/screenshots/family-home-390.png" width="250" alt="Phone view of the family home for the fictional Marigold family: a You're getting 2 gifts card with a shopping list button, Opal's own list, a row for each of the other five grown-ups and the three kids, with wish counts and Yours badges, and a Get invite link button." />
+  <img src="docs/screenshots/member-list-390.png" width="250" alt="Phone view of Basil Marigold's list: three wishes wrapped in cloth. One tile says Yours, another says Rowan has it, and the page ends with Also bought, not on the list." />
+  <img src="docs/screenshots/my-list-owner-390.png" width="250" alt="Phone view of Opal Marigold's own list: three wishes wrapped in her cloth and no sign of the two that family members have already claimed." />
 </p>
 
 Every screenshot is the app running on the demo seed (`pnpm db:seed`), a fictional family, signed in as Opal Marigold. On her own list (right) nothing says that Basil and Hazel have each claimed one of her wishes. `node scripts/demo-screenshots.mjs` regenerates them.
@@ -68,6 +68,8 @@ erDiagram
     users |o--o{ members : "an adult has one, a kid none"
     families ||--o{ members : "has"
     families ||--o{ invites : "one unrevoked at a time"
+    members |o--o| families : "created, an adult"
+    members ||--o{ invites : "created, an adult"
     members ||--o| lists : "owns at most one"
     members ||--o{ kid_managers : "manages / is managed"
     lists ||--o{ items : "holds"
@@ -75,7 +77,13 @@ erDiagram
     members ||--o{ claims : "claims as an adult"
     claims ||--o{ claim_contributors : "group gift"
     members ||--o{ claim_contributors : "chips in"
+    lists ||--o{ wish_drafts : "imported, awaiting approval"
+    members ||--o{ off_list_gifts : "gives, as an adult"
+    members ||--o{ off_list_gifts : "receives, never sees"
+    users ||--o| waitlist_entries : "at most one"
 ```
+
+The diagram leaves out Auth.js's `accounts` and `sessions` tables and the per-user rate-limit counters (`link_preview_counters`, `link_import_counters`).
 
 Every write inside a family first locks that family's row (`src/family/lock.ts`): ordinary writes such as claims and wish edits take it `FOR SHARE` and never wait on each other; membership changes (join, leave, remove, kids, invites) take it `FOR NO KEY UPDATE`, which waits for those ordinary writes, other membership changes and the family's deletion, but not plain reads, so a membership change runs alone among the family's writes. Tests run the races on a real Postgres server (`src/family/interleavings.postgres.test.ts`, `src/claims/group.postgres.test.ts`).
 
