@@ -98,6 +98,7 @@ describe.each(engines)("on $name", ({ open }) => {
     expect(await offListGiftsVisibleTo(db, aunt.id, owner.id)).toEqual([
       {
         id: expect.any(String),
+        recipientMemberId: owner.id,
         giverMemberId: aunt.id,
         giverName: "Avery Aunt",
         title: "Scarf for Owen",
@@ -127,6 +128,37 @@ describe.each(engines)("on $name", ({ open }) => {
       expect(await titles(owner.id, kid.id)).toEqual(["Kite for Kit"]);
     },
   );
+
+  // The shopping list's read (DER-105): the giver filter is in the query, not left to the caller.
+  it.skipIf(!open)("given by the viewer: only the viewer's own gifts, in SQL", async () => {
+    const mine = async (viewer: MemberId, recipient: MemberId | "anyone") =>
+      (await offListGiftsVisibleTo(db, viewer, recipient, { givenBy: "viewer" })).map((g) => [
+        g.giverMemberId,
+        g.recipientMemberId,
+        g.title,
+      ]);
+    // Two givers bought for Owen; each reads back only their own.
+    expect(await mine(aunt.id, owner.id)).toEqual([[aunt.id, owner.id, "Scarf for Owen"]]);
+    expect(await mine(parent.id, owner.id)).toEqual([[parent.id, owner.id, "Book for Owen"]]);
+    // For everyone at once, still only the viewer's, and still never a gift for the viewer.
+    expect(await mine(aunt.id, "anyone")).toEqual([
+      [aunt.id, owner.id, "Scarf for Owen"],
+      [aunt.id, kid.id, "Kite for Kit"],
+      [aunt.id, parent.id, "Mug for Pat"],
+    ]);
+    expect(await mine(parent.id, "anyone")).toEqual([[parent.id, owner.id, "Book for Owen"]]);
+    expect(await mine(owner.id, "anyone")).toEqual([]);
+    expect(await mine(owner.id, parent.id)).toEqual([]);
+    expect(await mine(parent.id, parent.id)).toEqual([]);
+    // Nor across families, nor for an unknown viewer.
+    expect(await mine(outsider.id, "anyone")).toEqual([]);
+    expect(await mine(outsiderCousin.id, "anyone")).toEqual([
+      [outsiderCousin.id, outsider.id, "Hat for Ozzie"],
+    ]);
+    expect(await mine(crypto.randomUUID() as MemberId, "anyone")).toEqual([]);
+    // The member page's read is unchanged: every giver's.
+    expect(await titles(aunt.id, owner.id)).toEqual(["Scarf for Owen", "Book for Owen"]);
+  });
 
   it.skipIf(!open)("an unknown viewer or recipient gets nothing", async () => {
     const nobody = crypto.randomUUID() as MemberId;

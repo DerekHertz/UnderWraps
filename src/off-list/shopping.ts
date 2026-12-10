@@ -7,9 +7,9 @@ import { offListGiftsVisibleTo } from "@/db/off-list-gifts";
 import { members } from "@/db/schema";
 
 // The gifts the viewer bought off other people's lists, on their shopping list (DER-105). Read only
-// through offListGiftsVisibleTo, one family member at a time, and only the viewer's own entries are
-// kept: someone else's stay on the member page. That query answers nothing about the viewer's own
-// gifts, so nobody's shopping list ever holds a gift bought for them.
+// through offListGiftsVisibleTo, with `givenBy: "viewer"`, so the query itself keeps only the
+// viewer's own entries: someone else's stay on the member page. That query answers nothing about
+// the viewer's own gifts, so nobody's shopping list ever holds a gift bought for them.
 
 type Viewer = { id: MemberId; familyId: FamilyId };
 
@@ -29,26 +29,26 @@ export type GivenTo = { person: { id: MemberId; displayName: string }; gifts: My
  * the viewer bought them off their list.
  */
 export async function offListGiftsIGave(db: Db, viewer: Viewer): Promise<GivenTo[]> {
-  const others = await db
-    .select({ id: members.id, displayName: members.displayName })
-    .from(members)
-    .where(and(eq(members.familyId, viewer.familyId), ne(members.id, viewer.id)))
-    .orderBy(asc(members.createdAt), asc(members.id));
-  return Promise.all(
-    others.map(async (person) => {
-      const visible = await offListGiftsVisibleTo(db, viewer.id, person.id);
-      const gifts = visible
-        .filter((gift) => gift.giverMemberId === viewer.id)
-        .map(({ id, title, note, url, giverMemberId }) => ({
-          id,
-          title,
-          note,
-          url,
-          giverId: giverMemberId,
-        }));
-      return { person, gifts };
-    }),
-  );
+  const [others, mine] = await Promise.all([
+    db
+      .select({ id: members.id, displayName: members.displayName })
+      .from(members)
+      .where(and(eq(members.familyId, viewer.familyId), ne(members.id, viewer.id)))
+      .orderBy(asc(members.createdAt), asc(members.id)),
+    offListGiftsVisibleTo(db, viewer.id, "anyone", { givenBy: "viewer" }),
+  ]);
+  return others.map((person) => ({
+    person,
+    gifts: mine
+      .filter((gift) => gift.recipientMemberId === person.id)
+      .map(({ id, title, note, url, giverMemberId }) => ({
+        id,
+        title,
+        note,
+        url,
+        giverId: giverMemberId,
+      })),
+  }));
 }
 
 export type ShoppingTabPerson = ShoppingPerson & { offList: MyOffListGift[] };

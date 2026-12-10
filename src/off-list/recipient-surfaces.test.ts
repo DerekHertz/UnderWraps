@@ -337,13 +337,20 @@ describe("everything the recipient can call", () => {
       expect(json).not.toContain(leak);
     }
     // Off-list data reaches her only on her shopping tab (DER-105), and there only as a giver: the
-    // gifts she bought, for people who aren't her. Nothing else she gets has the field at all.
-    const SHOPPING_TAB = ["shoppingTab", "getMyShoppingList", "offListGiftsIGave"];
+    // gifts she bought, for people who aren't her. The key may appear only as `people[*].offList`
+    // there; it is renamed below, its contents kept, so any other "offList" anywhere she gets it
+    // (a `totals.offList`, a key inside a gift) still fails.
+    const SHOPPING_TAB = ["shoppingTab", "getMyShoppingList"];
+    const offListRenamed = (answer: unknown) => {
+      const { value, ...rest } = answer as { value: ShoppingTab };
+      const people = value.people.map(({ offList, ...person }) => ({ ...person, given: offList }));
+      return { ...rest, value: { ...value, people } };
+    };
     for (const [name, answer] of Object.entries(after)) {
-      if (!SHOPPING_TAB.includes(name))
-        expect(JSON.stringify(answer), name).not.toContain("offList");
+      const scanned = SHOPPING_TAB.includes(name) ? offListRenamed(answer) : answer;
+      expect(JSON.stringify(scanned), name).not.toContain("offList");
     }
-    for (const name of ["shoppingTab", "getMyShoppingList"]) {
+    for (const name of SHOPPING_TAB) {
       const { people } = (after[name] as { value: ShoppingTab }).value;
       for (const person of people) {
         expect(person.id, name).not.toBe(ann.id);
@@ -774,6 +781,7 @@ describe("the only path to off-list gifts", () => {
       "src/off-list/shopping.ts",
     ]);
     expect(using(/\bgetMyShoppingList\b/)).toEqual(["src/app/tabData.ts", "src/claims/queries.ts"]);
+    expect(using(/\bshoppingTab\b/)).toEqual(["src/app/shopping/page.tsx", "src/app/tabData.ts"]);
     expect(using(/\boffList\b/)).toEqual([
       "src/app/members/[memberId]/page.tsx",
       "src/app/shopping/page.tsx",
