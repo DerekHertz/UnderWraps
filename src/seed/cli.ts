@@ -1,7 +1,5 @@
-import { getDb } from "@/db";
+import { clientOf, getDb } from "@/db";
 import { assertSeedAllowed, runSeed } from "./seed";
-
-type Closable = { close?: () => Promise<void>; end?: () => Promise<void> };
 
 async function main() {
   // The environment guard, before any connection opens: a seed it refuses never touches a database.
@@ -21,8 +19,8 @@ async function main() {
         : `The Marigold family is already seeded in ${where}; nothing was written.`,
     );
   } finally {
-    const client = (db as unknown as { $client?: Closable }).$client;
-    await (client?.close?.() ?? client?.end?.());
+    const client = clientOf(db);
+    await (client.close?.() ?? client.end?.());
   }
 }
 

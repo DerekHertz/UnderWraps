@@ -5,7 +5,7 @@
 import { sql } from "drizzle-orm";
 import pg, { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { neonPoolConfig } from "@/db";
+import { neonPoolConfig, rowsOf } from "@/db";
 import type { Db } from "@/db/client";
 import type { TestMember } from "@/db/test-fixtures";
 import { installFamilyLockGuard } from "@/db/test-family-lock";
@@ -239,7 +239,7 @@ describe.skipIf(!serverUrl)("link details backfill on a real Postgres server", (
     try {
       opened = await openExistingDb(target);
       const result = await opened.execute(sql`select current_database() as name`);
-      const [row] = (result as unknown as { rows: { name: string }[] }).rows;
+      const [row] = rowsOf<{ name: string }>(result);
       expect(row.name).toBe(new URL(testDb.url).pathname.slice(1));
     } finally {
       if (opened) await closeDb(opened);

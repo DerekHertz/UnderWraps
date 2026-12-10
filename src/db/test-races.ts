@@ -2,6 +2,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Client, Pool } from "pg";
 import type { Db } from "./client";
+import { clientOf } from "./client-of";
 import { type TestDatabase, waitFor } from "./test-postgres";
 
 export type Settled<T> = { value: T } | { error: string };
@@ -52,11 +53,14 @@ export function pauseAtQuery(client: Client, n: number) {
   let release!: () => void;
   const reachedP = new Promise<void>((resolve) => (reached = resolve));
   const released = new Promise<void>((resolve) => (release = resolve));
-  const original = client.query;
-  const query = original.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  const driver = clientOf(client);
+  const original = driver.query;
+  const query = original.bind(client);
   let seen = 0;
-  const restore = () => ((client as unknown as { query: unknown }).query = original);
-  (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+  const restore = () => {
+    driver.query = original;
+  };
+  driver.query = async (...args: unknown[]) => {
     const result = await query(...args);
     if (++seen === n) {
       restore();
