@@ -41,7 +41,15 @@ import { offListGiftsVisibleTo } from "@/db/off-list-gifts";
 import type { FamilyId } from "@/db/ids";
 import type { PgliteDb } from "@/db/pglite";
 import { members, sessions } from "@/db/schema";
-import { addAdult, addItem, addKid, createFamily, type TestMember } from "@/db/test-fixtures";
+import {
+  addAdult,
+  addItem,
+  addKid,
+  claim,
+  createFamily,
+  nextMillisecond,
+  type TestMember,
+} from "@/db/test-fixtures";
 import {
   approveAllDrafts,
   approveDraft,
@@ -68,6 +76,7 @@ import { getFamilyHomeView, getGiverList, getListView } from "@/lists/listView";
 import { getHome, getMemberList, memberPage } from "@/lists/queries";
 import { removeOffListGift, saveOffListGift } from "./actions";
 import { offListInput } from "./input";
+import { offListGiftsIGave, type GivenTo, type ShoppingTab } from "./shopping";
 import { addOffListGift } from "./store";
 
 // The recipient of a gift bought off their list (DER-90) never learns of it. Every page data
@@ -201,6 +210,7 @@ function surfaceTable({ ann, maya, wish, guess, familyId, invite }: Probe) {
     "getGiverList(own)": () => getGiverList(db, ann, ann.id),
     getFamilyHomeView: () => getFamilyHomeView(db, ann),
     getShoppingList: () => getShoppingList(db, ann),
+    offListGiftsIGave: () => offListGiftsIGave(db, ann),
     "offListGiftsVisibleTo(own)": () => offListGiftsVisibleTo(db, ann.id, ann.id),
     "GET /api/health": health,
     "GET /api/viewer": viewer,
@@ -281,12 +291,26 @@ async function recipientSurfaces(ann: TestMember, maya: TestMember, wish: string
 describe("everything the recipient can call", () => {
   it("answers exactly the same before and after gifts are recorded for them", async () => {
     const familyId = await createFamily(db, "Whitfield");
+    // Family order is (created_at, id); each waits a millisecond so the order is the one written.
     const ann = await addAdult(db, familyId, "Ann Whitfield");
+    await nextMillisecond();
     const ben = await addAdult(db, familyId, "Ben Okafor");
+    await nextMillisecond();
     const cal = await addAdult(db, familyId, "Cal Whitfield");
+    await nextMillisecond();
     const maya = await addKid(db, familyId, [ann.id], "Maya");
     const wish = await addItem(db, ann, { title: "Merino socks", url: null, priceCents: null });
     await addItem(db, maya, { title: "Kite" });
+    // Her own shopping (DER-105): a wish of Ben's she claimed, and a gift off Cal's list. Her
+    // shopping list then shows people, with the off-list section under each: still nothing for her.
+    const mug = await addItem(db, ben, { title: "Ben's mug" });
+    await claim(db, mug, ben, ann.id);
+    await addOffListGift(
+      db,
+      adult(ann),
+      cal.id,
+      offListInput.parse({ title: "Cal's book", url: "", note: "" }),
+    );
     // An invite she can open and join through, as a member already.
     await rotateInvite(db, familyId, ann.id);
     await signInAs(ann);
@@ -294,6 +318,7 @@ describe("everything the recipient can call", () => {
     const { answers: before } = await recipientSurfaces(ann, maya, wish, randomUUID());
 
     await addOffListGift(db, adult(ben), ann.id, offListInput.parse(SECRETS));
+    await nextMillisecond();
     await addOffListGift(
       db,
       adult(cal),
@@ -313,11 +338,34 @@ describe("everything the recipient can call", () => {
       SECRETS.note,
       SECRETS.url,
       "Bird feeder",
-      '"offList"',
       ...gifts.map((g) => g.id),
     ]) {
       expect(json).not.toContain(leak);
     }
+    // Off-list data reaches her only on her shopping tab (DER-105), and there only as a giver: the
+    // gifts she bought, for people who aren't her. The key may appear only as `people[*].offList`
+    // there; it is renamed below, its contents kept, so any other "offList" anywhere she gets it
+    // (a `totals.offList`, a key inside a gift) still fails.
+    const SHOPPING_TAB = ["shoppingTab", "getMyShoppingList"];
+    const offListRenamed = (answer: unknown) => {
+      const { value, ...rest } = answer as { value: ShoppingTab };
+      const people = value.people.map(({ offList, ...person }) => ({ ...person, given: offList }));
+      return { ...rest, value: { ...value, people } };
+    };
+    for (const [name, answer] of Object.entries(after)) {
+      const scanned = SHOPPING_TAB.includes(name) ? offListRenamed(answer) : answer;
+      expect(JSON.stringify(scanned), name).not.toContain("offList");
+    }
+    for (const name of SHOPPING_TAB) {
+      const { people } = (after[name] as { value: ShoppingTab }).value;
+      for (const person of people) {
+        expect(person.id, name).not.toBe(ann.id);
+        for (const gift of person.offList) expect(gift.giverId, name).toBe(ann.id);
+      }
+    }
+    const given = (after["offListGiftsIGave"] as { value: GivenTo[] }).value;
+    expect(given.map((g) => g.person.id)).not.toContain(ann.id);
+    for (const gift of given.flatMap((g) => g.gifts)) expect(gift.giverId).toBe(ann.id);
     // The recipient's own pages answered as usual, so the sweep did reach them.
     expect(after["getMyListPage"]).toEqual({
       value: expect.objectContaining({
@@ -327,6 +375,32 @@ describe("everything the recipient can call", () => {
     expect(after["memberPage(own id)"]).toEqual({ value: { to: "my-list" } });
     expect(after["getMemberList(own id)"]).toEqual({ redirect: "/my-list" });
     expect(after["getGiverList(own)"]).toEqual({ value: null });
+    // Her shopping tab (DER-105): her claim, her own gift off Cal's list, and no person for her.
+    const herShopping = {
+      value: expect.objectContaining({
+        people: [
+          expect.objectContaining({
+            id: ben.id,
+            entries: [expect.objectContaining({ title: "Ben's mug" })],
+            offList: [],
+          }),
+          expect.objectContaining({
+            id: cal.id,
+            entries: [],
+            offList: [expect.objectContaining({ title: "Cal's book", giverId: ann.id })],
+          }),
+        ],
+      }),
+    };
+    expect(after["shoppingTab"]).toEqual(herShopping);
+    expect(after["getMyShoppingList"]).toEqual(herShopping);
+    expect(after["offListGiftsIGave"]).toEqual({
+      value: [
+        { person: { id: ben.id, displayName: "Ben Okafor" }, gifts: [] },
+        { person: { id: cal.id, displayName: "Cal Whitfield" }, gifts: [expect.anything()] },
+        { person: { id: maya.id, displayName: "Maya" }, gifts: [] },
+      ],
+    });
     expect(after["saveOffListGift(edit guess)"]).toEqual({ status: 404 });
     expect(after["saveOffListGift(for self)"]).toEqual({ status: 404 });
     expect(after["removeOffListGift(guess)"]).toEqual({ status: 404 });
@@ -367,6 +441,22 @@ describe("everything the recipient can call", () => {
     ]);
     // Never the giver's id.
     expect(JSON.stringify(asCal.list.offList)).not.toContain(ben.id);
+    // Ben's shopping tab has his, under Ann; Cal's has his own only.
+    await signInAs(ben);
+    const bens = await shoppingTab();
+    expect(bens.people).toEqual([
+      expect.objectContaining({
+        id: ann.id,
+        offList: [expect.objectContaining({ title: SECRETS.title, note: SECRETS.note })],
+      }),
+    ]);
+    await signInAs(cal);
+    expect((await shoppingTab()).people).toEqual([
+      expect.objectContaining({
+        id: ann.id,
+        offList: [expect.objectContaining({ title: "Bird feeder" })],
+      }),
+    ]);
   });
 });
 
@@ -678,17 +768,31 @@ describe("the only path to off-list gifts", () => {
       .sort();
   }
 
-  it("reads them only in getGiverList, which only the member page's loader calls", () => {
+  it("reads them only for the member page and the shopping tab, through their own loaders", () => {
     // The table itself is under an ESLint import ban outside src/db and src/off-list.
-    expect(using(/@\/db\/off-list-gifts|\.\/off-list-gifts/)).toEqual(["src/lists/listView.ts"]);
+    expect(using(/@\/db\/off-list-gifts|\.\/off-list-gifts/)).toEqual([
+      "src/lists/listView.ts",
+      "src/off-list/shopping.ts",
+    ]);
+    // The member page: getGiverList, which only its loader calls.
     expect(using(/\bgetGiverList\(/)).toEqual(["src/lists/listView.ts", "src/lists/queries.ts"]);
     expect(using(/\bgetMemberList\(/)).toEqual([
       "src/app/members/[memberId]/page.tsx",
       "src/lists/queries.ts",
     ]);
+    // The shopping tab (DER-105): offListGiftsIGave, which only its loader calls; the family
+    // home's shopping list (getHome) is claims only.
+    expect(using(/\b(offListGiftsIGave|withOffListGifts)\(/)).toEqual([
+      "src/claims/queries.ts",
+      "src/off-list/shopping.ts",
+    ]);
+    expect(using(/\bgetMyShoppingList\b/)).toEqual(["src/app/tabData.ts", "src/claims/queries.ts"]);
+    expect(using(/\bshoppingTab\b/)).toEqual(["src/app/shopping/page.tsx", "src/app/tabData.ts"]);
     expect(using(/\boffList\b/)).toEqual([
       "src/app/members/[memberId]/page.tsx",
+      "src/app/shopping/page.tsx",
       "src/lists/listView.ts",
+      "src/off-list/shopping.ts",
     ]);
   });
 
