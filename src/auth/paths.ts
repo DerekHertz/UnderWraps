@@ -38,9 +38,23 @@ const UNSAFE_URL_CHARS = /[\u0000-\u001f\u007f\\]/;
 const ONE_LEADING_SLASH = /^\/(?!\/)/;
 
 /**
+ * The public demo (/demo, any case, any trailing slashes, percent-encoded or not). It records no
+ * viewer key, so it is never where a sign-in lands: that goes home instead.
+ */
+const DEMO_LANDING = /^\/demo\/*$/i;
+
+function decodedPath(pathname: string): string {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname;
+  }
+}
+
+/**
  * Where to send someone after sign-in: "/" or a same-site path starting with exactly one "/", so a
  * crafted link can't bounce a fresh session to another site. The value is parsed the way a browser
- * would and the result is what callers redirect to, never the raw input.
+ * would and the result is what callers redirect to, never the raw input. /demo goes to "/".
  */
 export function safeCallbackPath(value: unknown): string {
   if (typeof value !== "string" || !ONE_LEADING_SLASH.test(value) || UNSAFE_URL_CHARS.test(value)) {
@@ -55,6 +69,7 @@ export function safeCallbackPath(value: unknown): string {
   const path = url.pathname + url.search + url.hash;
   // Dot segments can collapse to a leading "//" ("/.//evil"), which a browser reads as a host.
   if (url.origin !== CALLBACK_BASE.origin || path.startsWith("//")) return "/";
+  if (DEMO_LANDING.test(decodedPath(url.pathname))) return "/";
   return path;
 }
 

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { APP_NAME } from "@/config/app";
 import { firstName, privacyNote, wishCount } from "@/lists/labels";
@@ -79,16 +78,19 @@ export function DemoApp() {
     <>
       <header className="appbar">
         <div className="appbar-in">
-          <Link href="/" className="brand">
+          {/* Plain anchors, not next/link: nothing from the private app is prefetched while on the
+              demo, and leaving it is a full page load, so no client state crosses the boundary. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- see above: no prefetch or soft navigation into the private app */}
+          <a href="/" className="brand">
             <Mark />
             <span>{APP_NAME}</span>
-          </Link>
-          <Link
+          </a>
+          <a
             href="/sign-in"
             className="ml-auto inline-flex min-h-11 items-center rounded-control px-2 text-[15px] font-medium underline-offset-4 hover:underline"
           >
             Sign in
-          </Link>
+          </a>
         </div>
       </header>
       <main>

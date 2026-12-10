@@ -6,6 +6,36 @@ import { expect, test, type Page } from "@playwright/test";
  * run sends no POST: no server action, no API write.
  */
 
+/**
+ * Every request the page makes that isn't the demo document or a static file: the private app's
+ * routes (/, /sign-in), their RSC payloads and prefetches, and /api/*. A next/link on the demo
+ * would show up here as a prefetch.
+ */
+function recordAppRequests(page: Page, baseURL: string): string[] {
+  const origin = new URL(baseURL).origin;
+  const seen: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.protocol === "data:" || url.protocol === "blob:") return;
+    const own = url.origin === origin;
+    const demoDocument =
+      own &&
+      url.pathname === "/demo" &&
+      url.search === "" &&
+      request.method() === "GET" &&
+      request.resourceType() === "document";
+    const staticFile =
+      own &&
+      request.method() === "GET" &&
+      request.headers()["rsc"] === undefined &&
+      url.search === "" &&
+      (url.pathname.startsWith("/_next/static/") ||
+        /^\/[^/]+\.(ico|png|svg|webmanifest|txt)$/.test(url.pathname));
+    if (!demoDocument && !staticFile) seen.push(`${request.method()} ${request.url()}`);
+  });
+  return seen;
+}
+
 async function noOverflow(page: Page) {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -16,12 +46,14 @@ async function noOverflow(page: Page) {
 test("a signed-out visitor claims a wish, and its owner's view keeps it secret", async ({
   page,
   context,
+  baseURL,
 }) => {
   expect(await context.cookies()).toEqual([]);
   const posts: string[] = [];
   page.on("request", (request) => {
     if (request.method() !== "GET") posts.push(`${request.method()} ${request.url()}`);
   });
+  const appRequests = recordAppRequests(page, baseURL!);
 
   await page.goto("/demo");
   await expect(page).toHaveURL(/\/demo$/);
@@ -93,6 +125,12 @@ test("a signed-out visitor claims a wish, and its owner's view keeps it secret",
   await noOverflow(page);
 
   await expect(page.getByText("Under Wraps is invite-only.", { exact: false })).toBeVisible();
+  // The header links to the app: pointing at them, as a visitor would before clicking, fetches
+  // nothing (a next/link prefetches on view and on hover).
+  await page.getByRole("link", { name: "Under Wraps" }).hover();
+  await page.getByRole("link", { name: "Sign in" }).hover();
+  await page.waitForLoadState("networkidle");
+  expect(appRequests).toEqual([]);
   expect(posts).toEqual([]);
   expect(await context.cookies()).toEqual([]);
 });
@@ -126,7 +164,13 @@ test("the demo starts over on reload", async ({ page }) => {
 
 test("sign-in links to the demo", async ({ page }) => {
   await page.goto("/sign-in");
+  // A full page load, not a client-side navigation: the sign-in page's session listeners stay
+  // behind.
+  const load = page.waitForRequest(
+    (request) => request.isNavigationRequest() && new URL(request.url()).pathname === "/demo",
+  );
   await page.getByRole("link", { name: /See how it works/ }).click();
+  expect((await load).resourceType()).toBe("document");
   await expect(page).toHaveURL(/\/demo$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Grandma Marigold");
 });
