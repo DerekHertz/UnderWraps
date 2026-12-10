@@ -546,7 +546,11 @@ describe("the database is opened as it is, never migrated", { timeout: 60_000 },
     const dataDir = await pgliteDir(
       "legacy",
       migrationsBefore(LEGACY_NEXT_MIGRATION, scratch),
-      (db) => clientOf(db).exec?.(LEGACY_SEED_SQL),
+      (db) => {
+        const client = clientOf(db);
+        if (!client.exec) throw new Error("The legacy fixture needs PGlite's exec to seed.");
+        return client.exec(LEGACY_SEED_SQL);
+      },
     );
     const before = await inspect(dataDir, legacyState);
     expect(before.columns).not.toContainEqual({ column_name: "created_by_member_id" });

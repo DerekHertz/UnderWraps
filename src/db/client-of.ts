@@ -23,11 +23,17 @@ export type DriverClient = {
 
 /**
  * The driver behind `source`. A `Db` unwraps `$client`; a pg `Client` is itself, so a test can
- * replace `query`. Both casts live here.
+ * replace `query`. Both casts live here. A Drizzle transaction type-checks as a `Db` but has no
+ * `$client`, and its `query` is the relational-query object, so it throws instead.
  */
 export function clientOf(source: Db | Client): DriverClient {
-  const underlying = (source as unknown as { $client?: DriverClient }).$client;
-  return underlying ?? (source as unknown as DriverClient);
+  const underlying = (source as unknown as { $client?: unknown }).$client ?? source;
+  if (typeof (underlying as { query?: unknown }).query !== "function") {
+    throw new TypeError(
+      "clientOf() needs a database built by drizzle() or a pg Client; a Drizzle transaction has no driver client.",
+    );
+  }
+  return underlying as DriverClient;
 }
 
 /**

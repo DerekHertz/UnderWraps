@@ -56,13 +56,14 @@ const eslintConfig = defineConfig([
       "no-restricted-syntax": [
         "error",
         {
-          selector: "MemberExpression[property.name='$client'] > TSAsExpression",
+          selector:
+            "MemberExpression[object.type='TSAsExpression']:matches([property.name='$client'], [property.value='$client'])",
           message:
             "Use clientOf() from src/db/client-of.ts to reach the database client, not a cast.",
         },
         {
           selector:
-            "AssignmentExpression > MemberExpression[property.name='query'] > TSAsExpression",
+            "AssignmentExpression[left.type='MemberExpression'][left.property.name='query'][left.object.type='TSAsExpression']",
           message:
             "Use clientOf() from src/db/client-of.ts to replace the database client's query, not a cast.",
         },

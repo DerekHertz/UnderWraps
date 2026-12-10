@@ -1,3 +1,5 @@
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { clientOf, rowsOf } from "./client-of";
@@ -23,6 +25,19 @@ describe("clientOf", () => {
     expect(await client.query("select 1")).toEqual({ rows: [{ n: 2 }] });
     driver.query = original;
     expect(await client.query("select 1")).toEqual({ rows: [{ n: 1 }] });
+  });
+
+  it("throws for a Drizzle transaction, whose query is not the driver's", async () => {
+    const client = new PGlite();
+    try {
+      const db = drizzle({ client });
+      expect(clientOf(db)).toBe(client);
+      await db.transaction(async (tx) => {
+        expect(() => clientOf(tx)).toThrow(/Drizzle transaction has no driver client/);
+      });
+    } finally {
+      await client.close();
+    }
   });
 });
 
