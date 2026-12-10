@@ -60,7 +60,13 @@ export const CI_PIN = [
     if: DRAFTS,
     runsOn: RUNNER,
     early: true,
-    steps: [CHECKOUT, SETUP, run("pnpm lint"), run("pnpm format:check")],
+    steps: [
+      CHECKOUT,
+      SETUP,
+      run("pnpm check:agent-rules"),
+      run("pnpm lint"),
+      run("pnpm format:check"),
+    ],
   },
   {
     job: "typecheck",
