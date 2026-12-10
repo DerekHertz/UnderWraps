@@ -8,10 +8,11 @@
 // DATABASE_URL_UNPOOLED set to "", which Next's env loader never overrides, so an .env file that
 // appears while `next dev` or `pnpm waitlist` runs can't point them at Postgres.
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
-  existsSync,
   lstatSync,
   mkdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
@@ -41,17 +42,37 @@ if (combinedEnv.NODE_ENV === "test") refuse("NODE_ENV=test is set (.env file).")
 
 // An absolute local folder, with symlinks and junctions resolved (native: a mapped network drive
 // resolves to its UNC path), that `seed` made: only then does it delete or open anything there.
+// `seed` writes one random id into a marker in the demo folder and into a second file inside `db`
+// (PGlite ignores it), so a different database moved into `db` doesn't match.
 const isLocal = (p) => path.isAbsolute(p) && !/^[\\/]{2}/.test(p);
 if (!isLocal(tmpdir()) || !statSync(tmpdir(), { throwIfNoEntry: false })?.isDirectory()) {
   refuse(`the temp folder (${tmpdir()}) isn't an existing absolute local folder.`);
 }
 const dir = path.join(realpathSync.native(tmpdir()), "gift-app-waitlist-demo");
+const dbDir = path.join(dir, "db");
 const marker = path.join(dir, ".gift-app-waitlist-demo");
+const dbMarker = path.join(dbDir, ".gift-app-waitlist-demo-id");
 if (!isLocal(dir)) refuse(`${dir} isn't a local path.`);
-// lstat: a symlink or junction is neither a file nor a directory here.
+// lstat: a symlink or junction (even a dangling one) is neither a file nor a directory here.
 const isReal = (p, kind) => lstatSync(p, { throwIfNoEntry: false })?.[kind]() === true;
-if (existsSync(dir) && (realpathSync.native(dir) !== dir || !isReal(marker, "isFile"))) {
-  refuse(`${dir} exists but wasn't made by \`pnpm demo:waitlist seed\`. Nothing was changed.`);
+const isRealDir = (p) => isReal(p, "isDirectory") && realpathSync.native(p) === p;
+const idIn = (p) =>
+  isReal(p, "isFile") ? /^id ([0-9a-f]{32})$/m.exec(readFileSync(p, "utf8"))?.[1] : undefined;
+const left = "Nothing was changed. If it's left from an interrupted seed, delete it yourself.";
+if (lstatSync(dir, { throwIfNoEntry: false })) {
+  const id = idIn(marker);
+  if (!isRealDir(dir) || !id) {
+    refuse(`${dir} exists but wasn't made by \`pnpm demo:waitlist seed\`. ${left}`);
+  }
+  if (!isRealDir(dbDir)) refuse(`${dbDir} isn't a real folder (a link?). ${left}`);
+  if (idIn(dbMarker) !== id) {
+    refuse(
+      `${dbDir} isn't the database \`seed\` made (${dbMarker} is missing or differs). ${left}`,
+    );
+  }
+} else if (command !== "seed") {
+  console.error("demo:waitlist: no demo database yet. Run `pnpm demo:waitlist seed` first.");
+  process.exit(2);
 }
 
 const env = {
@@ -59,19 +80,8 @@ const env = {
   DATABASE_URL: "",
   DATABASE_URL_UNPOOLED: "",
   E2E_DB_ROOT: dir,
-  PGLITE_DATA_DIR: path.join(dir, "db"),
+  PGLITE_DATA_DIR: dbDir,
 };
-if (command !== "seed" && !existsSync(env.PGLITE_DATA_DIR)) {
-  console.error("demo:waitlist: no demo database yet. Run `pnpm demo:waitlist seed` first.");
-  process.exit(2);
-}
-if (
-  command !== "seed" &&
-  (!isReal(env.PGLITE_DATA_DIR, "isDirectory") ||
-    realpathSync.native(env.PGLITE_DATA_DIR) !== env.PGLITE_DATA_DIR)
-) {
-  refuse(`${env.PGLITE_DATA_DIR} isn't a real folder (a link?). Nothing was opened.`);
-}
 const node = (...args) => {
   const run = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit", env });
   if (run.status !== 0) process.exit(run.status ?? 1);
@@ -80,7 +90,10 @@ const node = (...args) => {
 if (command === "seed") {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir);
-  writeFileSync(marker, "Made by `pnpm demo:waitlist seed`; deleted by the next seed.\n");
+  mkdirSync(dbDir);
+  const stamp = `Made by \`pnpm demo:waitlist seed\`; deleted by the next seed.\nid ${randomBytes(16).toString("hex")}\n`;
+  writeFileSync(dbMarker, stamp, { flag: "wx" });
+  writeFileSync(marker, stamp, { flag: "wx" });
   node("--conditions=react-server", "--import", "tsx", "e2e/cap-seed.ts");
   console.log(`Database: ${env.PGLITE_DATA_DIR}. Next: pnpm demo:waitlist serve`);
 } else if (command === "serve") {
